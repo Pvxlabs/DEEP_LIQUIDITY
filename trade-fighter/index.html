@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>深海交易格斗 · 潜水散户 VS 大庄家</title>
+<link rel="stylesheet" href="/src/styles/main.css">
+</head>
+<body>
+
+<!-- ══ 格斗 HUD ══ -->
+<div id="sea" aria-hidden="true"></div>
+<div id="hud">
+  <div class="hpRow">
+    <div class="fighter">🤿</div>
+    <div class="hpSide p1">
+      <div class="hpName"><span>潜水散户 · DIVER</span><span class="val num" id="p1Val"></span></div>
+      <div class="hpTrack"><div class="hpLag" id="p1Lag"></div><div class="hpFill" id="p1Fill"></div></div>
+    </div>
+    <div class="vs">VS</div>
+    <div class="hpSide p2">
+      <div class="hpName"><span class="val num" id="p2Val"></span><span>大庄家 · WHALE</span></div>
+      <div class="hpTrack"><div class="hpLag" id="p2Lag"></div><div class="hpFill" id="p2Fill"></div></div>
+    </div>
+    <div class="fighter">🐳</div>
+  </div>
+  <div class="subRow">
+    <span id="comboEl">COMBO ×0</span>
+    <span id="bossState"></span>
+  </div>
+</div>
+
+<!-- ══ 战场 ══ -->
+<main>
+  <div id="leftCol">
+  <div class="panel">
+    <div class="chartHead">
+      <span class="eyebrow" id="symEl" style="cursor:pointer" title="点击切换 模拟盘/实盘">BTC-USDT 永续 · 模拟盘（点击接入实盘）</span>
+      <span class="price num" id="priceEl">--</span>
+      <span class="predict num" id="predictEl">--</span>
+      <span class="eyebrow num" id="flowVal"></span>
+    </div>
+    <canvas id="chart" height="290"></canvas>
+    <div class="eyebrow" style="margin:8px 0 4px">资金流 · 庄家的出招前摇（领先约 3 秒）</div>
+    <canvas id="flow" height="60"></canvas>
+  </div>
+  <div class="panel" style="padding:9px 12px">
+    <div class="eyebrow" style="margin-bottom:5px">⚔ 战报</div>
+    <ul id="logList"></ul>
+  </div>
+  </div>
+
+  <div id="skills">
+    <button class="skill long" id="btnLong">
+      <span class="ico">A</span>
+      <span><div class="sName">多头突刺</div><div class="sDesc">市价买入 <span class="num" id="szA"></span> · 键盘 J</div></span>
+    </button>
+    <button class="skill short" id="btnShort">
+      <span class="ico">B</span>
+      <span><div class="sName">空头斩</div><div class="sDesc">市价卖出 <span class="num" id="szB"></span> · 键盘 K</div></span>
+    </button>
+    <button class="skill close" id="btnClose">
+      <span class="ico">X</span>
+      <span><div class="sName">收招</div><div class="sDesc">一键全平，落袋为安 · 键盘 L</div></span>
+    </button>
+
+    <div class="atk">
+      <div class="atkHead"><span class="eyebrow">攻击力 · 杠杆</span><b id="levEl">10×</b></div>
+      <div class="flames" id="flames"></div>
+      <div class="atkBar"><div class="atkFill" id="levBar"></div></div>
+      <div class="atkNote">伤害 ×<span id="lv2">10</span> · 受伤同样 ×<span id="lv3">10</span> · RT/LT 或 ↑↓ 调节</div>
+    </div>
+
+    <div class="atk" style="padding:6px 8px">
+      <div class="eyebrow" style="margin-bottom:5px">必杀技 · 按住LB+键 / 数字键</div>
+      <div class="spGrid">
+        <button class="sp" id="spM"><b>🎲 马丁反击</b><span>LB+A · 1</span><i id="spMcd"></i></button>
+        <button class="sp" id="spG"><b>🕸 网格结界</b><span>LB+B · 2</span><i id="spGcd"></i></button>
+        <button class="sp" id="spT"><b>🐢 海龟冲锋</b><span>LB+X · 3</span><i id="spTcd"></i></button>
+        <button class="sp" id="spS"><b>🛡 止损护盾</b><span>LB+Y · 4</span><i id="spScd"></i></button>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:8px 10px">
+      <div class="kv"><span>账户权益</span><b class="num" id="eqEl">--</b></div>
+      <div class="kv"><span>仓位</span><b class="num" id="posEl">无</b></div>
+      <div class="kv"><span>开仓均价</span><b class="num" id="entryEl">--</b></div>
+      <div class="kv"><span>浮动伤害</span><b class="num" id="upnlEl">--</b></div>
+      <div class="kv"><span>强平价 ☠</span><b class="num" id="liqEl">--</b></div>
+      <div class="padstat"><div class="dot" id="padDot"></div><span id="padName">键盘模式</span></div>
+    </div>
+  </div>
+</main>
+
+<!-- ══ 战报 & 战绩 ══ -->
+<section id="battleInfo">
+  <div class="panel statStrip">
+    <div class="stItem"><span class="eyebrow">出手次数</span><b class="num" id="stShots">0</b></div>
+    <div class="stItem"><span class="eyebrow">平仓命中率</span><b class="num" id="stWin">--</b></div>
+    <div class="stItem"><span class="eyebrow">最大连击</span><b class="num" id="stCombo">×0</b></div>
+    <div class="stItem"><span class="eyebrow">最重一击</span><b class="num" id="stBest">--</b></div>
+    <div class="stItem"><span class="eyebrow">进贡手续费</span><b class="num" id="stFee">0 U</b></div>
+  </div>
+</section>
+
+<!-- ══ 手柄图 ══ -->
+<footer>
+  <div class="padGrid">
+    <div class="legend">
+      <div class="chip"><span class="key g">A</span>多头突刺（J）</div>
+      <div class="chip"><span class="key r">B</span>空头斩（K）</div>
+      <div class="chip"><span class="key b">X</span>收招·全平（L）</div>
+      <div class="chip"><span class="key y">Y</span>震动提醒 开/关</div>
+    </div>
+    <svg id="padSvg" viewBox="0 0 300 170" xmlns="http://www.w3.org/2000/svg" aria-label="手柄按键状态图">
+      <rect x="30" y="6" width="14" height="34" rx="4" fill="#0A3A66" stroke="var(--dim)"/>
+      <rect id="ltFill" class="trigFill" x="31" y="39" width="12" height="0" rx="3"/>
+      <text class="padLabel" x="48" y="18">LT 攻−</text>
+      <rect x="256" y="6" width="14" height="34" rx="4" fill="#0A3A66" stroke="var(--dim)"/>
+      <rect id="rtFill" class="trigFill" x="257" y="39" width="12" height="0" rx="3"/>
+      <text class="padLabel" x="252" y="18" text-anchor="end">RT 攻＋</text>
+      <rect id="bLB" class="pbtn" x="52" y="30" width="52" height="12" rx="6"/>
+      <text class="glyph" x="78" y="39">LB 必杀</text>
+      <rect id="bRB" class="pbtn" x="196" y="30" width="52" height="12" rx="6"/>
+      <text class="glyph" x="222" y="39">RB 收势</text>
+      <path d="M60 52 Q150 34 240 52 Q286 62 288 108 Q289 146 262 150 Q240 153 224 128 Q206 108 150 108 Q94 108 76 128 Q60 153 38 150 Q11 146 12 108 Q14 62 60 52 Z"
+            fill="#0A3A66" stroke="#2E7FBE" stroke-width="2"/>
+      <circle cx="80" cy="80" r="17" fill="#062B4E" stroke="var(--dim)"/>
+      <circle id="lStick" cx="80" cy="80" r="9" fill="var(--dim)"/>
+      <rect id="dU" class="pbtn" x="112" y="86" width="12" height="13" rx="3"/>
+      <rect id="dD" class="pbtn" x="112" y="107" width="12" height="13" rx="3"/>
+      <rect id="dL" class="pbtn" x="99" y="97" width="13" height="12" rx="3"/>
+      <rect id="dR" class="pbtn" x="124" y="97" width="13" height="12" rx="3"/>
+      <text class="glyph" x="118" y="132">十字 攻↕ 金↔</text>
+      <rect id="bStart" class="pbtn" x="162" y="70" width="18" height="10" rx="5"/>
+      <text class="glyph" x="171" y="66">☰ 再战</text>
+      <circle id="bY" class="pbtn" cx="222" cy="62" r="9"/><text class="glyph" x="222" y="65">Y</text>
+      <circle id="bX" class="pbtn" cx="204" cy="79" r="9"/><text class="glyph" x="204" y="82">X</text>
+      <circle id="bB" class="pbtn" cx="240" cy="79" r="9"/><text class="glyph" x="240" y="82">B</text>
+      <circle id="bA" class="pbtn" cx="222" cy="96" r="9"/><text class="glyph" x="222" y="99">A</text>
+      <circle cx="186" cy="112" r="14" fill="#062B4E" stroke="var(--dim)"/>
+      <circle id="rStick" cx="186" cy="112" r="7" fill="var(--dim)"/>
+    </svg>
+    <div class="legend">
+      <div class="chip"><span class="key p">LB+键</span>必杀技（数字键 1-4）</div>
+      <div class="chip"><span class="key p">RB</span>收势·解除策略（Esc）</div>
+      <div class="chip"><span class="key p">十字</span>攻击力 ±1</div>
+      <div class="chip"><span class="key p">☰</span>再战一局（R）</div>
+    </div>
+  </div>
+</footer>
+
+<div id="fx" aria-hidden="true"></div>
+<div id="announcer"></div>
+<div id="bossWarn"></div>
+<div id="overlay">
+  <div id="koText"></div>
+  <div id="koSub"></div>
+  <button id="koBtn">再来一局</button>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

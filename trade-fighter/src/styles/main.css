@@ -1,0 +1,217 @@
+:root{
+  /* 潜水员戴夫式明亮海洋配色 */
+  --sea1:#2478B8; --sea2:#0E4E8C; --sea3:#052A52;
+  --panel:rgba(4,28,54,.9); --panel2:rgba(2,20,42,.92); --line:#2E7FBE;
+  --glow:#7FE9FF; --text:#F2FBFF; --muted:#9CCBEC; --dim:#4E85B5;
+  --long:#3EE6A8; --short:#FF6B6B; --lev:#FFD437; --pad:#FF8A3C;
+  --hpP1:#3EE6A8; --hpP2:#FF6B6B; --lag:#FFD437; --ann:#FFE14D;
+  --navy:#083358;
+  --mono:ui-monospace,'SF Mono','Cascadia Code',Consolas,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{height:100%}
+body{
+  min-height:100vh;display:flex;flex-direction:column;overflow-x:hidden;
+  color:var(--text);
+  font-family:system-ui,-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+  background:linear-gradient(180deg,var(--sea1) 0%,var(--sea2) 38%,var(--sea3) 100%) fixed;
+}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.eyebrow{font-size:10px;letter-spacing:.2em;color:var(--muted);text-transform:uppercase;font-weight:700}
+
+/* ══ 海洋氛围层：光柱 / 气泡 / 游鱼 ══ */
+#sea{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+#sea::before,#sea::after{content:'';position:absolute;top:-12%;width:26vw;height:130%;
+  background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,0) 65%);
+  transform:skewX(-14deg);filter:blur(6px);animation:ray 9s ease-in-out infinite alternate}
+#sea::before{left:8%}
+#sea::after{left:58%;width:16vw;animation-delay:-4s}
+@keyframes ray{from{opacity:.5}to{opacity:.95}}
+.bub{position:absolute;bottom:-24px;border-radius:50%;
+  background:radial-gradient(circle at 32% 30%,rgba(255,255,255,.95),rgba(255,255,255,.25) 60%,rgba(255,255,255,.08));
+  animation:rise linear infinite}
+@keyframes rise{to{transform:translateY(-112vh)}}
+.fish{position:absolute;left:-8vw;font-size:22px;opacity:.85;
+  filter:drop-shadow(0 2px 3px rgba(0,40,80,.4));animation:swim linear infinite}
+.fish:nth-child(odd){transform:scaleX(-1)}
+@keyframes swim{to{left:108vw}}
+.fish:nth-child(odd){animation-name:swimL}
+@keyframes swimL{from{left:108vw}to{left:-8vw}}
+header,main,footer,#hud{position:relative;z-index:1}
+
+/* ══ 格斗 HUD ══ */
+#hud{padding:12px 14px 6px}
+.hpRow{display:flex;align-items:center;gap:10px;max-width:1100px;margin:0 auto}
+.fighter{width:46px;height:46px;flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:26px;background:var(--panel);border:3px solid var(--glow);border-radius:50%;
+  box-shadow:0 4px 0 rgba(4,30,58,.55),0 0 14px rgba(127,233,255,.45)}
+.hpSide{flex:1;min-width:0}
+.hpName{display:flex;justify-content:space-between;font-size:11.5px;font-weight:900;letter-spacing:.08em;margin-bottom:4px;
+  text-shadow:0 2px 0 rgba(4,30,58,.6)}
+.hpName .val{font-family:var(--mono);font-weight:700;color:#DFF4FF}
+.hpTrack{height:18px;background:var(--navy);border:3px solid #E8F8FF;border-radius:10px;position:relative;overflow:hidden;
+  box-shadow:0 4px 0 rgba(4,30,58,.5),inset 0 2px 5px rgba(0,0,0,.5)}
+.hpLag,.hpFill{position:absolute;top:0;bottom:0}
+.hpLag{background:var(--lag);transition:width .9s ease-out}
+.hpFill{transition:width .12s}
+.p1 .hpFill{left:0;background:linear-gradient(180deg,#A6FFDD,var(--hpP1) 55%,#14B87E);}
+.p1 .hpFill.over{background:linear-gradient(180deg,#FFF3B0,#FFD437 55%,#E8A50E);box-shadow:0 0 12px rgba(255,212,55,.8)}
+.p1 .hpLag{left:0}
+.p2 .hpFill{right:0;background:linear-gradient(180deg,#FFB3B3,var(--hpP2) 55%,#E03A3A);}
+.p2 .hpLag{right:0}
+.hpTrack::after{content:'';position:absolute;inset:0;
+  background:repeating-linear-gradient(115deg,transparent 0 14px,rgba(0,0,0,.14) 14px 16px)}
+.vs{font-style:italic;font-weight:900;font-size:24px;color:var(--ann);flex:none;
+  text-shadow:2px 2px 0 var(--navy),-1px -1px 0 var(--navy),0 0 14px rgba(255,225,77,.7)}
+.subRow{display:flex;justify-content:space-between;max-width:1100px;margin:5px auto 0;font-size:11px;color:#E4F6FF;text-shadow:0 1px 0 rgba(4,30,58,.5)}
+#comboEl{font-style:italic;font-weight:900;color:var(--ann);font-size:15px;opacity:0;transition:opacity .2s,transform .2s;
+  text-shadow:2px 2px 0 var(--navy)}
+#comboEl.show{opacity:1;transform:scale(1.15)}
+#bossState{font-weight:800;color:#FFD1D1;text-shadow:1px 1px 0 var(--navy)}
+
+/* ══ 主战场 ══ */
+main{flex:1;display:grid;grid-template-columns:1fr 272px;gap:12px;padding:8px 14px;min-height:0;max-width:1100px;margin:0 auto;width:100%}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:2.5px solid var(--glow);border-radius:16px;padding:12px;position:relative;
+  box-shadow:0 5px 0 rgba(4,30,58,.5),0 8px 24px rgba(4,30,58,.35);backdrop-filter:blur(3px)}
+canvas{width:100%;display:block;border-radius:8px}
+.price{font-family:var(--mono);font-size:20px;font-weight:800;text-shadow:0 2px 0 rgba(4,30,58,.6)}
+.price.up{color:var(--long)} .price.down{color:#FF9C9C}
+.chartHead{display:flex;align-items:baseline;gap:12px;margin-bottom:6px;flex-wrap:wrap}
+.predict{font-family:var(--mono);font-size:12px;font-weight:800;padding:3px 10px;border-radius:8px;border:2px solid var(--line);background:var(--panel2)}
+.predict.up{color:var(--long);border-color:var(--long)}
+.predict.down{color:var(--short);border-color:var(--short)}
+.predict.jam{color:var(--muted);border-style:dashed}
+
+/* 技能栏：糖果色厚按钮 */
+#skills{display:flex;flex-direction:column;gap:10px}
+.skill{display:flex;gap:10px;align-items:center;border:none;border-radius:14px;padding:9px 11px;cursor:pointer;user-select:none;
+  font-family:inherit;color:var(--navy);font-weight:800;text-align:left;
+  box-shadow:0 5px 0 rgba(4,30,58,.55);transition:transform .05s}
+.skill:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(4,30,58,.55)}
+.skill.long{background:linear-gradient(180deg,#8FFAD2,#3EE6A8)}
+.skill.short{background:linear-gradient(180deg,#FFB0B0,#FF6B6B)}
+.skill.close{background:linear-gradient(180deg,#9ED9FF,#4FB6FF)}
+.skill .ico{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+  font-weight:900;font-size:16px;font-style:italic;flex:none;background:rgba(255,255,255,.55);border:2px solid var(--navy)}
+.skill .sName{font-weight:900;font-size:14px}
+.skill .sDesc{font-size:10.5px;font-weight:600;opacity:.75}
+.atk{border:2.5px solid var(--glow);border-radius:14px;background:var(--panel);padding:8px 10px;
+  box-shadow:0 5px 0 rgba(4,30,58,.5)}
+.atkHead{display:flex;justify-content:space-between;align-items:baseline}
+.atkHead b{font-family:var(--mono);color:var(--lev);font-size:17px;text-shadow:0 2px 0 rgba(4,30,58,.6)}
+.flames{font-size:12px;letter-spacing:2px}
+.atkBar{height:10px;background:var(--navy);border-radius:6px;margin-top:5px;overflow:hidden;border:2px solid rgba(232,248,255,.5)}
+.atkFill{height:100%;background:linear-gradient(90deg,#3EE6A8,#FFD437 45%,#FF6B6B);border-radius:4px;transition:width .15s}
+.atkNote{font-size:10px;color:var(--muted);margin-top:4px}
+.spGrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.sp{display:flex;flex-direction:column;gap:1px;align-items:flex-start;background:var(--panel2);
+  border:2px solid var(--line);border-radius:11px;padding:6px 8px;cursor:pointer;color:var(--text);
+  font-family:inherit;text-align:left;box-shadow:0 3px 0 rgba(4,30,58,.5);transition:transform .05s}
+.sp:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(4,30,58,.5)}
+.sp b{font-size:11.5px;font-weight:800}
+.sp span{font-size:9px;color:var(--muted);font-family:var(--mono)}
+.sp i{font-size:9.5px;font-style:normal;color:var(--muted);font-family:var(--mono)}
+.sp.ready{border-color:var(--long)}
+.sp.ready i{color:var(--long)}
+.sp.active{border-color:var(--pad);box-shadow:0 0 12px rgba(255,138,60,.65),0 3px 0 rgba(4,30,58,.5)}
+.sp.active i{color:var(--pad)}
+.sp:focus-visible,.skill:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.kv{display:flex;justify-content:space-between;font-size:12px;padding:3px 0}
+.kv b{font-family:var(--mono);font-weight:700}
+.pnl-pos{color:var(--long)}.pnl-neg{color:#FF9C9C}
+.padstat{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);margin-top:2px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.dot.on{background:var(--pad);box-shadow:0 0 8px var(--pad)}
+
+/* ══ 播报 / 伤害数字 / 结算 ══ */
+#announcer{position:fixed;top:26%;left:0;right:0;text-align:center;pointer-events:none;z-index:20}
+#announcer div{display:inline-block;font-style:italic;font-weight:900;font-size:44px;letter-spacing:.05em;color:var(--ann);
+  text-shadow:3px 3px 0 var(--navy),-2px -2px 0 var(--navy),2px -2px 0 var(--navy),-2px 2px 0 var(--navy),0 0 22px rgba(255,225,77,.7);
+  opacity:0;transform:scale(.6)}
+#announcer div.play{animation:ann 1.4s ease-out forwards}
+#bossWarn{position:fixed;top:38%;left:0;right:0;text-align:center;pointer-events:none;z-index:19;
+  font-weight:900;font-size:20px;color:#FFEDED;opacity:0;
+  text-shadow:2px 2px 0 #A02040,-1px -1px 0 #A02040,0 0 16px rgba(255,107,107,.9)}
+#bossWarn.play{animation:warnB 1.5s ease-out forwards}
+.dmg{position:fixed;font-family:var(--mono);font-weight:900;font-size:21px;pointer-events:none;z-index:18;
+  opacity:0;will-change:transform;text-shadow:2px 2px 0 var(--navy),-1px -1px 0 var(--navy)}
+#overlay{position:fixed;inset:0;background:rgba(8,32,60,.82);backdrop-filter:blur(4px);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:30;text-align:center}
+#overlay.show{display:flex}
+#koText{font-style:italic;font-weight:900;font-size:82px;letter-spacing:.04em}
+#koText.win{color:var(--ann);text-shadow:4px 4px 0 var(--navy),0 0 44px rgba(255,225,77,.9)}
+#koText.lose{color:var(--short);text-shadow:4px 4px 0 var(--navy),0 0 44px rgba(255,107,107,.9)}
+#koSub{color:#DFF4FF;font-size:14px;max-width:78%;text-shadow:0 1px 0 rgba(4,30,58,.6)}
+#koBtn{margin-top:8px;padding:13px 38px;font-size:17px;font-weight:900;font-style:italic;color:var(--navy);
+  background:linear-gradient(180deg,#FFE896,var(--lev));border:3px solid #fff;border-radius:14px;cursor:pointer;font-family:inherit;
+  box-shadow:0 5px 0 rgba(4,30,58,.6)}
+#koBtn:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(4,30,58,.6)}
+#koBtn:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+
+/* ══ 战报 & 战绩 ══ */
+#leftCol{display:flex;flex-direction:column;gap:12px;min-width:0}
+#battleInfo{display:block;padding:0 14px 8px;max-width:1100px;margin:0 auto;width:100%;position:relative;z-index:1}
+.statStrip{display:flex;justify-content:space-around;gap:10px;padding:9px 16px;flex-wrap:wrap}
+.stItem{display:flex;flex-direction:column;align-items:center;gap:3px}
+.stItem b{font-family:var(--mono);font-size:15px;font-weight:800}
+#logList{list-style:none;font-family:var(--mono);font-size:11px;max-height:122px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:3px;scrollbar-width:thin}
+#logList li{display:flex;gap:8px;color:var(--muted);line-height:1.5}
+#logList li .tm{color:var(--dim);flex:none}
+#logList li.g{color:var(--long)}
+#logList li.r{color:#FF9C9C}
+#logList li.y{color:var(--lev)}
+#logList li.b{color:#6FC8FF}
+
+/* ══ 手柄图 ══ */
+footer{padding:8px 14px 12px}
+.padGrid{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;max-width:1100px;margin:0 auto;
+  background:var(--panel);border:2.5px solid var(--glow);border-radius:16px;padding:8px 14px;
+  box-shadow:0 5px 0 rgba(4,30,58,.5)}
+@media(max-width:820px){.padGrid{grid-template-columns:1fr}.legend{flex-direction:row!important;flex-wrap:wrap;justify-content:center}}
+.legend{display:flex;flex-direction:column;gap:5px;font-size:11px}
+.chip{display:flex;align-items:center;gap:7px;color:var(--muted)}
+.key{font-family:var(--mono);font-size:10.5px;font-weight:800;min-width:32px;text-align:center;padding:2px 5px;border-radius:6px;
+  border:2px solid var(--line);background:var(--panel2)}
+.key.g{color:var(--long);border-color:var(--long)}.key.r{color:var(--short);border-color:var(--short)}
+.key.b{color:#6FC8FF;border-color:#6FC8FF}.key.y{color:var(--lev);border-color:var(--lev)}
+.key.p{color:var(--pad);border-color:var(--pad)}
+#padSvg{width:250px;max-width:66vw;margin:0 auto;display:block}
+.pbtn{fill:#0A3A66;stroke:var(--dim);stroke-width:1.5;transition:fill .08s}
+#bA.lit{fill:var(--long);stroke:var(--long)} #bB.lit{fill:var(--short);stroke:var(--short)}
+#bX.lit{fill:#4FB6FF;stroke:#4FB6FF} #bY.lit{fill:var(--lev);stroke:var(--lev)}
+#bLB.lit,#bRB.lit,#bStart.lit,#dU.lit,#dD.lit,#dL.lit,#dR.lit{fill:var(--pad);stroke:var(--pad)}
+.trigFill{fill:var(--lev)}
+.padLabel{font-family:var(--mono);font-size:8px;fill:var(--muted)}
+.glyph{font-family:var(--mono);font-size:9px;font-weight:700;fill:#BBDFF7;text-anchor:middle;pointer-events:none}
+/* ══ 技能特效 · 静态外观（动画由 Web Animations API 驱动）══ */
+#fx{position:fixed;inset:0;pointer-events:none;z-index:17;overflow:hidden}
+.fxFlash{position:absolute;inset:0;opacity:0}
+.fxRing{position:absolute;width:46px;height:46px;border:5px solid;border-radius:50%;opacity:0}
+.fxSlashBig{position:absolute;left:0;width:175vw;height:min(10vh,62px);border-radius:60px;
+  transform:translateX(-200vw);will-change:transform}
+.fxCharge{position:absolute;left:0;font-size:min(16vw,104px);transform:translateX(-20vw);
+  filter:drop-shadow(0 0 18px rgba(127,233,255,.95));will-change:transform}
+.fxWhale{position:absolute;top:20%;left:0;font-size:clamp(120px,24vw,200px);transform:translateX(-35vw);
+  filter:drop-shadow(0 0 30px rgba(127,233,255,.85));will-change:transform}
+.fxP{position:absolute;width:12px;height:12px;border-radius:50%;box-shadow:0 0 10px currentColor;will-change:transform}
+.fxLines{position:absolute;inset:-10%;opacity:0;
+  background:repeating-conic-gradient(from 0deg at 50% 45%,rgba(255,255,255,.5) 0deg 1.4deg,transparent 1.4deg 11deg);
+  -webkit-mask:radial-gradient(circle at 50% 45%,transparent 30%,#000 72%);
+  mask:radial-gradient(circle at 50% 45%,transparent 30%,#000 72%)}
+.fxBolt{position:absolute;left:43%;top:0;width:13%;height:64%;transform-origin:top;
+  filter:drop-shadow(0 0 24px #FFE14D);opacity:0;will-change:transform}
+.spark{position:absolute}
+.spark i{position:absolute;left:-80px;top:-9px;width:160px;height:18px;border-radius:50%;opacity:0;
+  background:radial-gradient(closest-side,#fff 22%,currentColor 58%,transparent);will-change:transform}
+.cutin{position:absolute;inset:0}
+.cutinDim{position:absolute;inset:0;background:rgba(1,10,24,.62);opacity:0}
+.cutinBand{position:absolute;left:-8%;right:-8%;top:36%;min-height:24%;
+  background:linear-gradient(90deg,rgba(2,16,34,.96),rgba(5,30,58,.98) 50%,rgba(2,16,34,.96));
+  border-top:5px solid;border-bottom:5px solid;border-color:inherit;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;
+  transform:skewY(-4deg) translateX(-120%);will-change:transform}
+.cutinTxt{font-size:min(11vw,64px);font-style:italic;font-weight:900;letter-spacing:.08em;
+  text-shadow:5px 5px 0 #020F20,-2px -2px 0 #020F20,0 0 34px currentColor}
+.cutinSub{font-size:min(3vw,14px);color:#9CCBEC;letter-spacing:.42em;font-weight:700;font-family:var(--mono)}
+@media (prefers-reduced-motion: reduce){.bub,.fish{display:none}#sea::before,#sea::after{animation:none}}
