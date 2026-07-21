@@ -121,8 +121,9 @@ The framework prepares, but does not falsely automate, these paths:
 | Paper trading to PNL | Account -> Order -> Execution -> Trade Ledger -> Portfolio -> PNL | Market Provider and Paper Trading Service. |
 
 Each scenario is registered in `tests/verification/scenarios.py`. Its commands
-remain focused component commands because no authorized cross-service public
-workflow or shared end-to-end orchestration exists yet.
+remain focused component commands. The executable local integration coverage
+for the supported persisted-state journeys is defined separately in
+[End-to-End Regression Framework v1.0](DEEP_LIQUIDITY_End_to_End_Regression_Framework_v1.0.md).
 
 ## 6. Test Conventions And Regression Policy
 
@@ -181,7 +182,8 @@ database.
 - Repository CI workflows exist under `.github/workflows`; there is no cloud
   deployment, production test environment, or verified branch-protection state.
 - Cross-domain scenarios are a regression plan plus focused test entry points,
-  not an implemented platform end-to-end test.
+  while `tests/e2e` owns the local persisted-state journey coverage. Neither
+  suite is a deployed, public product end-to-end test.
 - Database isolation derives names/URLs; service-owned fixtures retain actual
   create/drop and migration authority.
 - The generic replay harness verifies sequence and digest determinism, not a

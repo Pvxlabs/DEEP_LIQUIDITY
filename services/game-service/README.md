@@ -166,10 +166,12 @@ event. Its initialized `level` and `xp` fields remain unchanged by this scope.
 
 ## Auth Boundary
 
-The API Gateway validates JWTs and resolves user identity. It forwards trusted
-user context to Game Service over the private service boundary using
-`X-Deep-Liquidity-User-Id`. Game Service does not parse JWTs, share JWT
-secrets, import Auth Service code, or query Auth Service tables.
+The API Gateway validates JWTs and resolves user identity. It forwards a
+short-lived signed context envelope containing `user_id`, `request_id`, and
+the `game-service` target. Game Service verifies the envelope's HMAC, expiry,
+issuer, and target; it rejects arbitrary `X-Deep-Liquidity-User-Id` values. It
+does not parse client JWTs, share the JWT signing secret, import Auth Service
+code, or query Auth Service tables.
 
 For direct local development only, set `GAME_SERVICE_DEVELOPMENT_USER_ID` to
 the UUID of an existing local user. Internal lifecycle commands additionally
@@ -187,9 +189,9 @@ immutable `BOSS_EVENT` records. It never accepts action, HP, score, damage, or
 result mutation through this socket; player actions remain `POST
 /api/v1/game/action`.
 
-In production the API Gateway validates the browser connection and forwards
-`X-Deep-Liquidity-User-Id` across the private WebSocket boundary. Game Service
-does not parse JWTs or receive a JWT signing secret. Direct local development
+In production a Gateway WebSocket transport must forward the same signed,
+target-bound context envelope across the private boundary. Game Service does
+not parse client JWTs or receive a JWT signing secret. Direct local development
 uses `GAME_SERVICE_DEVELOPMENT_USER_ID`; set
 `GAME_SERVICE_REALTIME_POLL_INTERVAL_MS` only to tune local projection polling
 (default `250`, allowed range `50..10000`).

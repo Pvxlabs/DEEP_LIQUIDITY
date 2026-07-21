@@ -100,6 +100,7 @@ All service processes receive these environment variables:
 | `DATABASE_URL` | PostgreSQL SQLAlchemy connection URL |
 | `REDIS_URL` | Redis connection URL reserved for future compatible use |
 | `JWT_SECRET_KEY` | Required Auth Service signing secret; use a unique 32+ character local value |
+| `TRUSTED_CONTEXT_SIGNING_KEY` | Separate 32+ character HMAC secret used by API Gateway and private Game/Ranking context verification |
 | `ACCESS_TOKEN_TTL_SECONDS` | Optional Auth Service access-token lifetime; default `900` |
 | `REFRESH_TOKEN_TTL_SECONDS` | Optional Auth Service refresh-token lifetime; default `604800` |
 | `GAME_SERVICE_DEVELOPMENT_USER_ID` | Optional UUID used only for direct local Game Service development |
@@ -215,20 +216,22 @@ On cache miss, corruption, or version mismatch the service reads PostgreSQL;
 when no published projection is available it returns `503` without deriving a
 new ranking during the request.
 
-The API Gateway validates JWTs and forwards the trusted
-`X-Deep-Liquidity-User-Id` context to Ranking Service. Ranking Service does
-not parse JWTs or access Auth Service internals. For local development/tests,
-configure `RANKING_SERVICE_DEVELOPMENT_USER_ID`; do not use that setting in
-production.
+The API Gateway validates access JWTs, removes client-supplied identity
+headers, and issues a short-lived signed `ranking-service` context envelope
+with `user_id`, `request_id`, and target service. Ranking Service verifies that
+envelope and does not parse client JWTs or access Auth Service internals. For
+local development/tests, configure `RANKING_SERVICE_DEVELOPMENT_USER_ID`; do
+not use that setting in production.
 
 ## Realtime Game Stream
 
 Game Service exposes the API-specified `WS /api/v1/game/{session_id}/stream`
 for server-authoritative state projections. The socket accepts only the
 `AUTHENTICATE` and matching `SUBSCRIBE_SESSION` control frames, then sends
-`STATE_UPDATE` and immutable `BOSS_EVENT` messages. The API Gateway validates
-the browser session and forwards `X-Deep-Liquidity-User-Id` through the private
-service boundary; Game Service does not parse JWTs or share signing material.
+`STATE_UPDATE` and immutable `BOSS_EVENT` messages. The future API Gateway
+WebSocket transport must validate the browser session and forward the same
+short-lived signed `game-service` context envelope through the private service
+boundary; Game Service does not parse client JWTs or share the JWT signing secret.
 
 Direct local Game Service use remains available only with
 `GAME_SERVICE_DEVELOPMENT_USER_ID`. Action intent stays on the REST endpoint

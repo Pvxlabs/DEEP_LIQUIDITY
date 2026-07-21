@@ -36,6 +36,12 @@ interfaces, data ownership, security controls, or persistence design.
   verification layers, fixtures, replay digest, and regression policy.
 - `DEEP_LIQUIDITY_CI_Pipeline_v1.0.md`: DLQ-081 GitHub Actions verification
   workflows, migration drift checks, local reproduction, and failure diagnosis.
+- `DEEP_LIQUIDITY_End_to_End_Regression_Framework_v1.0.md`: DLQ-084 local
+  cross-domain journey verification, deterministic fixture design, expected
+  evidence, and failure diagnosis.
+- `DEEP_LIQUIDITY_API_Gateway_Authentication_Routing_v1.0.md`: DLQ-085
+  Gateway JWT boundary, signed trusted context, composed Auth/Game/Ranking
+  routes, verification, and remaining deployment controls.
 - `BACKEND_DEVELOPMENT.md`: local FastAPI foundation, configuration, tests, and
   deferred Alembic scope.
 

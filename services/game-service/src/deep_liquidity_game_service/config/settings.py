@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from uuid import UUID
 
-from pydantic import Field, ValidationError
+from pydantic import Field, SecretStr, ValidationError
 
 from deep_liquidity_backend.configuration import BackendSettings, ConfigurationError
 
@@ -12,6 +12,7 @@ class GameSettings(BackendSettings):
     game_service_development_user_id: UUID | None = None
     game_service_development_internal_commands_enabled: bool = False
     game_service_realtime_poll_interval_ms: int = Field(default=250, ge=50, le=10_000)
+    trusted_context_signing_key: SecretStr | None = Field(default=None, min_length=32)
 
 
 @lru_cache

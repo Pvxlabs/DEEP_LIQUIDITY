@@ -65,6 +65,21 @@ Run the cross-domain foundation from the repository root:
 make verify-framework
 ```
 
+Run the local end-to-end journeys against an explicit disposable PostgreSQL
+database:
+
+```bash
+set -a
+source .env.test
+set +a
+export TEST_DATABASE_URL="$DATABASE_URL"
+make verify-e2e
+```
+
+This suite exercises persisted Auth, Game, Ranking, Tournament, and Paper
+Trading flows. It does not invoke a deployed service, an exchange, or a live
+trading path.
+
 Use [Regression Checklist](../../tests/REGRESSION_CHECKLIST.md) before closing
 cross-domain work. Run the focused tests for every changed owner; test evidence
 must state what was exercised and what remains unproven.

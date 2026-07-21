@@ -13,7 +13,7 @@ exchange, or submit a trading action.
 | --- | --- | --- |
 | `Backend Verification` | Pull requests, pushes, manual dispatch | Python components, integration tests, package builds, and migration drift. |
 | `Frontend Verification` | Pull requests, pushes, manual dispatch | React game client type checks, tests, and production build. |
-| `Full Verification` | Pull requests, pushes, manual dispatch | Cross-domain deterministic regression framework. |
+| `Full Verification` | Pull requests, pushes, manual dispatch | Cross-domain deterministic framework plus local persisted-state end-to-end journeys. |
 
 All workflows have read-only repository permissions. Dependency installation
 uses lockfiles and caches keyed by the relevant `uv.lock` or
@@ -77,13 +77,20 @@ npm run build
 
 ## Cross-Domain Verification
 
-`Full Verification` runs the existing deterministic framework without adding a
-new test runner or runtime behavior:
+`Full Verification` runs the existing deterministic framework, then provisions
+an isolated PostgreSQL 16 service for the E2E journey suite:
 
 ```bash
 uv sync --locked --all-groups --project tests
 make verify-framework
+uv sync --locked --all-groups --project tests/e2e
+make verify-e2e
 ```
+
+The E2E suite creates and drops a unique database for each journey. Its Gateway
+smoke case exercises existing composed HTTP routers; its remaining journeys
+invoke existing service application functions and read persisted evidence. It
+does not add public APIs, exchange access, or deployment behavior.
 
 ## Required-Check Policy
 
@@ -125,6 +132,7 @@ docker compose --env-file .env.test -f infrastructure/docker-compose.yml down
 | Package build | Run `uv build --out-dir dist` or `npm run build`. | Invalid build metadata, packaging boundary, or frontend compilation failure. |
 | Migration validation | Recreate the disposable local stores and run all Alembic commands in order. | Broken revision chain or model metadata drift. |
 | Verification framework | Run `make verify-framework` from the repository root. | Deterministic fixture, replay digest, or contract regression. |
+| End-to-end regression | Start disposable PostgreSQL, export `TEST_DATABASE_URL`, then run `make verify-e2e`. | Broken cross-domain persisted-state journey, migration, or fixture boundary. |
 
 Workflow logs preserve the failed command and its output. No retry changes
 repository state; resolve the deterministic failure and rerun the workflow.

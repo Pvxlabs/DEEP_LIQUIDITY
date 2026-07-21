@@ -8,11 +8,33 @@ on:
 permissions:
   contents: read
 
+env:
+  ENVIRONMENT: test
+  DATABASE_URL: postgresql+psycopg://deep_liquidity:deep-liquidity-ci@localhost:5432/deep_liquidity
+  TEST_DATABASE_URL: postgresql+psycopg://deep_liquidity:deep-liquidity-ci@localhost:5432/deep_liquidity
+  REDIS_URL: redis://localhost:6379/15
+  JWT_SECRET_KEY: ci-only-signing-secret-not-for-production
+  TRUSTED_CONTEXT_SIGNING_KEY: ci-only-trusted-context-secret-not-for-production
+
 jobs:
   verification-framework:
     name: Verification framework
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: deep_liquidity
+          POSTGRES_PASSWORD: deep-liquidity-ci
+          POSTGRES_DB: deep_liquidity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deep_liquidity -d deep_liquidity"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -27,10 +49,18 @@ jobs:
         with:
           version: "0.11.4"
           enable-cache: true
-          cache-dependency-glob: tests/uv.lock
+          cache-dependency-glob: |
+            tests/uv.lock
+            tests/e2e/uv.lock
 
       - name: Install locked verification dependencies
         run: uv sync --locked --all-groups --project tests
 
       - name: Run deterministic verification framework
         run: make verify-framework
+
+      - name: Install locked end-to-end verification dependencies
+        run: uv sync --locked --all-groups --project tests/e2e
+
+      - name: Run end-to-end regression framework
+        run: make verify-e2e

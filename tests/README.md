@@ -33,3 +33,20 @@ uv run ruff check verification
 
 See `REGRESSION_CHECKLIST.md` for migration, contract, event, replay, user
 identity-to-ranking, and paper-trading-to-PNL verification steps.
+
+## End-To-End Regression Framework
+
+`e2e/` verifies supported local product journeys across Auth, Game, Ranking,
+Tournament, and Paper Trading persistence boundaries. It runs against a fresh,
+disposable PostgreSQL database and never contacts an exchange or production
+service.
+
+Start local PostgreSQL, export an explicit disposable `TEST_DATABASE_URL`, and
+run:
+
+```bash
+make verify-e2e
+```
+
+See [End-to-End Regression Framework v1.0](../docs/DEEP_LIQUIDITY_End_to_End_Regression_Framework_v1.0.md)
+for scenarios, fixtures, evidence, and failure diagnosis.

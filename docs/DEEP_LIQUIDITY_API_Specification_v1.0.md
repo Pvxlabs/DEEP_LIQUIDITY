@@ -5,9 +5,11 @@
 This specification includes target platform APIs. Development Edition v1.0
 implements Auth Service registration/session/profile routes, Game Service
 session/action/state/replay/realtime routes, and the Ranking Service global
-leaderboard route at their owning services. The API Gateway does not yet route
-or authenticate those service APIs, so external gateway composition is not an
-implemented end-to-end path.
+leaderboard route at their owning services. The API Gateway composes the
+existing Auth, Game REST, and Ranking routes for local HTTP verification. It
+validates Auth-issued access JWTs for Game and Ranking routes and issues a
+signed target-bound context; Game WebSocket transport remains owned by Game
+Service and is not Gateway-proxied.
 
 The market stream, exchange connection, trading order, and live position APIs
 below are reserved and not implemented. Paper Trading is internal-only and

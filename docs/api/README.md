@@ -12,6 +12,7 @@ versioned API specification.
 
 | API surface | Owner | Contract and update trigger |
 | --- | --- | --- |
+| External HTTP authentication and route composition | API Gateway | [Gateway Authentication And Routing v1.0](../DEEP_LIQUIDITY_API_Gateway_Authentication_Routing_v1.0.md). Update when Gateway JWT validation, trusted context, or composed route ownership changes. |
 | Registration, session authentication, and player identity | Auth Service | [Auth Service README](../../services/auth-service/README.md). Update when an auth request, response, lifecycle, trusted context, or audit event changes. |
 | Game session, action, state, replay, and realtime projections | Game Service | [Game Service README](../../services/game-service/README.md). Update when an HTTP/WebSocket message, ownership rule, revision rule, or event projection changes. |
 | Global leaderboard reads | Ranking Service | [Ranking Service README](../../services/ranking-service/README.md). Update when period, cursor, visible field, cache fallback, or authorization behavior changes. |

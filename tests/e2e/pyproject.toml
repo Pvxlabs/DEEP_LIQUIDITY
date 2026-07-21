@@ -1,0 +1,43 @@
+[project]
+name = "deep-liquidity-e2e-regression"
+version = "0.1.0"
+description = "Local persisted-state end-to-end regression verification for DEEP//LIQUIDITY"
+requires-python = ">=3.11"
+dependencies = [
+  "deep-liquidity-api-gateway",
+  "deep-liquidity-auth-service",
+  "deep-liquidity-game-service",
+  "deep-liquidity-market-provider",
+  "deep-liquidity-paper-trading-service",
+  "deep-liquidity-ranking-contract",
+  "deep-liquidity-ranking-service",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+deep-liquidity-api-gateway = { path = "../../services/api-gateway", editable = true }
+deep-liquidity-auth-service = { path = "../../services/auth-service", editable = true }
+deep-liquidity-game-service = { path = "../../services/game-service", editable = true }
+deep-liquidity-market-provider = { path = "../../packages/market-provider", editable = true }
+deep-liquidity-paper-trading-service = { path = "../../services/paper-trading-service", editable = true }
+deep-liquidity-ranking-contract = { path = "../../packages/ranking-contract", editable = true }
+deep-liquidity-ranking-service = { path = "../../services/ranking-service", editable = true }
+
+[dependency-groups]
+dev = [
+  "httpx>=0.28,<1",
+  "pytest>=8,<9",
+  "ruff>=0.8,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+markers = [
+  "integration: requires TEST_DATABASE_URL and a reachable local PostgreSQL instance",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100

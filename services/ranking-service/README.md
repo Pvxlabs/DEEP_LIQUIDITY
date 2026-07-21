@@ -41,9 +41,11 @@ malformed cache data, or a stale generation falls back to PostgreSQL. If no
 published snapshot exists, the API returns `503`; invalid periods and cursors
 return `422`.
 
-Ranking Service accepts the user identity resolved by API Gateway through
-`X-Deep-Liquidity-User-Id` in production. It does not validate JWTs, share JWT
-secrets, or import Auth Service internals. Set
+Ranking Service accepts only the signed, short-lived `ranking-service` context
+issued by API Gateway in production. The envelope contains `user_id`,
+`request_id`, and target service context; arbitrary
+`X-Deep-Liquidity-User-Id` values are rejected. Ranking Service does not
+validate client JWTs, share JWT secrets, or import Auth Service internals. Set
 `RANKING_SERVICE_DEVELOPMENT_USER_ID` only for explicit local test/development
 context.
 

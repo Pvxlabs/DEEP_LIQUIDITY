@@ -7,10 +7,11 @@ Kubernetes, exchange credentials, real-money trading, and live order execution.
 The Development Edition v1.0 working tree contains the React game client,
 FastAPI service foundations, server-authoritative game systems, deterministic
 market simulation, ranking and tournament foundations, paper trading, shared
-contracts, migrations, CI workflows, and the local verification framework.
-These are component-level development capabilities: the API Gateway and User
-Service remain shells, cross-domain product composition is incomplete, and no
-production or live-execution runtime is provided.
+contracts, migrations, CI workflows, and local verification frameworks. The
+API Gateway composes existing Auth, Game, and Ranking HTTP routes behind a
+local JWT-authenticated boundary; the User Service remains a shell. Product
+composition remains limited to verified local workflows, with no production or
+live-execution runtime.
 
 ## Repository Layout
 

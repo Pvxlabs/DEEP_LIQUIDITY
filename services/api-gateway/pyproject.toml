@@ -9,12 +9,19 @@ description = "DEEP//LIQUIDITY API gateway foundation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+  "deep-liquidity-auth-service",
   "deep-liquidity-backend-foundation",
+  "deep-liquidity-game-service",
+  "deep-liquidity-ranking-service",
+  "pyjwt>=2.10,<3",
   "uvicorn[standard]>=0.30,<1",
 ]
 
 [tool.uv.sources]
+deep-liquidity-auth-service = { path = "../auth-service", editable = true }
 deep-liquidity-backend-foundation = { path = "../../packages/backend-foundation", editable = true }
+deep-liquidity-game-service = { path = "../game-service", editable = true }
+deep-liquidity-ranking-service = { path = "../ranking-service", editable = true }
 
 [dependency-groups]
 dev = [
@@ -32,4 +39,3 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-
