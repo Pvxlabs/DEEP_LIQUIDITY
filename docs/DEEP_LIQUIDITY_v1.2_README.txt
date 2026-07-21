@@ -1,0 +1,18 @@
+DEEP//LIQUIDITY v1.2 交付内容
+
+1. DEEP_LIQUIDITY_demo_v1.2_tactical_assist.html
+   可直接运行的融合版 Demo。
+
+2. DEEP_LIQUIDITY_v1.2_Codex_完整实施说明.md
+   完整产品、算法、状态机、UI、集成位置和验收规范。
+
+3. DEEP_LIQUIDITY_v1.2_Codex_MASTER_PROMPT.md
+   可直接粘贴给 Codex 的入口提示词。
+
+4. DEEP_LIQUIDITY_v1.2_tactical_assist.patch
+   相对用户基线文件的统一 diff，便于代码审查。
+
+说明：
+- 原界面未替换。
+- 原有 10U 对局、按钮、技能、Boss、行情和控制方式保留。
+- 新增 TACTICAL ASSIST、MARKET STATE、SETUP、ATTACK WINDOW、TARGET/INVALIDATE、Boss 意图和 AFTER ACTION REPORT。

@@ -1,0 +1,24 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from uuid import UUID
+
+from pydantic import Field, ValidationError
+
+from deep_liquidity_backend.configuration import BackendSettings, ConfigurationError
+
+
+class GameSettings(BackendSettings):
+    game_service_development_user_id: UUID | None = None
+    game_service_development_internal_commands_enabled: bool = False
+    game_service_realtime_poll_interval_ms: int = Field(default=250, ge=50, le=10_000)
+
+
+@lru_cache
+def get_settings() -> GameSettings:
+    try:
+        return GameSettings()
+    except ValidationError:
+        raise ConfigurationError(
+            "Invalid game service configuration. Set backend configuration values."
+        ) from None

@@ -1,0 +1,36 @@
+name: Full Verification
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verification-framework:
+    name: Verification framework
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv cache
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.4"
+          enable-cache: true
+          cache-dependency-glob: tests/uv.lock
+
+      - name: Install locked verification dependencies
+        run: uv sync --locked --all-groups --project tests
+
+      - name: Run deterministic verification framework
+        run: make verify-framework

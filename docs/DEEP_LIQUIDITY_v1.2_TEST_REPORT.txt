@@ -1,0 +1,29 @@
+DEEP//LIQUIDITY v1.2 实际测试报告
+
+静态检查
+- HTML 解析成功。
+- 共 112 个 id，无重复 id。
+- 两段 JavaScript 均通过 node --check。
+
+桌面端 1440×900
+- 原顶部品牌栏、双方 HP、K线、资金流、命令栈、三主操作、杠杆、保证金、四协议、账户面板、战报和统计均存在。
+- TACTICAL ASSIST 信息轨完整显示。
+- 做多、平仓可执行。
+- 平仓后 COACH 诊断写入原战报。
+- 回合结算 AFTER ACTION REPORT 正常显示。
+- 浏览器 pageerror / console error：0。
+
+移动端 390×844
+- 六项辅助信息以 3列×2行显示，无横向滚动。
+- ASCEND、DESCEND、EXFIL 三个固定主按钮可见。
+- 原命令栈和账户面板仍存在。
+
+Boss 意图
+- TELEGRAPH 状态可显示攻击类型和倒计时。
+- SIGNAL CONTAMINATION 执行后进入 RECOVERY。
+- 浏览器运行错误：0。
+
+参考截图
+- DEEP_LIQUIDITY_v1.2_desktop.png
+- DEEP_LIQUIDITY_v1.2_mobile.png
+- DEEP_LIQUIDITY_v1.2_AAR.png

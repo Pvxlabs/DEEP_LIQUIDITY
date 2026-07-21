@@ -1,0 +1,31 @@
+[project]
+name = "deep-liquidity-verification"
+version = "0.1.0"
+description = "Local deterministic verification foundation for DEEP//LIQUIDITY"
+requires-python = ">=3.11"
+dependencies = [
+  "deep-liquidity-exchange-adapter",
+  "deep-liquidity-market-provider",
+  "deep-liquidity-ranking-contract",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+deep-liquidity-exchange-adapter = { path = "../packages/exchange-adapter", editable = true }
+deep-liquidity-market-provider = { path = "../packages/market-provider", editable = true }
+deep-liquidity-ranking-contract = { path = "../packages/ranking-contract", editable = true }
+
+[dependency-groups]
+dev = [
+  "pytest>=8,<9",
+  "ruff>=0.8,<1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["verification"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100

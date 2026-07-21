@@ -1,0 +1,562 @@
+--- /mnt/data/DEEP_LIQUIDITY_demo(1).html	2026-07-20 11:52:38.803590632 +0000
++++ /mnt/data/DEEP_LIQUIDITY_demo_v1.2_tactical_assist.html	2026-07-20 12:03:01.232035719 +0000
+@@ -170,6 +170,30 @@
+   #battleInfo{padding-bottom:6px}.stItem{min-height:46px;padding:6px 10px}.stItem b{font-size:14px;margin-top:4px}
+   .logPanel{padding:7px 10px}.logHead{padding-bottom:4px;margin-bottom:4px}#logList{max-height:42px;font-size:9px}
+ }
++
++
++/* ═══ ADDITIVE TACTICAL ASSIST / 保留原界面，仅增加观察层 ═══ */
++#assistRail{position:relative;z-index:2;background:#0A0E10;border-bottom:1px solid #30383B}
++.assistInner{max-width:1450px;margin:0 auto;display:grid;grid-template-columns:148px .92fr .92fr 1.18fr 1fr 1.28fr 1.38fr;min-height:52px}
++.assistIntro,.assistCell{min-width:0;border-right:1px solid #30383B;padding:7px 10px;display:flex;flex-direction:column;justify-content:center}
++.assistIntro{border-left:1px solid #30383B;background:#E9E7DE;color:#070A0B}
++.assistIntro span,.assistLabel{font:800 7.5px/1.1 var(--mono);letter-spacing:.16em;color:#7D878A;text-transform:uppercase}
++.assistIntro span{color:#3F484B}.assistIntro b{font:950 15px/.95 var(--display);letter-spacing:-.025em;margin-top:4px}.assistIntro small{font:700 7px/1.2 var(--mono);margin-top:3px;color:#4A5356}
++.assistCell{background:#0C1113;transition:background .16s,border-color .16s}
++.assistCell b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:900 11px/1.05 var(--mono);letter-spacing:.035em;color:#E9E7DE;margin-top:5px}
++.assistCell small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:700 7.5px/1.15 var(--mono);letter-spacing:.04em;color:#788285;margin-top:4px}
++.assistCell.toneLong b{color:#C8FF3D}.assistCell.toneShort b{color:#FF806B}.assistCell.toneWarn b{color:#FFD74A}.assistCell.toneJam b{color:#C9AFFF}.assistCell.toneCyan b{color:#57E3D2}
++.assistCell.windowOpen{background:rgba(200,255,61,.095);box-shadow:inset 0 -3px 0 #C8FF3D}.assistCell.windowDecay{background:rgba(255,215,74,.07);box-shadow:inset 0 -3px 0 #FFD74A}
++
++#afterActionReport{display:grid;grid-template-columns:165px 1fr;gap:18px;margin-top:15px;padding:14px 0;border-top:1px solid #586166;border-bottom:1px solid #30383B}
++.aarGradeBlock{border-right:1px solid #30383B;padding-right:16px}.aarGradeBlock span{display:block;font:800 8px var(--mono);letter-spacing:.17em;color:#7F898C}.aarGradeBlock b{display:block;font:950 60px/.85 var(--display);letter-spacing:-.055em;margin-top:8px;color:#C8FF3D}.aarGradeBlock small{display:block;font:900 10px/1.25 var(--mono);letter-spacing:.05em;margin-top:8px;color:#E9E7DE}
++.aarGradeBlock.gradeB b{color:#57E3D2}.aarGradeBlock.gradeC b{color:#FFD74A}.aarGradeBlock.gradeD b{color:#FF5D45}
++.aarMetrics{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #30383B}.aarMetric{padding:8px 10px;border-right:1px solid #30383B}.aarMetric:last-child{border-right:0}.aarMetric span{display:block;font:750 7px var(--mono);letter-spacing:.12em;color:#7F898C}.aarMetric b{display:block;font:900 15px var(--mono);margin-top:5px;color:#E9E7DE}
++#aarReasons{list-style:none;margin-top:10px;display:grid;gap:5px}#aarReasons li{font:750 9px/1.35 var(--mono);color:#AEB4B6;padding-left:14px;position:relative}#aarReasons li::before{content:'//';position:absolute;left:0;color:#57E3D2}
++
++@media(max-width:980px){.assistInner{min-width:890px}.assistInnerWrap{overflow-x:auto}.assistIntro,.assistCell{padding-inline:9px}}
++@media(max-width:680px){#assistRail{overflow:visible}.assistInner{min-width:0;grid-template-columns:repeat(3,minmax(0,1fr))}.assistIntro{display:none}.assistCell{min-height:47px;padding:6px 7px;border-bottom:1px solid #30383B}.assistCell b{font-size:8.5px;margin-top:4px}.assistCell small,.assistLabel{font-size:6.2px}.assistCell:nth-child(4),.assistCell:nth-child(7){border-right:0}#afterActionReport{grid-template-columns:1fr;gap:12px}.aarGradeBlock{border-right:0;border-bottom:1px solid #30383B;padding:0 0 12px}.aarGradeBlock b{font-size:48px}.aarMetrics{grid-template-columns:repeat(3,1fr)}}
++
+ </style>
+ </head>
+ <body>
+@@ -209,6 +233,18 @@
+   </div>
+   <div class="subRow"><span id="comboEl">CHAIN ×0</span><span id="bossState"></span></div>
+ </div>
++
++<section id="assistRail" aria-label="行情辅助观察">
++  <div class="assistInner">
++    <div class="assistIntro"><span>TACTICAL ASSIST</span><b id="assistPhaseEl">OBSERVE</b><small>辅助观察 / 玩家自行决策</small></div>
++    <div class="assistCell" id="marketStateCell"><span class="assistLabel">MARKET STATE</span><b id="marketStateEl">SCANNING</b><small id="marketStateMeta">CALIBRATING</small></div>
++    <div class="assistCell" id="vectorCell"><span class="assistLabel">FLOW VECTOR</span><b id="vectorEl">NEUTRAL</b><small id="vectorMeta">FAST -- / SLOW --</small></div>
++    <div class="assistCell" id="setupCell"><span class="assistLabel">SETUP</span><b id="setupEl">NO CLEAN SETUP</b><small id="setupMeta">0/5 CONDITIONS</small></div>
++    <div class="assistCell" id="attackWindowCell"><span class="assistLabel">ATTACK WINDOW</span><b id="attackWindowEl">CLOSED</b><small id="edgeQualityEl">EDGE --</small></div>
++    <div class="assistCell" id="levelsCell"><span class="assistLabel">TARGET / INVALIDATE</span><b><span id="targetEl">--</span> / <span id="invalidEl">--</span></b><small id="payoffEl">PAYOFF --</small></div>
++    <div class="assistCell" id="bossIntentCell"><span class="assistLabel">MAKER-Ω INTENT</span><b id="bossIntentEl">OBSERVING</b><small id="bossIntentMeta">NO ACTIVE LOCK</small></div>
++  </div>
++</section>
+ <main>
+   <div id="leftCol">
+     <section class="panel marketPanel">
+@@ -295,7 +331,19 @@
+   </div>
+ </footer>
+ <div id="fx" aria-hidden="true"></div><div id="announcer"></div><div id="bossWarn"></div>
+-<div id="overlay"><div><div id="koText"></div><div id="koSub"></div><button id="koBtn">REINITIALIZE BREACH</button></div></div>
++<div id="overlay"><div><div id="koText"></div><div id="koSub"></div>
++<section id="afterActionReport" aria-label="回合战术复盘">
++  <div class="aarGradeBlock" id="aarGradeBlock"><span>TACTICAL GRADE</span><b id="aarGrade">--</b><small id="aarTitle">NO COMMIT DATA</small></div>
++  <div class="aarBody">
++    <div class="aarMetrics">
++      <div class="aarMetric"><span>FLOW ALIGN</span><b id="aarFlow">--</b></div>
++      <div class="aarMetric"><span>WINDOW USE</span><b id="aarWindow">--</b></div>
++      <div class="aarMetric"><span>PRESSURE DISCIPLINE</span><b id="aarPressure">--</b></div>
++    </div>
++    <ul id="aarReasons"><li>等待回合数据</li></ul>
++  </div>
++</section>
++<button id="koBtn">REINITIALIZE BREACH</button></div></div>
+ <script>'use strict';
+ /* ═══ 对局参数 ═══ */
+ const START_HP = 10000;            // 账户初始权益
+@@ -325,6 +373,228 @@
+   if(t < jamUntil) f += (Math.random()-.5)*1.1;          // 震荡陷阱：信号加噪
+   return Math.max(-1,Math.min(1,f));
+ }
++
++
++/* ═══ TACTICAL ASSIST：仅由现有价格 / K线 / 资金流推导 ═══ */
++const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
++const mean=a=>a.length?a.reduce((s,v)=>s+v,0)/a.length:0;
++const stdev=a=>{ if(a.length<2)return 0; const m=mean(a); return Math.sqrt(mean(a.map(v=>(v-m)*(v-m)))); };
++const sign0=v=>v>0?1:v<0?-1:0;
++const pctSigned=v=>(v>=0?'+':'')+Math.round(v*100)+'%';
++
++const tactical={
++  regime:'SCANNING',regimeMeta:'CALIBRATING',regimeConfidence:0,
++  fastFlow:0,tacticalFlow:0,structuralFlow:0,flowAcceleration:0,persistence:0,
++  vectorScore:0,vectorDir:0,attackDir:0,
++  setup:'NO CLEAN SETUP',setupProgress:0,setupTrigger:false,
++  windowState:'CLOSED',windowUntil:0,decayUntil:0,windowArmed:true,lastWindowDir:0,
++  edgeScore:0,target:0,invalid:0,payoff:0,atr:0,lastUpdatedTick:-1
++};
++
++let activeTradeContext=null;
++let lastTradeReport=null;
++const coach={entries:0,aligned:0,windowEntries:0,lateEntries:0,counterFlow:0,highPressure:0,liquidations:0,reports:[]};
++
++function getMarketSeries(){ return cur?candles.concat([cur]):candles.slice(); }
++function calcATR(series,n=10){
++  const a=series.slice(-Math.max(2,n)); if(a.length<2) return price*.0007;
++  const tr=[];
++  for(let i=1;i<a.length;i++) tr.push(Math.max(a[i].h-a[i].l,Math.abs(a[i].h-a[i-1].c),Math.abs(a[i].l-a[i-1].c)));
++  return Math.max(mean(tr),price*.00022);
++}
++function resetTacticalRound(){
++  tactical.windowState='CLOSED'; tactical.windowUntil=0; tactical.decayUntil=0;
++  tactical.windowArmed=true; tactical.lastWindowDir=0; tactical.lastUpdatedTick=-1;
++  activeTradeContext=null; lastTradeReport=null;
++}
++function resetCoach(){
++  coach.entries=coach.aligned=coach.windowEntries=coach.lateEntries=coach.counterFlow=coach.highPressure=coach.liquidations=0;
++  coach.reports.length=0;
++}
++function updateTacticalModel(){
++  if(tactical.lastUpdatedTick===t) return;
++  tactical.lastUpdatedTick=t;
++
++  const f6=flowHist.slice(-6), f20=flowHist.slice(-20), f60=flowHist.slice(-60);
++  tactical.fastFlow=mean(f6); tactical.tacticalFlow=mean(f20); tactical.structuralFlow=mean(f60);
++  tactical.flowAcceleration=tactical.fastFlow-tactical.tacticalFlow;
++
++  const series=getMarketSeries(), closes=series.map(c=>c.c), rets=[];
++  for(let i=1;i<closes.length;i++) rets.push((closes[i]-closes[i-1])/Math.max(1,closes[i-1]));
++  const shortVol=stdev(rets.slice(-6)), longVol=stdev(rets.slice(-22));
++  const volRatio=shortVol/Math.max(longVol,.000001);
++  const anchor=closes.length>5?closes[closes.length-6]:(closes[0]||price);
++  const momentum=(price-anchor)/Math.max(1,anchor);
++  const flowComposite=.46*tactical.fastFlow+.34*tactical.tacticalFlow+.20*tactical.structuralFlow;
++  const momNorm=clamp(momentum/Math.max(longVol*4.2,.00055),-1,1);
++  tactical.vectorScore=Math.round(100*clamp(.74*flowComposite+.26*momNorm,-1,1));
++  tactical.vectorDir=sign0(tactical.vectorScore);
++
++  const recentFlow=f20.length?f20:flowHist.slice(-1);
++  tactical.persistence=recentFlow.length&&tactical.vectorDir
++    ? recentFlow.filter(v=>sign0(v)===tactical.vectorDir).length/recentFlow.length:0;
++
++  tactical.atr=calcATR(series,10);
++  const prior=series.slice(-10,-1);
++  const priorHi=prior.length?Math.max(...prior.map(c=>c.h)):price+tactical.atr;
++  const priorLo=prior.length?Math.min(...prior.map(c=>c.l)):price-tactical.atr;
++  const recent=series.slice(-8);
++  const recentRange=recent.length?(Math.max(...recent.map(c=>c.h))-Math.min(...recent.map(c=>c.l)))/Math.max(1,price):0;
++  const lastRet=rets.length?Math.abs(rets[rets.length-1]):0;
++  const breakUp=prior.length>=4&&price>priorHi+tactical.atr*.05;
++  const breakDown=prior.length>=4&&price<priorLo-tactical.atr*.05;
++  const current=series[series.length-1];
++  const sweepHigh=!!current&&prior.length>=4&&current.h>priorHi+tactical.atr*.08&&price<priorHi;
++  const sweepLow=!!current&&prior.length>=4&&current.l<priorLo-tactical.atr*.08&&price>priorLo;
++
++  if(t<jamUntil){
++    tactical.regime='CONTAMINATED'; tactical.regimeMeta='信号污染 / 暂停追击'; tactical.regimeConfidence=100;
++  }else if(lastRet>Math.max(longVol*3.6,.0011)){
++    tactical.regime='SHOCK'; tactical.regimeMeta='瞬时冲击 / 降低压强'; tactical.regimeConfidence=90;
++  }else if(series.length>8&&volRatio<.72&&recentRange<Math.max(.0032,tactical.atr/price*5.4)){
++    tactical.regime='COMPRESSION'; tactical.regimeMeta='波动压缩 / 等待释放'; tactical.regimeConfidence=Math.round(clamp((1-volRatio)*150,45,92));
++  }else if(volRatio>1.32||breakUp||breakDown){
++    tactical.regime='EXPANSION'; tactical.regimeMeta='波动扩张 / 防止追晚'; tactical.regimeConfidence=Math.round(clamp((volRatio-1)*95+55,55,96));
++  }else if(Math.abs(momentum)>Math.max(longVol*2.0,.00065)&&sign0(momentum)===sign0(flowComposite)&&tactical.persistence>.55){
++    tactical.regime='TREND'; tactical.regimeMeta='趋势推进 / 优先顺流'; tactical.regimeConfidence=Math.round(clamp(Math.abs(momentum)*42000+tactical.persistence*35,55,96));
++  }else{
++    tactical.regime='RANGE'; tactical.regimeMeta='区间震荡 / 追单风险'; tactical.regimeConfidence=Math.round(clamp(68-Math.abs(tactical.vectorScore)*.25,42,78));
++  }
++
++  let setup='NO CLEAN SETUP', setupDir=tactical.vectorDir, trigger=false;
++  if(tactical.regime!=='CONTAMINATED'&&tactical.regime!=='SHOCK'){
++    if(sweepHigh&&tactical.fastFlow<-.05){ setup='SWEEP//RECLAIM'; setupDir=-1; trigger=true; }
++    else if(sweepLow&&tactical.fastFlow>.05){ setup='SWEEP//RECLAIM'; setupDir=1; trigger=true; }
++    else if(breakUp&&flowComposite>.12){ setup='BREAKOUT//DRIVE'; setupDir=1; trigger=true; }
++    else if(breakDown&&flowComposite<-.12){ setup='BREAKOUT//DRIVE'; setupDir=-1; trigger=true; }
++    else if(tactical.regime==='TREND'&&Math.abs(momentum)<Math.max(tactical.atr/price*1.4,.0014)&&sign0(tactical.fastFlow)===sign0(tactical.structuralFlow)&&Math.abs(tactical.flowAcceleration)>.035){
++      setup='PULLBACK//RELOAD'; setupDir=sign0(tactical.structuralFlow)||tactical.vectorDir; trigger=!!setupDir;
++    }else if(Math.abs(tactical.tacticalFlow)>.30&&Math.abs(momentum)<Math.max(tactical.atr/price*.45,.00045)&&sign0(tactical.flowAcceleration)===-sign0(tactical.tacticalFlow)){
++      setup='ABSORPTION//REVERSAL'; setupDir=-sign0(tactical.tacticalFlow); trigger=!!setupDir;
++    }else if(Math.abs(tactical.vectorScore)>=26){ setup='SETUP FORMING'; setupDir=tactical.vectorDir; }
++  }
++  tactical.setup=setup; tactical.attackDir=setupDir; tactical.setupTrigger=trigger;
++
++  let progress=0;
++  if(Math.abs(tactical.vectorScore)>=25) progress++;
++  if(tactical.persistence>=.55) progress++;
++  if(Math.abs(tactical.flowAcceleration)>=.035) progress++;
++  if(!['CONTAMINATED','SHOCK'].includes(tactical.regime)) progress++;
++  if(trigger) progress++;
++  tactical.setupProgress=progress;
++
++  const regimeBonus={TREND:10,EXPANSION:12,COMPRESSION:3,RANGE:1,SHOCK:-30,CONTAMINATED:-45}[tactical.regime]||0;
++  tactical.edgeScore=Math.round(clamp(
++    Math.abs(tactical.vectorScore)*.48+tactical.persistence*20+clamp(Math.abs(tactical.flowAcceleration)*110,0,16)+progress*4+regimeBonus,
++    0,100));
++
++  const blocked=!setupDir||['CONTAMINATED','SHOCK'].includes(tactical.regime);
++  if(blocked){
++    tactical.windowState='CLOSED'; tactical.windowArmed=true;
++  }else if(tactical.windowState==='OPEN'){
++    if(t>=tactical.windowUntil||tactical.edgeScore<50||setupDir!==tactical.lastWindowDir){
++      tactical.windowState='DECAY'; tactical.decayUntil=t+12;
++    }
++  }else if(tactical.windowState==='DECAY'){
++    if(t>=tactical.decayUntil){
++      tactical.windowState=tactical.edgeScore>=48?'FORMING':'CLOSED';
++      if(tactical.edgeScore<58) tactical.windowArmed=true;
++    }
++  }else{
++    if(tactical.edgeScore<55) tactical.windowArmed=true;
++    if(tactical.windowArmed&&trigger&&tactical.edgeScore>=68){
++      tactical.windowState='OPEN'; tactical.windowUntil=t+Math.round(clamp(18+(tactical.edgeScore-68)*.32,18,30));
++      tactical.windowArmed=false; tactical.lastWindowDir=setupDir;
++      if(hintOn) buzz(.18,.12,55);
++      addLog('TACTICAL ASSIST // '+(setupDir>0?'ASCEND':'DESCEND')+' WINDOW OPEN · '+setup,'b');
++    }else if(tactical.edgeScore>=58) tactical.windowState='LOCKED';
++    else if(tactical.edgeScore>=38) tactical.windowState='FORMING';
++    else tactical.windowState='CLOSED';
++  }
++
++  const stopDist=Math.max(tactical.atr*.72,price*(live.on&&live.ready?.00038:.00062));
++  tactical.payoff=tactical.edgeScore>=82?2.1:1.8;
++  if(setupDir){
++    tactical.invalid=price-setupDir*stopDist;
++    tactical.target=price+setupDir*stopDist*tactical.payoff;
++  }else tactical.target=tactical.invalid=0;
++}
++
++function beginTradeContext(dir,source){
++  updateTacticalModel();
++  activeTradeContext={
++    dir,source:source||'MANUAL',entryTick:t,entryPrice:price,leverage:lev,marginLoad:SIZES[sizeIdx],
++    regime:tactical.regime,vectorScore:tactical.vectorScore,vectorDir:tactical.attackDir||tactical.vectorDir,
++    setup:tactical.setup,windowState:tactical.windowState,edgeScore:tactical.edgeScore,
++    target:tactical.target,invalid:tactical.invalid,payoff:tactical.payoff
++  };
++  coach.entries++;
++  const aligned=activeTradeContext.vectorDir===dir&&Math.abs(activeTradeContext.vectorScore)>=24;
++  if(aligned) coach.aligned++; else if(activeTradeContext.vectorDir){ coach.counterFlow++; }
++  if(activeTradeContext.windowState==='OPEN') coach.windowEntries++;
++  if(['DECAY','CLOSED'].includes(activeTradeContext.windowState)&&Math.abs(activeTradeContext.vectorScore)>=30) coach.lateEntries++;
++  if(lev>=50) coach.highPressure++;
++}
++
++function buildTradeReport(r,dir,ctx,exitReason,exitPrice){
++  const threshold=ROUND_HP*.03, profitable=r>threshold, losing=r<-threshold;
++  const aligned=!!ctx&&ctx.vectorDir===dir&&Math.abs(ctx.vectorScore)>=24;
++  const validWindow=!!ctx&&ctx.windowState==='OPEN';
++  const highPressure=!!ctx&&ctx.leverage>=50;
++  const late=!!ctx&&(['DECAY','CLOSED'].includes(ctx.windowState))&&Math.abs(ctx.vectorScore)>=30;
++  let title='SCRATCH EXIT',tone='y';
++  if(exitReason==='LIQUIDATION'){ title='HULL BREACH'; tone='r'; }
++  else if(profitable&&aligned&&validWindow){ title='TACTICAL HIT'; tone='g'; }
++  else if(profitable&&(!aligned||!validWindow)){ title='LUCKY HIT'; tone='y'; }
++  else if(losing&&!aligned){ title='COUNTER-FLOW COMMIT'; tone='r'; }
++  else if(losing&&highPressure){ title='OVERPRESSURE'; tone='r'; }
++  else if(losing&&late){ title='LATE COMMIT'; tone='r'; }
++  else if(losing&&ctx&&ctx.setup==='BREAKOUT//DRIVE'){ title='FALSE BREAK'; tone='r'; }
++  else if(losing&&aligned&&validWindow){ title='GOOD LOSS'; tone='b'; }
++  else if(losing){ title='UNFORCED ERROR'; tone='r'; }
++  else if(profitable){ title='PROFIT SECURED'; tone='g'; }
++
++  const reasons=[];
++  reasons.push(aligned?'FLOW ALIGNED / 方向与资金流一致':(ctx&&ctx.vectorDir?'COUNTER FLOW / 方向逆资金流':'NO CLEAN VECTOR / 入场无明确方向'));
++  reasons.push(validWindow?'WINDOW VALID / 在攻击窗口出手':(late?'WINDOW DECAY / 入场已经偏晚':'WINDOW CLOSED / 未等待窗口'));
++  reasons.push(highPressure?'HIGH PRESSURE '+ctx.leverage+'× / 杠杆过高':'PRESSURE CONTROLLED '+(ctx?ctx.leverage:lev)+'×');
++  if(ctx&&ctx.target&&ctx.invalid){
++    const targetHit=dir>0?exitPrice>=ctx.target:exitPrice<=ctx.target;
++    const invalidHit=dir>0?exitPrice<=ctx.invalid:exitPrice>=ctx.invalid;
++    reasons.push(targetHit?'TARGET REACHED / 已到目标':(invalidHit?'INVALIDATION REACHED / 结构失效':'MANUAL EXFIL / 主动撤离'));
++  }
++  return {title,tone,reasons,r,profitable,losing,exitReason};
++}
++function recordTradeReport(r,dir,ctx,exitReason,exitPrice=price){
++  const report=buildTradeReport(r,dir,ctx,exitReason,exitPrice);
++  lastTradeReport=report; coach.reports.unshift(report); if(coach.reports.length>12) coach.reports.pop();
++  if(exitReason==='LIQUIDATION') coach.liquidations++;
++  addLog('COACH // '+report.title+' · '+report.reasons[0].split(' / ')[0]+' · '+report.reasons[1].split(' / ')[0],report.tone);
++  return report;
++}
++function renderAfterActionReport(win){
++  const entries=Math.max(1,coach.entries);
++  const flowRate=coach.entries?Math.round(coach.aligned/entries*100):0;
++  const windowRate=coach.entries?Math.round(coach.windowEntries/entries*100):0;
++  const pressureScore=Math.round(clamp(100-coach.highPressure/entries*55-coach.liquidations*35,0,100));
++  let score=Math.round(clamp(flowRate*.28+windowRate*.28+pressureScore*.24+(win?18:6)-coach.counterFlow*5-coach.lateEntries*3,0,100));
++  if(!coach.entries) score=win?55:35;
++  const grade=score>=92?'S':score>=82?'A':score>=70?'B':score>=55?'C':'D';
++  const block=document.getElementById('aarGradeBlock');
++  block.className='aarGradeBlock '+(grade==='B'?'gradeB':grade==='C'?'gradeC':grade==='D'?'gradeD':'');
++  document.getElementById('aarGrade').textContent=grade;
++  document.getElementById('aarTitle').textContent=lastTradeReport?lastTradeReport.title:(win?'PROFIT WITHOUT FULL DIAGNOSIS':'NO VALID EXTRACTION');
++  document.getElementById('aarFlow').textContent=coach.entries?flowRate+'%':'--';
++  document.getElementById('aarWindow').textContent=coach.entries?windowRate+'%':'--';
++  document.getElementById('aarPressure').textContent=pressureScore+'%';
++  const ul=document.getElementById('aarReasons'); ul.replaceChildren();
++  const reasons=lastTradeReport?lastTradeReport.reasons.slice(0,3):[
++    'NO COMPLETE TRADE DATA / 未形成完整交易样本',
++    'OBSERVE VECTOR BEFORE COMMIT / 出手前先观察方向',
++    'KEEP PRESSURE CONTROLLED / 保持低杠杆娱乐'
++  ];
++  reasons.forEach(txt=>{ const li=document.createElement('li'); li.textContent=txt; ul.appendChild(li); });
++}
+ /* ═══ 实盘行情接入：公开WS逐笔成交流，无需API Key ═══ */
+ const live={on:false,ready:false,ws:null,src:'',lastPrice:0,tickNet:0,volWin:[],lastMsg:0,srcIdx:0};
+ const LIVE_SOURCES=[
+@@ -423,6 +693,7 @@
+   if(!cur) cur={o:price,h:price,l:price,c:price};
+   cur.c=price; cur.h=Math.max(cur.h,price); cur.l=Math.min(cur.l,price);
+   if(t%TICKS_PER_CANDLE===0){ candles.push(cur); if(candles.length>MAXC)candles.shift(); cur={o:price,h:price,l:price,c:price}; }
++  updateTacticalModel();
+   bossAI(); specialsTick(); checkLiq(); checkWin(); checkSignal(f);
+ }
+ 
+@@ -543,36 +814,42 @@
+ 
+ function trade(delta,silent){
+   if(gameOver||!delta) return;
++  const source=silent?'PROTOCOL':'MANUAL';
+   const fee=Math.abs(delta)*price*FEE;
+   const same = pos===0 || Math.sign(delta)===Math.sign(pos);
+   if(same){
++    const wasFlat=pos===0;
+     const need=(Math.abs(pos+delta)*price)/lev;
+     if(need>equity()-fee){ if(!silent){announce('MARGIN REJECTED','#FF5D45',24); buzz(.6,.6,120);} return; }
+     entry = pos===0?price:(entry*Math.abs(pos)+price*Math.abs(delta))/Math.abs(pos+delta);
+     pos+=delta; bal-=fee; stat.fees+=fee; stat.shots++;
++    if(wasFlat) beginTradeContext(Math.sign(delta),source);
+     addLog((delta>0?'ASCEND//COMMIT ':'DESCEND//COMMIT ')+fmt(Math.abs(delta),3)+' BTC @ '+fmt(price,1)+' · '+lev+'×', delta>0?'g':'r');
+     if(!silent){ announce(delta>0?'ASCEND COMMIT':'DESCEND COMMIT', delta>0?'#C8FF3D':'#FF5D45', 26);
+       if(delta>0) fxRisingFist(); else fxKatana();
+       hitStop(75); }
+   }else{
+-    const dir=Math.sign(pos);
++    const dir=Math.sign(pos), ctx=activeTradeContext?{...activeTradeContext}:null;
+     const cq=Math.min(Math.abs(delta),Math.abs(pos));
+     const r=(price-entry)*dir*cq;
+     bal+=r-fee; realized+=r; pos+=delta; stat.fees+=fee;
+-    if(Math.abs(delta)>cq) entry=price; else if(pos===0) entry=0;
+-    settle(r,dir);
++    const flipped=!!pos&&Math.sign(pos)!==dir, flat=!pos;
++    if(Math.abs(delta)>cq) entry=price; else if(flat) entry=0;
++    if(flat||flipped) activeTradeContext=null;
++    settle(r,dir,ctx,flipped?'REVERSAL':'COUNTER-ORDER');
++    if(flipped) beginTradeContext(Math.sign(pos),source);
+   }
+   buzz(.25,.45,70);
+ }
+ function closeAll(silent){
+   if(gameOver) return;
+   if(!pos){ if(!silent) announce('NO POSITION TO EXFIL','#6F777B',20); return; }
+-  const dir=Math.sign(pos);
++  const dir=Math.sign(pos), ctx=activeTradeContext?{...activeTradeContext}:null;
+   const r=(price-entry)*pos, fee=Math.abs(pos)*price*FEE;
+-  bal+=r-fee; realized+=r; pos=0; entry=0; stat.fees+=fee;
+-  settle(r,dir); buzz(.3,.3,100);
++  bal+=r-fee; realized+=r; pos=0; entry=0; stat.fees+=fee; activeTradeContext=null;
++  settle(r,dir,ctx,silent?'PROTOCOL EXFIL':'MANUAL EXFIL'); buzz(.3,.3,100);
+ }
+-function settle(r,dir){
++function settle(r,dir,ctx,exitReason){
+   if(r>ROUND_HP*.03){
+     combo++; martinMult=1;
+     stat.wins++; stat.bestHit=Math.max(stat.bestHit,r); stat.maxCombo=Math.max(stat.maxCombo,combo);
+@@ -592,12 +869,15 @@
+     if(r < -ROUND_HP*.25){ bigHit(); announce('STRUCTURE DAMAGE','#FF5D45',30); }
+     else shake();
+   }
++  recordTradeReport(r,dir,ctx,exitReason,price);
+   checkWin();
+ }
+ function checkLiq(){
+   if(!pos) return;
+   if(upnl() <= -margin()*.9){
+-    const loss=upnl(); bal=Math.max(0,bal+loss); realized+=loss; pos=0; entry=0;
++    const dir=Math.sign(pos),ctx=activeTradeContext?{...activeTradeContext}:null;
++    const loss=upnl(); bal=Math.max(0,bal+loss); realized+=loss; pos=0; entry=0; activeTradeContext=null;
++    recordTradeReport(loss,dir,ctx,'LIQUIDATION',price);
+     buzz(1,1,700); dmgPop(loss,'me');
+     fxFlash('rgba(255,255,255,.75)'); setTimeout(()=>fxFlash('rgba(255,40,70,.6)'),90);
+     fxCutIn('HULL BREACH','#FF5D45','LIQUIDATION EVENT'); bigHit(); hitStop(240);
+@@ -613,24 +893,30 @@
+   else if(profit()<=-ROUND_HP) endGame(false);
+ }
+ function endGame(win){
+-  gameOver=true; if(pos){bal+=upnl();pos=0;entry=0;}
++  gameOver=true;
++  if(pos){
++    const dir=Math.sign(pos),ctx=activeTradeContext?{...activeTradeContext}:null,r=upnl();
++    bal+=r; pos=0; entry=0; activeTradeContext=null;
++    recordTradeReport(r,dir,ctx,'ROUND AUTO EXFIL',price);
++  }
+   const o=document.getElementById('overlay'),k=document.getElementById('koText'),s=document.getElementById('koSub');
+   k.textContent=win?'EXFIL SUCCESS':'HULL BREACH'; k.className=win?'win':'lose';
+   if(win) fxVictory();
+   s.textContent = win
+     ? '利润已完成撤离：+'+fmt(profit(),1)+' U // 最高链路 ×'+combo
+     : '权益损失 '+fmt(Math.min(ROUND_HP,-profit()),1)+' U // 检查杠杆压强、入场方向与退出纪律。';
++  renderAfterActionReport(win);
+   o.classList.add('show');
+   buzz(win?.4:1, win?.4:1, win?300:800);
+ }
+ function resetGame(){
+   bal=START_HP; realized=0; pos=0; entry=0; lev=10; sizeIdx=2; combo=0; gameOver=false;
+-  martinMult=1; lastCloseDir=0; cancelSpecials(true);
++  martinMult=1; lastCloseDir=0; cancelSpecials(true); resetCoach(); resetTacticalRound();
+   stat.shots=0; stat.wins=0; stat.losses=0; stat.maxCombo=0; stat.bestHit=0; stat.fees=0;
+   const _ul=document.getElementById('logList'); if(_ul) _ul.replaceChildren();
+   addLog('BREACH//01 INITIALIZED','y');
+   grid.cd=0; turtle.cd=0; shield.cd=0;
+-  jamUntil=0; impulseTicks=0; nextBossMove=t+150;
++  jamUntil=0; impulseTicks=0; resetBossIntent(t+120);
+   document.getElementById('overlay').classList.remove('show');
+   document.getElementById('comboEl').classList.remove('show');
+   announce('BREACH//01','#FFD74A',34);
+@@ -639,29 +925,51 @@
+ }
+ function setLev(v){ lev=Math.max(1,Math.min(100,Math.round(v))); }
+ 
+-/* ═══ 庄家 AI（Boss 技能）═══ */
+-let nextBossMove = 200;
++/* ═══ 庄家 AI：保留原攻击，增加可读前摇与意图状态 ═══ */
++let nextBossMove = 1e9;
++const bossIntent={stage:'IDLE',type:'OBSERVE',executeAt:0,recoverUntil:0,dir:0,label:'OBSERVING',meta:'NO ACTIVE LOCK'};
++function resetBossIntent(nextAt){
++  bossIntent.stage='IDLE'; bossIntent.type='OBSERVE'; bossIntent.executeAt=0; bossIntent.recoverUntil=0; bossIntent.dir=0;
++  bossIntent.label='OBSERVING'; bossIntent.meta='NO ACTIVE LOCK'; nextBossMove=nextAt==null?t+150:nextAt;
++}
++function planBossMove(){
++  const canFake=!(live.on&&live.ready),roll=Math.random();
++  let type;
++  if(canFake&&roll<.46) type='SPIKE';
++  else if(roll<.78||!pos) type='CONTAMINATION';
++  else type='CARRY_DRAIN';
++  const delay=type==='SPIKE'?22:type==='CONTAMINATION'?18:20;
++  bossIntent.stage='TELEGRAPH'; bossIntent.type=type; bossIntent.executeAt=t+delay; bossIntent.dir=type==='SPIKE'?(Math.random()<.5?-1:1):0;
++  if(type==='SPIKE'){ bossIntent.label='DEPTH COLLAPSE'; bossIntent.meta='LIQUIDITY SPIKE CHARGING'; }
++  else if(type==='CONTAMINATION'){ bossIntent.label='TRAP FORMING'; bossIntent.meta='SIGNAL NOISE BUILDING'; }
++  else { bossIntent.label='POSITION TRACKED'; bossIntent.meta='CARRY DRAIN LOCKING'; }
++  addLog('MAKER READ // '+bossIntent.label+' · '+bossIntent.meta,'b');
++}
++function executeBossMove(){
++  const type=bossIntent.type;
++  if(type==='SPIKE'){
++    bossWarn('LIQUIDITY SPIKE // IMPACT'); buzz(.5,.2,200); fxWhale();
++    setTimeout(()=>{ impulse=bossIntent.dir*(28+Math.random()*22); impulseTicks=10;
++      fxBolt(); fxFlash('rgba(255,255,255,.7)'); setTimeout(()=>fxFlash('rgba(255,80,100,.45)'),130); bigHit(); hitStop(200); },120);
++  }else if(type==='CONTAMINATION'){
++    bossWarn('SIGNAL CONTAMINATION // 10s'); fxWhale(true); fxFlash('rgba(79,182,255,.25)'); jamUntil=t+100;
++  }else if(type==='CARRY_DRAIN'&&pos){
++    const drain=Math.abs(pos)*price*.0004; bal-=drain; dmgPop(-drain,'me');
++    fxFlash('radial-gradient(circle at 50% 45%,transparent 38%,rgba(255,60,80,.5))'); bossWarn('CARRY DRAIN // 资金费率抽离');
++  }
++  bossIntent.stage='RECOVERY'; bossIntent.recoverUntil=t+16; bossIntent.label='RECOVERING'; bossIntent.meta='THREAT WINDOW CLOSED';
++  nextBossMove=t+150+Math.random()*250;
++}
+ function bossAI(){
+-  if(t < nextBossMove) return;
+-  nextBossMove = t + 150 + Math.random()*250;      // 15~40 秒一招
+-  const roll = Math.random();
+-  const canFake = !(live.on&&live.ready);          // 实盘无法操纵真实价格
+-  if(roll < .45 && canFake){                        // 插针
+-    bossWarn('LIQUIDITY SPIKE // 预警');
+-    buzz(.5,.2,200);
+-    fxWhale();
+-    setTimeout(()=>{ impulse=(Math.random()<.5?-1:1)*(28+Math.random()*22); impulseTicks=10;
+-      fxBolt(); fxFlash('rgba(255,255,255,.7)'); setTimeout(()=>fxFlash('rgba(255,80,100,.45)'),130);
+-      bigHit(); hitStop(200); }, 1400);
+-  } else if(roll < .75){                            // 震荡陷阱
+-    bossWarn('SIGNAL CONTAMINATION // 10s'); fxWhale(true); fxFlash('rgba(79,182,255,.25)');
+-    jamUntil = t + 100;
+-  } else if(pos){                                   // 资金费率吸血
+-    const drain = Math.abs(pos)*price*.0004;
+-    bal -= drain; dmgPop(-drain,'me');
+-    fxFlash('radial-gradient(circle at 50% 45%,transparent 38%,rgba(255,60,80,.5))');
+-    bossWarn('CARRY DRAIN // 资金费率抽离');
++  if(bossIntent.stage==='TELEGRAPH'){
++    if(t>=bossIntent.executeAt) executeBossMove();
++    return;
+   }
++  if(bossIntent.stage==='RECOVERY'){
++    if(t>=bossIntent.recoverUntil){ bossIntent.stage='IDLE'; bossIntent.type='OBSERVE'; }
++    return;
++  }
++  if(t>=nextBossMove) planBossMove();
+ }
+ function checkSignal(f){
+   const s = f>.45?1:f<-.45?-1:0;
+@@ -1170,6 +1478,61 @@
+ const $=id=>document.getElementById(id);
+ let lastPrice=price;
+ function fmt(n,d=2){ return n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}); }
++function setAssistTone(id,tone,extra){
++  const el=$(id); if(!el)return;
++  el.classList.remove('toneLong','toneShort','toneWarn','toneJam','toneCyan','windowOpen','windowDecay');
++  if(tone)el.classList.add(tone); if(extra)el.classList.add(extra);
++}
++function refreshTacticalUI(){
++  updateTacticalModel();
++  const phase=pos?'MANAGE':tactical.windowState==='OPEN'?'COMMIT':tactical.windowState==='LOCKED'?'LOCK':tactical.windowState==='FORMING'?'TRACK':'OBSERVE';
++  $('assistPhaseEl').textContent=phase;
++  $('marketStateEl').textContent=tactical.regime;
++  $('marketStateMeta').textContent=tactical.regimeMeta+' · '+tactical.regimeConfidence+'%';
++  setAssistTone('marketStateCell',tactical.regime==='CONTAMINATED'?'toneJam':tactical.regime==='SHOCK'?'toneShort':tactical.regime==='TREND'||tactical.regime==='EXPANSION'?'toneCyan':tactical.regime==='COMPRESSION'?'toneWarn':'');
++
++  const vdir=tactical.vectorScore>0?1:tactical.vectorScore<0?-1:0;
++  $('vectorEl').textContent=vdir>0?'ASCEND +'+Math.abs(tactical.vectorScore):vdir<0?'DESCEND -'+Math.abs(tactical.vectorScore):'NEUTRAL';
++  $('vectorMeta').textContent='FAST '+pctSigned(tactical.fastFlow)+' / SLOW '+pctSigned(tactical.structuralFlow);
++  setAssistTone('vectorCell',vdir>0?'toneLong':vdir<0?'toneShort':'');
++
++  $('setupEl').textContent=tactical.setup;
++  $('setupMeta').textContent=tactical.setupProgress+'/5 CONDITIONS';
++  setAssistTone('setupCell',tactical.setupTrigger?(tactical.attackDir>0?'toneLong':'toneShort'):tactical.setup==='NO CLEAN SETUP'?'':'toneWarn');
++
++  let windowText=tactical.windowState, windowMeta='EDGE '+tactical.edgeScore;
++  if(pos){ windowText='POSITION ACTIVE'; windowMeta='MANAGE TARGET / INVALIDATE'; }
++  else if(tactical.windowState==='OPEN') windowText='OPEN '+Math.max(0,(tactical.windowUntil-t)/10).toFixed(1)+'s';
++  else if(tactical.windowState==='DECAY') windowText='EDGE DECAY';
++  $('attackWindowEl').textContent=windowText; $('edgeQualityEl').textContent=windowMeta;
++  setAssistTone('attackWindowCell',tactical.windowState==='OPEN'?(tactical.attackDir>0?'toneLong':'toneShort'):tactical.windowState==='DECAY'?'toneWarn':tactical.windowState==='LOCKED'?'toneCyan':'',tactical.windowState==='OPEN'?'windowOpen':tactical.windowState==='DECAY'?'windowDecay':'');
++
++  const levelSource=pos&&activeTradeContext?activeTradeContext:tactical;
++  $('targetEl').textContent=levelSource.target?fmt(levelSource.target,0):'--';
++  $('invalidEl').textContent=levelSource.invalid?fmt(levelSource.invalid,0):'--';
++  $('payoffEl').textContent=levelSource.payoff?'PAYOFF '+levelSource.payoff.toFixed(1)+'R':'PAYOFF --';
++  setAssistTone('levelsCell',pos?'toneCyan':'');
++
++  let bLabel,bMeta,bTone='';
++  if(bossIntent.stage==='TELEGRAPH'){
++    const left=Math.max(0,(bossIntent.executeAt-t)/10);
++    bLabel=bossIntent.label;
++    if(bossIntent.type==='SPIKE'&&left<.9) bMeta=(bossIntent.dir>0?'ASCEND':'DESCEND')+' IMPACT '+left.toFixed(1)+'s';
++    else bMeta=bossIntent.meta+' · '+left.toFixed(1)+'s';
++    bTone=bossIntent.type==='CONTAMINATION'?'toneJam':'toneShort';
++  }else if(bossIntent.stage==='RECOVERY'){
++    bLabel='RECOVERING'; bMeta='THREAT LOW'; bTone='toneCyan';
++  }else if(t<jamUntil){
++    bLabel='JAM ACTIVE'; bMeta='DO NOT TRUST SINGLE VECTOR'; bTone='toneJam';
++  }else if(tactical.regime==='COMPRESSION'){
++    bLabel='LIQUIDITY BUILDING'; bMeta='POTENTIAL IMPACT PREP'; bTone='toneWarn';
++  }else if(pos){
++    bLabel='POSITION TRACKED'; bMeta='MAKER WATCHING EXPOSURE'; bTone='toneWarn';
++  }else{
++    bLabel='OBSERVING'; bMeta='NO ACTIVE LOCK';
++  }
++  $('bossIntentEl').textContent=bLabel; $('bossIntentMeta').textContent=bMeta; setAssistTone('bossIntentCell',bTone);
++}
+ function refresh(){
+   const pe=$('priceEl');
+   pe.textContent=fmt(price,1); pe.className='price num '+(price>=lastPrice?'up':'down'); lastPrice=price;
+@@ -1221,6 +1584,7 @@
+   if(live.ready){ _sym.textContent='BTC-USDT PERP // LIVE '+live.src+' // NO ORDER EXECUTION'; _sym.style.color='#C8FF3D'; }
+   else if(live.on){ _sym.textContent='BTC-USDT PERP // LINKING FEED'; _sym.style.color='#FFD74A'; }
+   else { _sym.textContent='BTC-USDT PERP // SIM FEED // 点击接入实时行情'; _sym.style.color=''; }
++  refreshTacticalUI();
+   refreshSpecials();
+   $('stShots').textContent=stat.shots;
+   const _tot=stat.wins+stat.losses;
+@@ -1247,6 +1611,7 @@
+ 
+ /* ═══ 主循环 ═══ */
+ for(let i=0;i<MAXF;i++) marketTick();
++resetCoach(); resetTacticalRound(); resetBossIntent(t+120); updateTacticalModel();
+ setInterval(marketTick,TICK_MS);
+ fxCanvasInit();
+ (function loop(){

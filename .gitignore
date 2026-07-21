@@ -1,2 +1,23 @@
 .DS_Store
 *.local
+
+# JavaScript and TypeScript
+node_modules/
+dist/
+coverage/
+.next/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+
+# Local runtime configuration and logs
+.env
+.env.*
+!.env.example
+!.env.test
+*.log

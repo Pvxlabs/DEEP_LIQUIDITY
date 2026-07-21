@@ -1,0 +1,138 @@
+name: Backend Verification
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ENVIRONMENT: test
+  DATABASE_URL: postgresql+psycopg://deep_liquidity:deep-liquidity-ci@localhost:5432/deep_liquidity
+  TEST_DATABASE_URL: postgresql+psycopg://deep_liquidity:deep-liquidity-ci@localhost:5432/deep_liquidity
+  REDIS_URL: redis://localhost:6379/15
+  JWT_SECRET_KEY: ci-only-signing-secret-not-for-production
+
+jobs:
+  components:
+    name: Backend component (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - packages/backend-foundation
+          - packages/market-provider
+          - packages/ranking-contract
+          - packages/exchange-adapter
+          - services/api-gateway
+          - services/auth-service
+          - services/user-service
+          - services/game-service
+          - services/paper-trading-service
+          - services/ranking-service
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: deep_liquidity
+          POSTGRES_PASSWORD: deep-liquidity-ci
+          POSTGRES_DB: deep_liquidity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deep_liquidity -d deep_liquidity"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: ${{ matrix.component }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv cache
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.4"
+          enable-cache: true
+          cache-dependency-glob: ${{ matrix.component }}/uv.lock
+
+      - name: Install locked dependencies
+        run: uv sync --locked --all-groups
+
+      - name: Run Ruff
+        run: uv run ruff check src tests
+
+      - name: Run pytest
+        run: uv run pytest
+
+      - name: Build package
+        run: uv build --out-dir dist
+
+  migrations:
+    name: Migration verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: deep_liquidity
+          POSTGRES_PASSWORD: deep-liquidity-ci
+          POSTGRES_DB: deep_liquidity
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U deep_liquidity -d deep_liquidity"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: packages/backend-foundation
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up uv cache
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.4"
+          enable-cache: true
+          cache-dependency-glob: packages/backend-foundation/uv.lock
+
+      - name: Install locked migration dependencies
+        run: uv sync --locked --all-groups
+
+      - name: Apply all migrations to a clean database
+        run: uv run alembic upgrade head
+
+      - name: Verify database is at the migration head
+        run: uv run alembic current --check-heads
+
+      - name: Verify metadata has no pending migration drift
+        run: uv run alembic check
