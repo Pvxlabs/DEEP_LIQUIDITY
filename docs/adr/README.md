@@ -21,5 +21,6 @@ or Linear acceptance criteria.
 - [0002 PostgreSQL truth and Redis cache projections](0002-postgresql-truth-redis-cache-projections.md)
 - [0003 Score Engine and Ranking separation](0003-score-engine-ranking-separation.md)
 - [0004 Simulation and live execution separation](0004-simulation-live-execution-separation.md)
+- [0005 Nakama as replaceable game infrastructure](0005-nakama-integration-boundary.md) (Proposed)
 
 Use [TEMPLATE.md](TEMPLATE.md) for new records.

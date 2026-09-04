@@ -42,6 +42,14 @@ interfaces, data ownership, security controls, or persistence design.
 - `DEEP_LIQUIDITY_API_Gateway_Authentication_Routing_v1.0.md`: DLQ-085
   Gateway JWT boundary, signed trusted context, composed Auth/Game/Ranking
   routes, verification, and remaining deployment controls.
+- `DEEP_LIQUIDITY_Nakama_Integration_Boundary_v1.0.md`: proposed Production
+  Readiness boundary for replaceable Nakama session, realtime, presence, room,
+  and multiplayer infrastructure without transferring DEEP identity, game,
+  tick, data, score, replay, trading, ranking, risk, or execution authority.
+- `DEEP_LIQUIDITY_Nakama_Integration_Roadmap_v1.0.md`: proposed sequencing,
+  Production Readiness Epic mapping, N01-N05 planning structure, dependencies,
+  readiness gates, risks, and implementation-order recommendation. It creates
+  no Linear issues and authorizes no implementation.
 - `BACKEND_DEVELOPMENT.md`: local FastAPI foundation, configuration, tests, and
   deferred Alembic scope.
 

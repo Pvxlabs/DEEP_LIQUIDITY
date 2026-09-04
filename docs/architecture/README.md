@@ -16,17 +16,31 @@ calculation, persistence, and audit evidence.
 - Security boundary: [Security and Risk Specification v1.0](../DEEP_LIQUIDITY_Security_Risk_Specification_v1.0.md)
 - Current implementation order: [Engineering Roadmap v1.0](../DEEP_LIQUIDITY_Engineering_Roadmap_v1.0.md) and the active Linear issue.
 
+## Proposed Nakama Infrastructure Boundary
+
+[Nakama Integration Boundary v1.0](../DEEP_LIQUIDITY_Nakama_Integration_Boundary_v1.0.md)
+evaluates Nakama as replaceable Production Readiness infrastructure for
+brokered sessions, realtime transport, presence, rooms, and future multiplayer
+capabilities. It is a proposed boundary only and does not alter current domain
+ownership: Auth Service remains canonical identity authority, Game Service
+remains session/tick/state/score/replay authority, and DEEP PostgreSQL remains
+business truth. The proposed sequence and Linear ownership are defined in the
+[Nakama Integration Roadmap v1.0](../DEEP_LIQUIDITY_Nakama_Integration_Roadmap_v1.0.md).
+See [ADR 0005](../adr/0005-nakama-integration-boundary.md).
+
 ## Identity Domain
 
 `services/auth-service` owns registration, Argon2id password hashes, JWT access
 and refresh tokens, revocable server-side sessions, and player profiles. The
-API Gateway is the intended external identity boundary but remains a health-only
-shell in Development Edition v1.0; Game and Ranking therefore support explicit
-local development identities and otherwise rely on a private trusted-context
-header boundary.
+API Gateway is the external HTTP identity boundary for the composed Auth, Game,
+and Ranking routes. It validates Auth-issued access JWTs, removes untrusted
+caller identity/context headers, and issues a short-lived signed target-bound
+context for Game and Ranking. Game WebSocket transport remains owned by Game
+Service and is not currently Gateway-proxied.
 
-- Owner: Auth Service for credentials and sessions; future API Gateway for
-  external authentication and trusted context forwarding.
+- Owners: Auth Service for credentials and sessions; API Gateway for external
+  HTTP authentication and trusted-context forwarding; Game and Ranking for
+  target-bound context verification.
 - Primary evidence: [Auth Service README](../../services/auth-service/README.md)
 - Exclusions: OAuth, 2FA, production service authentication, API-key vaults,
   exchange accounts, and client-owned progression.
