@@ -502,6 +502,14 @@ def _apply_event(state: dict[str, Any], event: ReplayTimelineEvent) -> None:
         }
         if event.payload["accepted"]:
             state["player"]["accepted_actions"] += 1
+            metadata = event.payload.get("metadata")
+            if isinstance(metadata, dict):
+                boss_damage = metadata.get("boss_damage")
+                if isinstance(boss_damage, int) and not isinstance(boss_damage, bool) and boss_damage > 0:
+                    state["battle"]["boss_hp"] = max(0, state["battle"]["boss_hp"] - boss_damage)
+                player_heal = metadata.get("player_heal")
+                if isinstance(player_heal, int) and not isinstance(player_heal, bool) and player_heal > 0:
+                    state["battle"]["player_hp"] = min(100, state["battle"]["player_hp"] + player_heal)
         else:
             state["player"]["rejected_actions"] += 1
     elif event.event_type == "BOSS_EVENT":

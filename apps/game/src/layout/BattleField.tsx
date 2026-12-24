@@ -31,6 +31,21 @@ export function BattleField({ animationEffects, gameState, market, events }: Bat
         </div>
         <BossUnit effectActive={bossEffectActive} hp={gameState?.boss_hp ?? null} />
       </div>
+      {(gameState?.status === 'COMPLETED' || gameState?.status === 'FAILED') && (
+        <div
+          className={`battle-terminal-banner${gameState.boss_hp <= 0 ? ' banner-victory' : ''}`}
+          role="status"
+        >
+          <span>
+            {gameState.boss_hp <= 0
+              ? 'VICTORY // MAKER-OMEGA CONTROL BROKEN'
+              : 'BREACH TERMINATED // DIVER-01 INTEGRITY DEPLETED'}
+          </span>
+          <a className="battle-terminal-cta" href="/">
+            START NEW BREACH
+          </a>
+        </div>
+      )}
       <div className="battle-content">
         <MarketSurface projection={market} />
         <EventSurface events={events} />

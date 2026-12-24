@@ -87,6 +87,27 @@ def record_player_action(
 
         next_revision = battle_state.revision + 1
         rejected_reason = _rejection_reason(game_session, battle_state)
+        accepted = rejected_reason is None
+        event_metadata: dict[str, object] = {"source": "game_action_api"}
+        boss_defeated = False
+        if accepted:
+            if action_type in {PlayerActionType.ASCEND, PlayerActionType.DESCEND}:
+                boss_damage = 10
+                battle_state.boss_hp = max(0, battle_state.boss_hp - boss_damage)
+                event_metadata["boss_damage"] = boss_damage
+            elif action_type is PlayerActionType.PROTOCOL:
+                boss_damage = 18
+                player_heal = 8
+                battle_state.boss_hp = max(0, battle_state.boss_hp - boss_damage)
+                battle_state.player_hp = min(100, battle_state.player_hp + player_heal)
+                event_metadata["boss_damage"] = boss_damage
+                event_metadata["player_heal"] = player_heal
+            elif action_type is PlayerActionType.EXFIL:
+                player_heal = 12
+                battle_state.player_hp = min(100, battle_state.player_hp + player_heal)
+                event_metadata["player_heal"] = player_heal
+            boss_defeated = battle_state.boss_hp <= 0
+
         action = PlayerAction(
             event_id=uuid4(),
             session_id=session_id,
@@ -94,9 +115,9 @@ def record_player_action(
             price=None,
             timestamp=_utc_now(),
             state_revision=next_revision,
-            accepted=rejected_reason is None,
+            accepted=accepted,
             rejected_reason=rejected_reason,
-            event_metadata={"source": "game_action_api"},
+            event_metadata=event_metadata,
         )
         session.add(action)
         battle_state.revision = next_revision
@@ -117,6 +138,14 @@ def record_player_action(
             )
         )
         session.flush()
+    if boss_defeated:
+        from .session import complete_game_session
+
+        complete_game_session(
+            session,
+            session_id=session_id,
+            result={"outcome": "victory", "reason": "BOSS_CONTROL_BROKEN"},
+        )
     return action
 
 

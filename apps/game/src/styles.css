@@ -21,10 +21,10 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .game-shell {
   position: relative;
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 0;
   flex-direction: column;
   min-height: 0;
-  overflow-x: hidden;
+  overflow: hidden;
   background: #070a0b;
 }
 
@@ -78,7 +78,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 .session-strip { display: flex; flex: none; justify-content: space-between; width: 100%; max-width: 1450px; margin: 0 auto; padding: 8px 14px; color: #929a9d; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9px; }
 .transport-error { max-width: 1450px; margin: 12px auto 0; padding: 10px 14px; color: #070a0b; background: #ff5d45; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; font-weight: 900; }
-.game-workspace { display: grid; flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) 340px; align-items: stretch; gap: 12px; width: 100%; max-width: 1450px; min-height: 0; margin: 0 auto; padding: 0 14px 10px; }
+.game-workspace { display: grid; flex: 1 1 0; grid-template-columns: minmax(0, 1fr) 340px; align-items: stretch; gap: 12px; width: 100%; max-width: 1450px; min-height: 0; overflow: hidden; margin: 0 auto; padding: 0 14px 10px; }
 
 .battle-field { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .combat-hud { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 11px; padding: 9px 12px; background: rgba(7, 10, 11, 0.94); border: 1px solid #30383b; }
@@ -101,7 +101,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .breach-marker { padding: 11px; color: #070a0b; background: #ffd74a; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); text-align: center; }
 .breach-marker strong, .breach-marker span { display: block; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-weight: 900; }
 .breach-marker span { margin-top: 4px; font-size: 8px; }
-.battle-content { display: grid; flex: 1 1 auto; grid-template-rows: minmax(310px, 1.8fr) minmax(136px, 0.7fr); gap: 12px; min-height: 0; margin-top: 12px; }
+.battle-content { display: grid; flex: 1 1 0; grid-template-rows: minmax(220px, 1.8fr) minmax(110px, 0.55fr); gap: 10px; min-height: 0; margin-top: 10px; }
 .market-surface { display: flex; flex-direction: column; min-height: 0; }
 .market-surface, .event-surface, .fire-control, .protocol-panel { position: relative; overflow: hidden; background: rgba(13, 17, 19, 0.96); border: 1px solid #323b3f; }
 .market-surface::before, .event-surface::before, .fire-control::before, .protocol-panel::before { position: absolute; top: -1px; left: -1px; width: 42px; height: 4px; content: ''; background: #3154e8; }
@@ -183,10 +183,10 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .pressure-core[data-state='ELEVATED'] .pressure-meter span { width: 66%; background: #ffd74a; }
 .pressure-core[data-state='CRITICAL'] .pressure-meter span { width: 100%; background: #ff5d45; }
 .pressure-core small { display: block; margin-top: 7px; color: #929a9d; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 8px; }
-.protocol-panel { display: flex; flex: 1 1 auto; flex-direction: column; }
+.protocol-panel { display: flex; flex: 0 0 auto; flex-direction: column; }
 .protocol-panel::before { background: #a86bff; }
 .protocol-heading strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; }
-.protocol-grid { display: grid; flex: 1 1 auto; grid-template-columns: 1fr 1fr; align-content: stretch; gap: 6px; margin-top: 9px; }
+.protocol-grid { display: grid; flex: 0 0 auto; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; }
 .protocol-button { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 67px; gap: 4px; padding: 8px; overflow: hidden; color: #e9e7de; background: #111719; border: 1px solid #374145; cursor: pointer; text-align: left; }
 .protocol-button::after { position: absolute; right: -16px; bottom: -25px; width: 45px; height: 60px; content: ''; background: rgba(168, 107, 255, 0.12); transform: rotate(24deg); }
 .protocol-button:disabled { cursor: not-allowed; opacity: 0.68; }
@@ -212,9 +212,11 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 @keyframes terminal-blink { 50% { opacity: 0.2; } }
 
 @media (max-width: 1050px) {
+  .dl-runtime-wrapper { height: auto; min-height: 100dvh; overflow: visible; }
+  .game-shell { overflow: visible; }
   .tactical-assist { overflow-x: auto; }
   .tactical-assist-inner { min-width: 930px; }
-  .game-workspace { flex: 0 0 auto; grid-template-columns: 1fr; }
+  .game-workspace { flex: 0 0 auto; overflow: visible; grid-template-columns: 1fr; }
   .battle-content { grid-template-rows: minmax(330px, 1fr) 140px; }
   .command-rail { display: grid; height: auto; grid-template-columns: 1.2fr 1fr; align-items: start; }
   .command-title { grid-column: 1 / -1; }
@@ -267,14 +269,52 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 
 .dl-runtime-wrapper {
-  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
+.battle-terminal-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px solid #ff5d45;
+  background: rgba(255, 93, 69, 0.14);
+  color: #ff806b;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+.battle-terminal-banner.banner-victory {
+  border-color: #c8ff3d;
+  background: rgba(200, 255, 61, 0.14);
+  color: #c8ff3d;
+}
+.battle-terminal-cta {
+  padding: 5px 10px;
+  border: 1px solid currentColor;
+  background: #070a0b;
+  color: inherit;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 900;
+  text-decoration: none;
+  cursor: pointer;
+}
+.battle-terminal-cta:hover {
+  filter: brightness(1.2);
+}
+
 @media (max-height: 760px) {
-  .game-workspace { flex: 0 0 auto; }
-  .battle-content { grid-template-rows: minmax(310px, 1fr) 136px; }
+  .dl-runtime-wrapper { height: auto; min-height: 100dvh; overflow: visible; }
+  .game-shell { overflow: visible; }
+  .game-workspace { flex: 0 0 auto; overflow: visible; }
+  .battle-content { grid-template-rows: minmax(280px, 1fr) 136px; }
 }
 
 .dl-runtime-bar {

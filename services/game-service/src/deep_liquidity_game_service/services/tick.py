@@ -143,6 +143,15 @@ def process_game_tick(
         )
         evaluate_boss_for_tick(session, tick=tick, user_id=game_session.user_id, market_state=market_state)
         session.flush()
+        player_defeated = battle_state.player_hp <= 0
+    if player_defeated:
+        from .session import complete_game_session
+
+        complete_game_session(
+            session,
+            session_id=session_id,
+            result={"outcome": "defeat", "reason": "PLAYER_INTEGRITY_DEPLETED"},
+        )
     return tick
 
 

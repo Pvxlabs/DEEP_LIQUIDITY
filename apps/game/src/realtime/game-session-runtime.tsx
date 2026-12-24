@@ -64,7 +64,24 @@ export function GameSessionRuntime({ route, runtime }: GameSessionRuntimeProps) 
       },
       onStateUpdate: (state) => {
         setViewState(createReadyGameViewState(state));
-        setPresentation((current) => ({ ...current, sessionStatus: state.status }));
+        const running = state.status === 'RUNNING';
+        const protocolAvailability = running ? 'READY' : 'LOCKED';
+        const protocolStatus = running ? 'READY · -18 BOSS / +8 HP' : `LOCKED · ${state.status}`;
+        if (state.status === 'COMPLETED' || state.status === 'FAILED') {
+          setTransportNotice(
+            state.boss_hp <= 0 ? 'BREACH VICTORY' : 'BREACH TERMINATED',
+          );
+        }
+        setPresentation((current) => ({
+          ...current,
+          sessionStatus: state.status,
+          protocols: [
+            { code: 'REDOUBLE//CORRUPT', availability: protocolAvailability, statusText: protocolStatus },
+            { code: 'LATTICE//FIELD', availability: protocolAvailability, statusText: protocolStatus },
+            { code: 'MOMENTUM//DRIVE', availability: protocolAvailability, statusText: protocolStatus },
+            { code: 'FAILSAFE//AEGIS', availability: protocolAvailability, statusText: protocolStatus },
+          ],
+        }));
       },
       onMarketState: (message) => {
         setPresentation((current) => ({
