@@ -1,7 +1,7 @@
 ENV_FILE ?= $(CURDIR)/.env
 export DEEP_LIQUIDITY_ENV_FILE := $(ENV_FILE)
 
-.PHONY: dev dev-up dev-down dev-reset verify verify-e2e verify-framework test-db
+.PHONY: dev dev-up dev-down dev-reset verify verify-e2e verify-framework test-db p620-up p620-status p620-down p620-logs
 
 dev:
 	./scripts/dev.sh
@@ -26,3 +26,15 @@ verify-e2e:
 
 test-db:
 	./scripts/test-database.sh
+
+p620-up:
+	./scripts/dev_stack_p620.sh up
+
+p620-status:
+	./scripts/dev_stack_p620.sh status
+
+p620-down:
+	./scripts/dev_stack_p620.sh down
+
+p620-logs:
+	./scripts/dev_stack_p620.sh logs
