@@ -389,3 +389,224 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   color: #f87171;
   font-size: 0.8rem;
 }
+
+/* Paper Trading Terminal (/api/v1/paper-trading) */
+.dl-btn-active {
+  border-color: #38bdf8;
+  color: #f8fafc;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.dl-pt-dock {
+  padding: 0.75rem 1.25rem;
+  background: rgba(2, 6, 23, 0.94);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.dl-pt-lobby-dock {
+  width: min(860px, 100%);
+  margin-top: 1.25rem;
+}
+
+.dl-pt-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(15, 23, 42, 0.92);
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dl-pt-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.dl-pt-eyebrow {
+  margin: 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  color: #38bdf8;
+}
+
+.dl-pt-title {
+  margin: 0.15rem 0 0;
+  font-size: 1rem;
+  letter-spacing: 0.12em;
+  color: #f8fafc;
+}
+
+.dl-pt-header-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dl-pt-status {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.1);
+  color: #bae6fd;
+  font-size: 0.78rem;
+}
+
+.dl-pt-muted {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.8rem;
+}
+
+.dl-pt-empty-account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  border-radius: 8px;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  background: rgba(2, 6, 23, 0.5);
+}
+
+.dl-pt-empty-account p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+
+.dl-pt-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.6rem;
+}
+
+.dl-pt-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(2, 6, 23, 0.72);
+}
+
+.dl-pt-metric span {
+  font-size: 0.65rem;
+  letter-spacing: 0.12em;
+  color: #94a3b8;
+}
+
+.dl-pt-metric strong {
+  font-size: 0.92rem;
+  color: #f8fafc;
+}
+
+.dl-pt-positive {
+  color: #4ade80 !important;
+}
+
+.dl-pt-negative {
+  color: #f87171 !important;
+}
+
+.dl-pt-neutral {
+  color: #cbd5e1 !important;
+}
+
+.dl-pt-ticket {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.65rem;
+  align-items: end;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(2, 6, 23, 0.55);
+}
+
+.dl-pt-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+}
+
+.dl-pt-seg {
+  padding: 0.6rem 0.45rem;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+}
+
+.dl-pt-seg.active {
+  border-color: #38bdf8;
+  color: #f8fafc;
+  background: rgba(56, 189, 248, 0.15);
+}
+
+.dl-pt-seg.active-buy {
+  border-color: #4ade80;
+  color: #dcfce7;
+  background: rgba(74, 222, 128, 0.16);
+}
+
+.dl-pt-seg.active-sell {
+  border-color: #f87171;
+  color: #fee2e2;
+  background: rgba(248, 113, 113, 0.16);
+}
+
+.dl-pt-submit-wrap {
+  display: flex;
+}
+
+.dl-pt-submit-wrap .dl-btn-primary {
+  width: 100%;
+  font-size: 0.74rem;
+  padding: 0.68rem 0.75rem;
+}
+
+.dl-pt-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.dl-pt-table-wrap {
+  overflow-x: auto;
+}
+
+.dl-pt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+}
+
+.dl-pt-table th,
+.dl-pt-table td {
+  padding: 0.5rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  white-space: nowrap;
+}
+
+.dl-pt-table th {
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  color: #94a3b8;
+}
+
+.dl-pt-cancel-btn {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.68rem;
+}

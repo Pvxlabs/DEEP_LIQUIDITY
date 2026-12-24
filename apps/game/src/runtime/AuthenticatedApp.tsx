@@ -3,6 +3,8 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { App } from '../App.tsx';
 import { createAuthClient } from '../api/auth-client.ts';
 import { createGameApiClient, type PublicRuntimeConfig } from '../api/game-client.ts';
+import { createPaperTradingClient } from '../api/paper-trading-client.ts';
+import { PaperTradingPanel } from '../paper-trading/PaperTradingPanel.tsx';
 import { RealtimeGameClient, type RealtimeSocket } from '../realtime/client.ts';
 import type { AuthenticatedGameRuntime } from '../realtime/game-session-runtime.tsx';
 import { resolveGameRoute } from '../routes/game-route.ts';
@@ -46,6 +48,10 @@ export function AuthenticatedApp() {
   const config = useMemo(() => resolveRuntimeConfig(), []);
   const authClient = useMemo(() => createAuthClient(config.apiBaseUrl), [config.apiBaseUrl]);
   const gameApiClient = useMemo(() => createGameApiClient(config), [config]);
+  const paperTradingClient = useMemo(
+    () => createPaperTradingClient(config.apiBaseUrl),
+    [config.apiBaseUrl],
+  );
 
   const [accessToken, setAccessToken] = useState<string | null>(() => readStoredToken());
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
@@ -56,6 +62,7 @@ export function AuthenticatedApp() {
   const [symbol, setSymbol] = useState<string>(SUPPORTED_SYMBOLS[0]);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [paperTradingOpen, setPaperTradingOpen] = useState(false);
 
   const route = resolveGameRoute(pathname);
 
@@ -151,6 +158,7 @@ export function AuthenticatedApp() {
     const token = accessToken;
     storeToken(null);
     setAccessToken(null);
+    setPaperTradingOpen(false);
     navigate('/');
     if (token !== null) {
       try {
@@ -167,6 +175,14 @@ export function AuthenticatedApp() {
         <div className="dl-runtime-bar">
           <span className="dl-runtime-badge">LIVE // BITGET FEED</span>
           <div className="dl-runtime-actions">
+            <button
+              type="button"
+              className={paperTradingOpen ? 'dl-btn-ghost dl-btn-active' : 'dl-btn-ghost'}
+              aria-expanded={paperTradingOpen}
+              onClick={() => setPaperTradingOpen((open) => !open)}
+            >
+              PAPER TRADING
+            </button>
             <button type="button" className="dl-btn-ghost" onClick={() => navigate('/')}>
               LOBBY
             </button>
@@ -175,6 +191,16 @@ export function AuthenticatedApp() {
             </button>
           </div>
         </div>
+        {paperTradingOpen && (
+          <div className="dl-pt-dock">
+            <PaperTradingPanel
+              client={paperTradingClient}
+              requestContext={runtime.requestContext}
+              defaultSymbol={symbol}
+              onClose={() => setPaperTradingOpen(false)}
+            />
+          </div>
+        )}
         <App runtime={runtime} />
       </div>
     );
@@ -278,12 +304,30 @@ export function AuthenticatedApp() {
             >
               {busy ? 'DEPLOYING SESSION...' : `LAUNCH ${symbol} BREACH`}
             </button>
+            <button
+              type="button"
+              className={paperTradingOpen ? 'dl-btn-ghost dl-btn-active' : 'dl-btn-ghost'}
+              aria-expanded={paperTradingOpen}
+              onClick={() => setPaperTradingOpen((open) => !open)}
+            >
+              {paperTradingOpen ? 'HIDE PAPER TRADING' : 'OPEN PAPER TRADING'}
+            </button>
             <button type="button" className="dl-btn-ghost" onClick={handleLogout}>
               LOGOUT
             </button>
           </div>
         )}
       </section>
+      {accessToken !== null && paperTradingOpen && (
+        <div className="dl-pt-lobby-dock">
+          <PaperTradingPanel
+            client={paperTradingClient}
+            requestContext={{ accessToken }}
+            defaultSymbol={symbol}
+            onClose={() => setPaperTradingOpen(false)}
+          />
+        </div>
+      )}
     </main>
   );
 }
