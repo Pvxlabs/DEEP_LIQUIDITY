@@ -35,6 +35,8 @@ class GatewayAuthenticationMiddleware(BaseHTTPMiddleware):
     """Authenticate protected client routes and synthesize signed service context."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        if request.method == "OPTIONS":
+            return await call_next(request)
         service_context = _service_context_for_path(request.url.path)
         if service_context is None:
             return await call_next(request)

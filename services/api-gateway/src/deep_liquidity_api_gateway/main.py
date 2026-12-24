@@ -125,6 +125,8 @@ def create_app() -> FastAPI:
 
         app.router.lifespan_context = lifespan
 
+    app.add_middleware(GatewayAuthenticationMiddleware)
+
     cors_origins = _parse_cors_origins(settings.cors_allowed_origins)
     if cors_origins:
         app.add_middleware(
@@ -135,8 +137,6 @@ def create_app() -> FastAPI:
             allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
             expose_headers=["X-Request-Id"],
         )
-
-    app.add_middleware(GatewayAuthenticationMiddleware)
     app.include_router(registration_router)
     app.include_router(authentication_router)
     app.include_router(player_profile_router)
