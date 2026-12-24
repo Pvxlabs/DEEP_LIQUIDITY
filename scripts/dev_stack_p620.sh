@@ -116,11 +116,14 @@ start_gateway() {
   export GAME_SERVICE_TICK_SCHEDULER_ENABLED="${GAME_SERVICE_TICK_SCHEDULER_ENABLED:-true}"
   export GAME_SERVICE_TICK_INTERVAL_MS="${GAME_SERVICE_TICK_INTERVAL_MS:-1000}"
   local default_cors="${http_scheme}://localhost:${FRONTEND_PORT},${http_scheme}://127.0.0.1:${FRONTEND_PORT}"
-  local host_ip
-  host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
-  if [ -n "${host_ip:-}" ]; then
-    default_cors="${default_cors},${http_scheme}://${host_ip}:${FRONTEND_PORT}"
-  fi
+  local ip
+  for ip in $(hostname -I 2>/dev/null); do
+    case "$ip" in
+      *.*.*.*)
+        default_cors="${default_cors},${http_scheme}://${ip}:${FRONTEND_PORT}"
+        ;;
+    esac
+  done
   export CORS_ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-${default_cors}}"
 
   setsid uv run --directory "$REPO_ROOT/services/api-gateway" \
