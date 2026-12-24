@@ -17,6 +17,7 @@ from .contracts import (
 )
 from .bitget import BitgetPublicMarketProvider, to_bitget_symbol
 from .bitget_ws import BitgetWebSocketMarketProvider
+from .hot_perp import HotParquetPerpMarketProvider
 from .provider import MarketProvider
 from .market_state import (
     MarketCondition,
@@ -46,6 +47,7 @@ from .simulation import (
 __all__ = [
     "BitgetPublicMarketProvider",
     "BitgetWebSocketMarketProvider",
+    "HotParquetPerpMarketProvider",
     "MarketDataFailure",
     "MarketDataStatus",
     "MarketCondition",

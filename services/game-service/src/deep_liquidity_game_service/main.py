@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from deep_liquidity_backend.application import create_application
-from deep_liquidity_market import BitgetWebSocketMarketProvider
+from deep_liquidity_market import BitgetWebSocketMarketProvider, HotParquetPerpMarketProvider
 from deep_liquidity_nakama_adapter import (
     InMemoryNakamaAdapter,
     NakamaRuntimeAdapter,
@@ -23,7 +23,10 @@ SERVICE_NAME = "game-service"
 
 
 def _build_market_provider(source: str) -> object | None:
-    if source.strip().lower() == "bitget":
+    normalized = source.strip().lower()
+    if normalized in {"hot_perp", "hot-perp", "hot"}:
+        return HotParquetPerpMarketProvider()
+    if normalized == "bitget":
         return BitgetWebSocketMarketProvider()
     return None
 

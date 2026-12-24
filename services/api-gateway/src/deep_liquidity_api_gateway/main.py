@@ -24,7 +24,7 @@ from deep_liquidity_game_service.api import (
 )
 from deep_liquidity_game_service.api.realtime import stream_game_session
 from deep_liquidity_game_service.services.scheduler import GameTickScheduler
-from deep_liquidity_market import BitgetWebSocketMarketProvider
+from deep_liquidity_market import BitgetWebSocketMarketProvider, HotParquetPerpMarketProvider
 from deep_liquidity_nakama_adapter import (
     InMemoryNakamaAdapter,
     NakamaRuntimeAdapter,
@@ -52,7 +52,10 @@ SERVICE_NAME = "api-gateway"
 
 
 def _build_market_provider(source: str) -> object | None:
-    if source.strip().lower() == "bitget":
+    normalized = source.strip().lower()
+    if normalized in {"hot_perp", "hot-perp", "hot"}:
+        return HotParquetPerpMarketProvider()
+    if normalized == "bitget":
         return BitgetWebSocketMarketProvider()
     return None
 

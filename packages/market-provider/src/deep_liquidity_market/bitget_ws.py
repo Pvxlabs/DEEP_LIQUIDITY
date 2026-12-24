@@ -53,7 +53,7 @@ def default_bitget_ws_url() -> str:
 class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
     """Bitget V2 public WebSocket ticker push provider with REST fallback and MarketStateEngine.
 
-    Strictly public market data only (instType=SPOT, channel=ticker). Never uses credentials.
+    Strictly public market data only (instType=USDT-FUTURES perpetual, channel=ticker). Never uses credentials.
     """
 
     def __init__(
@@ -323,7 +323,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
         payload = {
             "op": "subscribe",
             "args": [
-                {"instType": "SPOT", "channel": "ticker", "instId": sym}
+                {"instType": "USDT-FUTURES", "channel": "ticker", "instId": sym}
                 for sym in bitget_symbols
             ],
         }

@@ -132,4 +132,42 @@ describe('MarketState 5D HUD and Boss damage floating text', () => {
     const conditionPill = dimensions.querySelector('[data-market-dimension="condition"]');
     expect(conditionPill?.className).toContain('market-pill-alert');
   });
+
+  it('renders live SVG perpetual futures price chart when market history is present', () => {
+    render(
+      <BattleField
+        animationEffects={[]}
+        gameState={{
+          session_id: SESSION_ID,
+          player_hp: 92,
+          boss_hp: 100,
+          revision: 5,
+          status: 'RUNNING',
+        }}
+        market={{
+          symbol: 'ETH-USDT',
+          markPrice: '$1,521.40',
+          signal: 'NORMAL',
+          flow: 'FLOW +24.5%',
+          fieldLabel: 'PERP FEED // ETH-USDT · NORMAL · RANGE',
+          trend: 'UP',
+          volatility: 'LOW',
+          condition: 'NORMAL',
+          regime: 'RANGE',
+          pressure: 'MEDIUM',
+          history: [
+            { price: 1518.5, flow: 0.12, timestamp: '2026-12-24T12:00:01Z', condition: 'NORMAL' },
+            { price: 1519.8, flow: -0.25, timestamp: '2026-12-24T12:00:02Z', condition: 'NORMAL' },
+            { price: 1521.4, flow: 0.245, timestamp: '2026-12-24T12:00:03Z', condition: 'NORMAL' },
+          ],
+        }}
+        events={[]}
+      />,
+    );
+
+    const chart = screen.getByTestId('market-price-chart');
+    expect(chart).toBeInTheDocument();
+    expect(chart.querySelector('polyline')).not.toBeNull();
+    expect(chart.querySelectorAll('rect').length).toBe(3);
+  });
 });

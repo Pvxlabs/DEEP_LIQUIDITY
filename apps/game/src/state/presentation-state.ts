@@ -2,6 +2,13 @@ import type { GameSessionStatus } from './game-state.ts';
 
 export type PresentationTone = 'neutral' | 'long' | 'short' | 'warning' | 'cyan' | 'protocol';
 
+export interface MarketTickPoint {
+  readonly price: number;
+  readonly flow: number;
+  readonly timestamp: string;
+  readonly condition?: string | null;
+}
+
 export interface MarketProjection {
   readonly symbol: string;
   readonly markPrice: string;
@@ -13,6 +20,7 @@ export interface MarketProjection {
   readonly condition?: string | null;
   readonly regime?: string | null;
   readonly pressure?: string | null;
+  readonly history?: readonly MarketTickPoint[];
 }
 
 export interface TacticalAssistCellProjection {

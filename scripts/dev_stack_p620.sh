@@ -112,7 +112,7 @@ start_gateway() {
   export NAKAMA_BASE_URL="${NAKAMA_BASE_URL:-${http_scheme}://${NAKAMA_HOST}:${NAKAMA_PORT}}"
   export NAKAMA_SERVER_KEY="${NAKAMA_SERVER_KEY:-defaultkey}"
   export NAKAMA_HTTP_KEY="${NAKAMA_HTTP_KEY:-defaulthttpkey}"
-  export GAME_SERVICE_MARKET_SOURCE="${GAME_SERVICE_MARKET_SOURCE:-bitget}"
+  export GAME_SERVICE_MARKET_SOURCE="hot_perp"
   export GAME_SERVICE_TICK_SCHEDULER_ENABLED="${GAME_SERVICE_TICK_SCHEDULER_ENABLED:-true}"
   export GAME_SERVICE_TICK_INTERVAL_MS="${GAME_SERVICE_TICK_INTERVAL_MS:-1000}"
   local default_cors="${http_scheme}://localhost:${FRONTEND_PORT},${http_scheme}://127.0.0.1:${FRONTEND_PORT}"

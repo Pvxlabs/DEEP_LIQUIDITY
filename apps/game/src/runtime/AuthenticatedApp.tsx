@@ -228,7 +228,7 @@ export function AuthenticatedApp() {
       <div className="dl-runtime-wrapper">
         <div className="dl-runtime-bar">
           <div className="dl-runtime-status-group">
-            <span className="dl-runtime-badge">LIVE // BITGET FEED</span>
+            <span className="dl-runtime-badge">LIVE // BITGET PERP</span>
             <span
               className={`dl-nakama-badge dl-nakama-${nakamaStatus.state}`}
               title={
@@ -360,7 +360,7 @@ export function AuthenticatedApp() {
         ) : (
           <div className="dl-lobby-form">
             <label className="dl-field">
-              <span>MARKET FEED (BITGET SPOT)</span>
+              <span>PERPETUAL FUTURES FEED (HOT PERP)</span>
               <select value={symbol} onChange={(e) => setSymbol(e.target.value)}>
                 {SUPPORTED_SYMBOLS.map((item) => (
                   <option key={item} value={item}>

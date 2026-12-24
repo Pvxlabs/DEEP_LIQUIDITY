@@ -69,7 +69,7 @@ export function GameSessionRuntime({ route, runtime }: GameSessionRuntimeProps) 
       onMarketState: (message) => {
         setPresentation((current) => ({
           ...current,
-          market: projectMarketState(message),
+          market: projectMarketState(message, current.market),
         }));
       },
       onBossEvent: (event) => {
@@ -131,8 +131,12 @@ function appendEvent(
   return [...events, event].slice(-20);
 }
 
-function projectMarketState(message: MarketStateMessage): GamePresentationState['market'] {
-  const { symbol, price, flow, trend, volatility, condition, regime, pressure } = message.state;
+function projectMarketState(
+  message: MarketStateMessage,
+  previous: GamePresentationState['market'],
+): GamePresentationState['market'] {
+  const { symbol, price, flow, timestamp, trend, volatility, condition, regime, pressure } =
+    message.state;
   const formattedPrice = price.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -140,17 +144,28 @@ function projectMarketState(message: MarketStateMessage): GamePresentationState[
   const flowPct = `${flow >= 0 ? '+' : ''}${(flow * 100).toFixed(1)}%`;
   const signal = condition ?? trend ?? 'LIVE FEED';
   const fieldParts = [symbol, condition ?? 'NORMAL', regime ?? 'LIVE'].filter(Boolean);
+  const prevHistory = previous?.symbol === symbol ? (previous.history ?? []) : [];
+  const nextHistory = [
+    ...prevHistory,
+    {
+      price,
+      flow,
+      timestamp,
+      condition: condition ?? null,
+    },
+  ].slice(-60);
   return {
     symbol,
     markPrice: `$${formattedPrice}`,
     signal,
     flow: `FLOW ${flowPct}`,
-    fieldLabel: `LIVE BITGET WS // ${fieldParts.join(' · ')}`,
+    fieldLabel: `PERP FEED // ${fieldParts.join(' · ')}`,
     trend: trend ?? null,
     volatility: volatility ?? null,
     condition: condition ?? null,
     regime: regime ?? null,
     pressure: pressure ?? null,
+    history: nextHistory,
   };
 }
 
