@@ -112,7 +112,7 @@ def test_gateway_authentication_and_game_to_ranking_http_flow(
     assert leaderboard.json()["entries"][0]["games_played"] == 10
 
     logout_response = gateway_client.post(
-        "/api/v1/auth/logout",
+        "/auth/logout",
         headers={"authorization": f"Bearer {identity.access_token}"},
     )
     assert logout_response.status_code == 204, logout_response.text

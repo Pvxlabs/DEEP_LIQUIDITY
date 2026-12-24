@@ -22,7 +22,7 @@ verify-framework:
 	cd tests && uv run pytest && uv run ruff check verification
 
 verify-e2e:
-	cd tests/e2e && uv sync --locked --all-groups && uv run pytest && uv run ruff check .
+	@bash -euo pipefail -c 'source ./scripts/lib/environment.sh; load_deep_liquidity_environment; export TEST_DATABASE_URL="$${TEST_DATABASE_URL:-$$DATABASE_URL}"; cd tests/e2e && uv sync --locked --all-groups && uv run --no-sync pytest && uv run --no-sync ruff check .'
 
 test-db:
 	./scripts/test-database.sh
