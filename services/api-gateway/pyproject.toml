@@ -12,6 +12,7 @@ dependencies = [
   "deep-liquidity-auth-service",
   "deep-liquidity-backend-foundation",
   "deep-liquidity-game-service",
+  "deep-liquidity-paper-trading-service",
   "deep-liquidity-ranking-service",
   "pyjwt>=2.10,<3",
   "uvicorn[standard]>=0.30,<1",
@@ -21,6 +22,7 @@ dependencies = [
 deep-liquidity-auth-service = { path = "../auth-service", editable = true }
 deep-liquidity-backend-foundation = { path = "../../packages/backend-foundation", editable = true }
 deep-liquidity-game-service = { path = "../game-service", editable = true }
+deep-liquidity-paper-trading-service = { path = "../paper-trading-service", editable = true }
 deep-liquidity-ranking-service = { path = "../ranking-service", editable = true }
 
 [dependency-groups]

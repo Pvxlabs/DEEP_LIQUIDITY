@@ -239,6 +239,7 @@ dependencies = [
     { name = "deep-liquidity-auth-service" },
     { name = "deep-liquidity-backend-foundation" },
     { name = "deep-liquidity-game-service" },
+    { name = "deep-liquidity-paper-trading-service" },
     { name = "deep-liquidity-ranking-service" },
     { name = "pyjwt" },
     { name = "uvicorn", extra = ["standard"] },
@@ -256,6 +257,7 @@ requires-dist = [
     { name = "deep-liquidity-auth-service", editable = "../auth-service" },
     { name = "deep-liquidity-backend-foundation", editable = "../../packages/backend-foundation" },
     { name = "deep-liquidity-game-service", editable = "../game-service" },
+    { name = "deep-liquidity-paper-trading-service", editable = "../paper-trading-service" },
     { name = "deep-liquidity-ranking-service", editable = "../ranking-service" },
     { name = "pyjwt", specifier = ">=2.10,<3" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30,<1" },
@@ -367,6 +369,32 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "pytest", specifier = ">=8,<9" },
+    { name = "ruff", specifier = ">=0.8,<1" },
+]
+
+[[package]]
+name = "deep-liquidity-paper-trading-service"
+version = "0.1.0"
+source = { editable = "../paper-trading-service" }
+dependencies = [
+    { name = "deep-liquidity-backend-foundation" },
+    { name = "deep-liquidity-market-provider" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "deep-liquidity-backend-foundation", editable = "../../packages/backend-foundation" },
+    { name = "deep-liquidity-market-provider", editable = "../../packages/market-provider" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.30,<1" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "alembic", specifier = ">=1.14,<2" },
+    { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pytest", specifier = ">=8,<9" },
     { name = "ruff", specifier = ">=0.8,<1" },
 ]

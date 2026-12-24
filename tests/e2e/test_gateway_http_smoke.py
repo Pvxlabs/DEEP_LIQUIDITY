@@ -203,3 +203,62 @@ def test_gateway_websocket_stream_and_bitget_market_state(
         next_state = websocket.receive_json()
         assert next_state["type"] == "STATE_UPDATE"
         assert next_state["revision"] > initial_state["revision"]
+
+
+def test_gateway_paper_trading_public_api_flow(
+    gateway_client: TestClient,
+) -> None:
+    from datetime import datetime, timezone
+    from decimal import Decimal
+
+    from deep_liquidity_market import BitgetPublicMarketProvider
+
+    now = datetime(2026, 12, 24, 10, 0, 0, tzinfo=timezone.utc)
+    now_ms = str(int(now.timestamp() * 1000))
+
+    def fake_bitget_get(url: str, timeout: float) -> dict[str, object]:
+        return {
+            "code": "00000",
+            "msg": "success",
+            "data": [
+                {
+                    "symbol": "BTCUSDT",
+                    "lastPr": "50000.00",
+                    "baseVolume": "2500.0",
+                    "bidSz": "3.0",
+                    "askSz": "2.0",
+                    "ts": now_ms,
+                }
+            ],
+        }
+
+    gateway_client.app.state.market_provider = BitgetPublicMarketProvider(
+        http_get=fake_bitget_get,
+        clock=lambda: now,
+    )
+
+    # Unauthenticated paper-trading request rejected by Gateway
+    assert gateway_client.get("/api/v1/paper-trading/account").status_code == 401
+
+    identity = register_identity(gateway_client, label="paper_api")
+    auth = {"authorization": f"Bearer {identity.access_token}"}
+
+    # ADR-0004: /api/v1/trading/* remains unexposed
+    assert gateway_client.post("/api/v1/trading/order", json={}, headers=auth).status_code == 404
+
+    account = gateway_client.post("/api/v1/paper-trading/account", headers=auth)
+    assert account.status_code == 201, account.text
+    assert Decimal(account.json()["balance"]) == Decimal("10000")
+
+    order = gateway_client.post(
+        "/api/v1/paper-trading/orders",
+        json={"symbol": "BTC-USDT", "side": "BUY", "order_type": "MARKET", "quantity": "0.05"},
+        headers=auth,
+    )
+    assert order.status_code == 201, order.text
+    assert order.json()["status"] == "FILLED"
+
+    portfolio = gateway_client.get("/api/v1/paper-trading/portfolio", headers=auth)
+    assert portfolio.status_code == 200, portfolio.text
+    assert len(portfolio.json()["positions"]) == 1
+    assert portfolio.json()["positions"][0]["symbol"] == "BTC-USDT"

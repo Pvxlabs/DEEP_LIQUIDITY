@@ -20,6 +20,7 @@ from .config.settings import GatewaySettings
 
 REQUEST_ID_HEADER = "X-Request-Id"
 GAME_SERVICE_CONTEXT = "game-service"
+PAPER_TRADING_SERVICE_CONTEXT = "paper-trading-service"
 RANKING_SERVICE_CONTEXT = "ranking-service"
 _UNTRUSTED_HEADERS = {
     b"x-deep-liquidity-user-id",
@@ -73,6 +74,8 @@ class GatewayAuthenticationMiddleware(BaseHTTPMiddleware):
 def _service_context_for_path(path: str) -> str | None:
     if path == "/api/v1/game" or path.startswith("/api/v1/game/"):
         return GAME_SERVICE_CONTEXT
+    if path == "/api/v1/paper-trading" or path.startswith("/api/v1/paper-trading/"):
+        return PAPER_TRADING_SERVICE_CONTEXT
     if path == "/api/v1/ranking" or path.startswith("/api/v1/ranking/"):
         return RANKING_SERVICE_CONTEXT
     return None

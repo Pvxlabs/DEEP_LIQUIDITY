@@ -25,6 +25,7 @@ from deep_liquidity_game_service.api import (
 from deep_liquidity_game_service.api.realtime import stream_game_session
 from deep_liquidity_game_service.services.scheduler import GameTickScheduler
 from deep_liquidity_market import BitgetWebSocketMarketProvider
+from deep_liquidity_paper_trading_service.api import router as paper_trading_router
 from deep_liquidity_ranking_service.api import router as ranking_router
 
 from .authentication import (
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(session_router)
     app.include_router(battle_router)
     app.include_router(replay_router)
+    app.include_router(paper_trading_router)
     app.include_router(ranking_router)
 
     @app.websocket("/api/v1/game/{session_id}/stream")
