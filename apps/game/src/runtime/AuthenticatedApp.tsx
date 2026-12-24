@@ -1,8 +1,9 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 
 import { App } from '../App.tsx';
 import { createAuthClient } from '../api/auth-client.ts';
 import { createGameApiClient, type PublicRuntimeConfig } from '../api/game-client.ts';
+import { createNakamaClient } from '../api/nakama-client.ts';
 import { createPaperTradingClient } from '../api/paper-trading-client.ts';
 import { PaperTradingPanel } from '../paper-trading/PaperTradingPanel.tsx';
 import { RealtimeGameClient, type RealtimeSocket } from '../realtime/client.ts';
@@ -52,6 +53,10 @@ export function AuthenticatedApp() {
     () => createPaperTradingClient(config.apiBaseUrl),
     [config.apiBaseUrl],
   );
+  const nakamaClient = useMemo(
+    () => createNakamaClient(config.apiBaseUrl),
+    [config.apiBaseUrl],
+  );
 
   const [accessToken, setAccessToken] = useState<string | null>(() => readStoredToken());
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
@@ -63,6 +68,11 @@ export function AuthenticatedApp() {
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [paperTradingOpen, setPaperTradingOpen] = useState(false);
+  const [nakamaStatus, setNakamaStatus] = useState<{
+    state: 'idle' | 'connecting' | 'linked' | 'disabled' | 'error';
+    matchId: string | null;
+    roomLabel: string | null;
+  }>({ state: 'idle', matchId: null, roomLabel: null });
 
   const route = resolveGameRoute(pathname);
 
@@ -111,6 +121,45 @@ export function AuthenticatedApp() {
       requestContext: { accessToken },
     };
   }, [accessToken, config.realtimeBaseUrl, gameApiClient]);
+
+
+  useEffect(() => {
+    if (route.kind !== 'session' || accessToken === null) {
+      setNakamaStatus({ state: 'idle', matchId: null, roomLabel: null });
+      return;
+    }
+    let cancelled = false;
+    setNakamaStatus({ state: 'connecting', matchId: null, roomLabel: null });
+    const context = { accessToken };
+    void (async () => {
+      try {
+        const grant = await nakamaClient.exchangeSession(context);
+        if (cancelled) {
+          return;
+        }
+        if (grant === null) {
+          setNakamaStatus({ state: 'disabled', matchId: null, roomLabel: null });
+          return;
+        }
+        const binding = await nakamaClient.getMatchBinding(route.sessionId, context);
+        if (cancelled) {
+          return;
+        }
+        setNakamaStatus({
+          state: 'linked',
+          matchId: binding?.match_id ?? null,
+          roomLabel: binding?.room_label ?? null,
+        });
+      } catch {
+        if (!cancelled) {
+          setNakamaStatus({ state: 'error', matchId: null, roomLabel: null });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, nakamaClient, route.kind, route.kind === 'session' ? route.sessionId : '']);
 
   const navigate = (nextPath: string) => {
     window.history.pushState({}, '', nextPath);
@@ -162,6 +211,11 @@ export function AuthenticatedApp() {
     navigate('/');
     if (token !== null) {
       try {
+        await nakamaClient.revokeSession({ accessToken: token });
+      } catch {
+        // Best-effort Nakama transport revocation.
+      }
+      try {
         await authClient.logout(token);
       } catch {
         // Local session already cleared.
@@ -173,7 +227,29 @@ export function AuthenticatedApp() {
     return (
       <div className="dl-runtime-wrapper">
         <div className="dl-runtime-bar">
-          <span className="dl-runtime-badge">LIVE // BITGET FEED</span>
+          <div className="dl-runtime-status-group">
+            <span className="dl-runtime-badge">LIVE // BITGET FEED</span>
+            <span
+              className={`dl-nakama-badge dl-nakama-${nakamaStatus.state}`}
+              title={
+                nakamaStatus.matchId
+                  ? `Nakama Match: ${nakamaStatus.matchId}${nakamaStatus.roomLabel ? ` (${nakamaStatus.roomLabel})` : ''}`
+                  : 'Nakama transport status'
+              }
+            >
+              {nakamaStatus.state === 'linked'
+                ? nakamaStatus.matchId
+                  ? `NAKAMA // ${nakamaStatus.matchId.slice(0, 8)}`
+                  : 'NAKAMA // LINKED'
+                : nakamaStatus.state === 'connecting'
+                  ? 'NAKAMA // LINKING'
+                  : nakamaStatus.state === 'disabled'
+                    ? 'NAKAMA // STANDBY'
+                    : nakamaStatus.state === 'error'
+                      ? 'NAKAMA // OFFLINE'
+                      : 'NAKAMA // IDLE'}
+            </span>
+          </div>
           <div className="dl-runtime-actions">
             <button
               type="button"

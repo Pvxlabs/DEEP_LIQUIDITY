@@ -610,3 +610,36 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   padding: 0.25rem 0.5rem;
   font-size: 0.68rem;
 }
+
+.dl-runtime-status-group {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.dl-nakama-badge {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.75);
+}
+
+.dl-nakama-linked {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(14, 116, 144, 0.2);
+}
+
+.dl-nakama-connecting {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+.dl-nakama-error {
+  color: #fb7185;
+  border-color: rgba(251, 113, 133, 0.4);
+}
