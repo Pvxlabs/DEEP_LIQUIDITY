@@ -5,10 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-nakama-adapter"
 version = "0.1.0"
-description = "Replaceable Nakama infrastructure adapter boundary contracts per ADR-0005"
+description = "Replaceable Nakama infrastructure adapter boundary and HTTP/gRPC-gateway runtime per ADR-0005"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+  "httpx>=0.28,<1",
   "pydantic>=2.10,<3",
 ]
 

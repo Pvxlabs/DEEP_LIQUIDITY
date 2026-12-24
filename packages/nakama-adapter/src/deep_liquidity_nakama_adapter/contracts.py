@@ -24,6 +24,15 @@ class NakamaMatchBindingError(NakamaAdapterError):
     """Raised when a match-to-session binding is missing or already bound."""
 
 
+class NakamaTransportError(NakamaAdapterError):
+    """Raised when the Nakama HTTP/gRPC-gateway transport fails or returns an error status."""
+
+    def __init__(self, message: str, *, endpoint: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.endpoint = endpoint
+        self.status_code = status_code
+
+
 class PresenceState(StrEnum):
     CONNECTED = "CONNECTED"
     DISCONNECTED = "DISCONNECTED"

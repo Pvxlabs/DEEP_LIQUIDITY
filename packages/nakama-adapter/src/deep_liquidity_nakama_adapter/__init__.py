@@ -7,6 +7,7 @@ from .contracts import (
     NakamaRevisionOrderError,
     NakamaSessionGrant,
     NakamaSessionRevokedError,
+    NakamaTransportError,
     PresenceSnapshot,
     PresenceState,
     RealtimeEnvelope,
@@ -19,6 +20,7 @@ from .protocols import (
     NakamaRealtimeAdapter,
     NakamaSessionBroker,
 )
+from .runtime import NakamaRuntimeAdapter, NakamaRuntimeConfig
 
 __all__ = [
     "DeliveryReceipt",
@@ -31,9 +33,12 @@ __all__ = [
     "NakamaPresenceAdapter",
     "NakamaRealtimeAdapter",
     "NakamaRevisionOrderError",
+    "NakamaRuntimeAdapter",
+    "NakamaRuntimeConfig",
     "NakamaSessionBroker",
     "NakamaSessionGrant",
     "NakamaSessionRevokedError",
+    "NakamaTransportError",
     "PresenceSnapshot",
     "PresenceState",
     "RealtimeEnvelope",

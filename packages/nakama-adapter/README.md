@@ -1,11 +1,9 @@
-# DEEP//LIQUIDITY Nakama Adapter Boundary
+# DEEP//LIQUIDITY Nakama Adapter (`packages/nakama-adapter`)
 
-Implements the replaceable infrastructure adapter contracts defined in
-`docs/adr/0005-nakama-integration-boundary.md`:
+Replaceable infrastructure adapter boundary implementing **ADR-0005**:
 
-- `NakamaSessionBroker`: binds canonical `deep_user_id` to separately scoped Nakama sessions and propagates DEEP Auth revocations.
-- `NakamaRealtimeAdapter`: delivers server-owned projections in monotonic `state_revision` order; delivery receipts never represent committed gameplay results.
-- `NakamaMatchAdapter`: manages operational `deep_session_id <-> match_id` bindings and non-authoritative tick scheduling signals with duplicate/out-of-order absorption.
-- `NakamaPresenceAdapter`: tracks room connection presence without mutating DEEP domain tables.
-
-Zero direct Nakama SDK coupling; `InMemoryNakamaAdapter` provides a deterministic conformance reference.
+- **Protocols (`protocols.py`)**: `NakamaSessionBroker`, `NakamaRealtimeAdapter`, `NakamaMatchAdapter`, `NakamaPresenceAdapter`.
+- **Invariants (`contracts.py`)**: `deep_user_id` remains canonical; `NakamaSessionGrant.replaces_deep_auth` is always `False`; `DeliveryReceipt.committed_gameplay_result` is always `False`; `TickScheduleSignal.authoritative` is always `False`.
+- **Implementations**:
+  - `InMemoryNakamaAdapter` (`memory.py`): deterministic local reference implementation for tests and offline development.
+  - `NakamaRuntimeAdapter` (`runtime.py`): live Nakama v2 HTTP / gRPC-Gateway runtime adapter (`/v2/account/authenticate/custom`, `/v2/session/logout`, and S2S `/v2/rpc/{id}?http_key=...&unwrap`).
