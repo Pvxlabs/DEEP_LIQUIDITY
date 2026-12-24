@@ -15,6 +15,7 @@ from .contracts import (
     Trade,
     TradeSide,
 )
+from .bitget import BitgetPublicMarketProvider, to_bitget_symbol
 from .provider import MarketProvider
 from .market_state import (
     MarketCondition,
@@ -42,6 +43,7 @@ from .simulation import (
 )
 
 __all__ = [
+    "BitgetPublicMarketProvider",
     "MarketDataFailure",
     "MarketDataStatus",
     "MarketCondition",
@@ -76,4 +78,5 @@ __all__ = [
     "Ticker",
     "Trade",
     "TradeSide",
+    "to_bitget_symbol",
 ]

@@ -364,12 +364,14 @@ version = "0.1.0"
 source = { editable = "../../services/game-service" }
 dependencies = [
     { name = "deep-liquidity-backend-foundation" },
+    { name = "deep-liquidity-market-provider" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "deep-liquidity-backend-foundation", editable = "../../packages/backend-foundation" },
+    { name = "deep-liquidity-market-provider", editable = "../../packages/market-provider" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30,<1" },
 ]
 

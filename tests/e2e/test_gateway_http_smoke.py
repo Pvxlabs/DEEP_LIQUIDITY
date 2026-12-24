@@ -129,3 +129,77 @@ def test_gateway_authentication_and_game_to_ranking_http_flow(
     )
     assert revoked_game.status_code == 401
     assert revoked_ranking.status_code == 401
+
+
+def test_gateway_websocket_stream_and_bitget_market_state(
+    gateway_client: TestClient,
+    e2e_engine: Engine,
+) -> None:
+    from datetime import datetime, timezone
+    from starlette.websockets import WebSocketDisconnect
+    import pytest
+
+    from deep_liquidity_game_service.services.tick import TickEngine
+    from deep_liquidity_market import BitgetPublicMarketProvider
+
+    now = datetime(2026, 12, 24, 10, 0, 0, tzinfo=timezone.utc)
+    now_ms = str(int(now.timestamp() * 1000))
+
+    def fake_bitget_get(url: str, timeout: float) -> dict[str, object]:
+        return {
+            "code": "00000",
+            "msg": "success",
+            "data": [
+                {
+                    "symbol": "BTCUSDT",
+                    "lastPr": "48250.50",
+                    "baseVolume": "1234.5",
+                    "bidSz": "4.0",
+                    "askSz": "1.0",
+                    "ts": now_ms,
+                }
+            ],
+        }
+
+    gateway_client.app.state.market_provider = BitgetPublicMarketProvider(
+        http_get=fake_bitget_get,
+        clock=lambda: now,
+    )
+
+    identity = register_identity(gateway_client, label="ws_bitget")
+    created = gateway_client.post(
+        "/api/v1/game/session",
+        json={"symbol": "BTC-USDT", "mode": "BREACH"},
+        headers={"authorization": f"Bearer {identity.access_token}"},
+    )
+    assert created.status_code == 201, created.text
+    session_id = created.json()["session_id"]
+
+    with pytest.raises(WebSocketDisconnect) as exc_info:
+        with gateway_client.websocket_connect(f"/api/v1/game/{session_id}/stream"):
+            pass
+    assert exc_info.value.code == 1008
+
+    with gateway_client.websocket_connect(
+        f"/api/v1/game/{session_id}/stream?access_token={identity.access_token}"
+    ) as websocket:
+        websocket.send_json({"type": "AUTHENTICATE"})
+        assert websocket.receive_json() == {"type": "AUTHENTICATED"}
+
+        websocket.send_json({"type": "SUBSCRIBE_SESSION", "session_id": session_id})
+        initial_state = websocket.receive_json()
+        assert initial_state["type"] == "STATE_UPDATE"
+        assert initial_state["session_id"] == session_id
+        assert initial_state["revision"] == 1
+
+        market_state = websocket.receive_json()
+        assert market_state["type"] == "MARKET_STATE"
+        assert market_state["session_id"] == session_id
+        assert market_state["state"]["symbol"] == "BTC-USDT"
+        assert market_state["state"]["price"] == 48250.5
+        assert market_state["state"]["flow"] == 0.6
+
+        TickEngine(gateway_client.app.state.database).process_active_sessions()
+        next_state = websocket.receive_json()
+        assert next_state["type"] == "STATE_UPDATE"
+        assert next_state["revision"] > initial_state["revision"]

@@ -85,3 +85,23 @@ class RealtimeErrorMessage(BaseModel):
     type: Literal["ERROR"] = "ERROR"
     code: str
     message: str
+
+
+class RealtimeMarketStateProjection(BaseModel):
+    """Normalized market snapshot streamed alongside battle projections."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    symbol: str = Field(min_length=1)
+    price: float = Field(gt=0)
+    flow: float = Field(ge=-1.0, le=1.0)
+    timestamp: datetime
+
+
+class RealtimeMarketStateMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    type: Literal["MARKET_STATE"] = "MARKET_STATE"
+    session_id: UUID
+    revision: int = Field(ge=1)
+    state: RealtimeMarketStateProjection

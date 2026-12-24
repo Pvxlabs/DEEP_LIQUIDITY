@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from ..models import BattleState, BossEvent, GameSession, GameTick
 from ..schemas.realtime import (
     RealtimeBossEventMessage,
+    RealtimeMarketStateMessage,
+    RealtimeMarketStateProjection,
     RealtimeStateProjection,
     RealtimeStateUpdateMessage,
 )
@@ -104,3 +106,57 @@ def get_boss_events_after_tick(
         )
         for boss_event, game_tick in rows
     ]
+
+
+def get_session_symbol_for_user(
+    session: Session,
+    *,
+    session_id: UUID,
+    user_id: UUID,
+) -> str:
+    symbol = session.scalar(
+        select(GameSession.symbol).where(
+            GameSession.id == session_id,
+            GameSession.user_id == user_id,
+        )
+    )
+    if symbol is None:
+        raise RealtimeSessionNotFoundError("Game session does not exist.")
+    return symbol
+
+
+def build_market_state_message(
+    market_provider: object | None,
+    *,
+    session_id: UUID,
+    symbol: str,
+    revision: int,
+) -> RealtimeMarketStateMessage | None:
+    """Build a normalized MARKET_STATE message when a live market provider is attached."""
+
+    if market_provider is None:
+        return None
+    get_ticker = getattr(market_provider, "get_ticker", None)
+    get_flow = getattr(market_provider, "get_flow", None)
+    if not callable(get_ticker):
+        return None
+    ticker_read = get_ticker(symbol)
+    ticker = getattr(ticker_read, "data", None)
+    if ticker is None:
+        return None
+    flow_value = 0.0
+    if callable(get_flow):
+        flow_read = get_flow(symbol)
+        flow_data = getattr(flow_read, "data", None)
+        if flow_data is not None:
+            flow_value = float(flow_data.flow)
+    return RealtimeMarketStateMessage(
+        session_id=session_id,
+        revision=revision,
+        state=RealtimeMarketStateProjection(
+            symbol=ticker.symbol,
+            price=float(ticker.price),
+            flow=flow_value,
+            timestamp=ticker.timestamp,
+        ),
+    )

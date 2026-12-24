@@ -1,26 +1,94 @@
-from fastapi import FastAPI
+from __future__ import annotations
 
-from deep_liquidity_backend.application import create_application
+from contextlib import asynccontextmanager
+from uuid import UUID, uuid4
+
+from fastapi import FastAPI, WebSocket
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.status import WS_1008_POLICY_VIOLATION
+
 from deep_liquidity_auth_service.api import (
     authentication_router,
     player_profile_router,
     registration_router,
+)
+from deep_liquidity_backend.application import create_application
+from deep_liquidity_backend.trusted_context import (
+    TRUSTED_CONTEXT_HEADER,
+    issue_trusted_request_context,
 )
 from deep_liquidity_game_service.api import (
     battle_router,
     replay_router,
     session_router,
 )
+from deep_liquidity_game_service.api.realtime import stream_game_session
+from deep_liquidity_game_service.services.scheduler import GameTickScheduler
+from deep_liquidity_market import BitgetPublicMarketProvider
 from deep_liquidity_ranking_service.api import router as ranking_router
 
+from .authentication import (
+    GatewayAuthenticationError,
+    authenticate_bearer_token,
+    verify_active_gateway_session,
+)
 from .config import get_settings
-from .middleware import GatewayAuthenticationMiddleware
+from .config.settings import GatewaySettings
+from .middleware import (
+    GAME_SERVICE_CONTEXT,
+    REQUEST_ID_HEADER,
+    GatewayAuthenticationMiddleware,
+    _UNTRUSTED_HEADERS,
+)
 
 SERVICE_NAME = "api-gateway"
 
 
+def _build_market_provider(source: str) -> object | None:
+    if source.strip().lower() == "bitget":
+        return BitgetPublicMarketProvider()
+    return None
+
+
+def _parse_cors_origins(raw: str) -> list[str]:
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
 def create_app() -> FastAPI:
-    app = create_application(service_name=SERVICE_NAME, settings=get_settings())
+    settings = get_settings()
+    app = create_application(service_name=SERVICE_NAME, settings=settings)
+    app.state.market_provider = _build_market_provider(settings.game_service_market_source)
+
+    if settings.game_service_tick_scheduler_enabled:
+        scheduler = GameTickScheduler(
+            app.state.database,
+            interval_ms=settings.game_service_tick_interval_ms,
+        )
+        app.state.tick_scheduler = scheduler
+        original_lifespan = app.router.lifespan_context
+
+        @asynccontextmanager
+        async def lifespan(application: FastAPI):
+            async with original_lifespan(application):
+                scheduler.start()
+                try:
+                    yield
+                finally:
+                    await scheduler.stop()
+
+        app.router.lifespan_context = lifespan
+
+    cors_origins = _parse_cors_origins(settings.cors_allowed_origins)
+    if cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=cors_origins,
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
+            expose_headers=["X-Request-Id"],
+        )
+
     app.add_middleware(GatewayAuthenticationMiddleware)
     app.include_router(registration_router)
     app.include_router(authentication_router)
@@ -29,6 +97,46 @@ def create_app() -> FastAPI:
     app.include_router(battle_router)
     app.include_router(replay_router)
     app.include_router(ranking_router)
+
+    @app.websocket("/api/v1/game/{session_id}/stream")
+    async def gateway_stream_game_session(session_id: UUID, websocket: WebSocket) -> None:
+        """Authenticate WebSocket upgrades and forward signed trusted context to Game Service."""
+
+        gateway_settings: GatewaySettings = websocket.app.state.settings
+        authorization = websocket.headers.get("authorization")
+        if authorization is None:
+            query_token = websocket.query_params.get("access_token")
+            if query_token:
+                authorization = f"Bearer {query_token}"
+
+        request_id = uuid4()
+        try:
+            identity = authenticate_bearer_token(authorization, settings=gateway_settings)
+            with websocket.app.state.database.session() as database_session:
+                verify_active_gateway_session(database_session, identity)
+            envelope = issue_trusted_request_context(
+                signing_key=gateway_settings.trusted_context_signing_key.get_secret_value(),
+                user_id=identity.user_id,
+                request_id=request_id,
+                service_context=GAME_SERVICE_CONTEXT,
+                ttl_seconds=gateway_settings.trusted_context_ttl_seconds,
+            )
+        except GatewayAuthenticationError as error:
+            await websocket.close(code=WS_1008_POLICY_VIOLATION, reason=str(error))
+            return
+
+        websocket.scope["headers"] = [
+            (name, value)
+            for name, value in websocket.scope["headers"]
+            if name.lower() not in _UNTRUSTED_HEADERS
+        ] + [
+            (TRUSTED_CONTEXT_HEADER.lower().encode("ascii"), envelope.encode("ascii")),
+            (REQUEST_ID_HEADER.lower().encode("ascii"), str(request_id).encode("ascii")),
+        ]
+        if hasattr(websocket, "_headers"):
+            delattr(websocket, "_headers")
+        await stream_game_session(session_id, websocket)
+
     return app
 
 

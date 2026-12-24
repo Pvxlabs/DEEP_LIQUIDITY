@@ -113,6 +113,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "deep-liquidity-backend-foundation" },
+    { name = "deep-liquidity-market-provider" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -126,12 +127,30 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "deep-liquidity-backend-foundation", editable = "../../packages/backend-foundation" },
+    { name = "deep-liquidity-market-provider", editable = "../../packages/market-provider" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30,<1" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "httpx", specifier = ">=0.28,<1" },
+    { name = "pytest", specifier = ">=8,<9" },
+    { name = "ruff", specifier = ">=0.8,<1" },
+]
+
+[[package]]
+name = "deep-liquidity-market-provider"
+version = "0.1.0"
+source = { editable = "../../packages/market-provider" }
+dependencies = [
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pydantic", specifier = ">=2.10,<3" }]
+
+[package.metadata.requires-dev]
+dev = [
     { name = "pytest", specifier = ">=8,<9" },
     { name = "ruff", specifier = ">=0.8,<1" },
 ]

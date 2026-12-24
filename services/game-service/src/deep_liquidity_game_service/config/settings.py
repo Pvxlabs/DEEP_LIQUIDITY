@@ -12,6 +12,9 @@ class GameSettings(BackendSettings):
     game_service_development_user_id: UUID | None = None
     game_service_development_internal_commands_enabled: bool = False
     game_service_realtime_poll_interval_ms: int = Field(default=250, ge=50, le=10_000)
+    game_service_tick_scheduler_enabled: bool = False
+    game_service_tick_interval_ms: int = Field(default=1_000, ge=100, le=60_000)
+    game_service_market_source: str = Field(default="none")
     trusted_context_signing_key: SecretStr | None = Field(default=None, min_length=32)
 
 

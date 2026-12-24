@@ -19,9 +19,11 @@ from ..schemas.realtime import (
 )
 from ..services.realtime import (
     RealtimeSessionNotFoundError,
+    build_market_state_message,
     get_boss_events_after_tick,
     get_realtime_session_cursor,
     get_realtime_state_for_user,
+    get_session_symbol_for_user,
 )
 
 router = APIRouter(tags=["game-realtime"])
@@ -74,10 +76,33 @@ async def stream_game_session(session_id: UUID, websocket: WebSocket) -> None:
                     session_id=session_id,
                     user_id=user_context.user_id,
                 )
+                symbol = get_session_symbol_for_user(
+                    database_session,
+                    session_id=session_id,
+                    user_id=user_context.user_id,
+                )
             except RealtimeSessionNotFoundError:
                 await _reject(websocket, code="SESSION_NOT_FOUND", message="Game session does not exist.")
                 return
         await _send_model(websocket, state)
+
+        market_provider = getattr(websocket.app.state, "market_provider", None)
+        last_market_key: tuple[float, float, str] | None = None
+        if market_provider is not None:
+            market_msg = await asyncio.to_thread(
+                build_market_state_message,
+                market_provider,
+                session_id=session_id,
+                symbol=symbol,
+                revision=state.revision,
+            )
+            if market_msg is not None:
+                await _send_model(websocket, market_msg)
+                last_market_key = (
+                    market_msg.state.price,
+                    market_msg.state.flow,
+                    market_msg.state.timestamp.isoformat(),
+                )
 
         last_revision = cursor.revision
         last_boss_event_tick = cursor.boss_event_tick
@@ -129,6 +154,24 @@ async def stream_game_session(session_id: UUID, websocket: WebSocket) -> None:
             for boss_event in boss_events:
                 await _send_model(websocket, boss_event)
                 last_boss_event_tick = boss_event.tick_number
+
+            if market_provider is not None:
+                market_msg = await asyncio.to_thread(
+                    build_market_state_message,
+                    market_provider,
+                    session_id=session_id,
+                    symbol=symbol,
+                    revision=last_revision,
+                )
+                if market_msg is not None:
+                    market_key = (
+                        market_msg.state.price,
+                        market_msg.state.flow,
+                        market_msg.state.timestamp.isoformat(),
+                    )
+                    if market_key != last_market_key:
+                        await _send_model(websocket, market_msg)
+                        last_market_key = market_key
     except WebSocketDisconnect:
         return
     except RealtimeProtocolError as error:
