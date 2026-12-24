@@ -1,0 +1,17 @@
+name: "nakama-p620"
+logger:
+  level: "INFO"
+socket:
+  server_key: "defaultkey"
+  address: "127.0.0.1"
+  port: 7350
+runtime:
+  http_key: "defaulthttpkey"
+console:
+  address: "127.0.0.1"
+  port: 7351
+  username: "admin"
+  password: "password"
+session:
+  encryption_key: "deep-liquidity-local-nakama-session-key"
+  refresh_encryption_key: "deep-liquidity-local-nakama-refresh-key"

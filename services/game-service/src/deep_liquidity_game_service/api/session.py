@@ -3,7 +3,9 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from deep_liquidity_backend.database import get_session
@@ -34,15 +36,24 @@ from ..services import (
 
 external_router = APIRouter(prefix="/api/v1/game", tags=["game"])
 internal_router = APIRouter(prefix="/internal/game", tags=["internal-game"])
+logger = logging.getLogger(__name__)
 
 
 @external_router.post("/session", response_model=CreateGameSessionResponse, status_code=status.HTTP_201_CREATED)
 def create_session(
     payload: CreateGameSessionRequest,
+    request: Request,
     user_context: Annotated[TrustedUserContext, Depends(require_trusted_user_context)],
     session: Annotated[Session, Depends(get_session)],
 ) -> CreateGameSessionResponse:
     game_session = create_game_session(session, user_id=user_context.user_id, request=payload)
+    nakama_adapter = getattr(request.app.state, "nakama_adapter", None)
+    bind_match = getattr(nakama_adapter, "bind_match", None)
+    if callable(bind_match):
+        try:
+            bind_match(game_session.id, room_label=f"{game_session.symbol}:{game_session.mode}")
+        except Exception as error:  # pragma: no cover - best-effort transport boundary
+            logger.warning("Nakama bind_match skipped for session %s: %s", game_session.id, error)
     return CreateGameSessionResponse(
         session_id=game_session.id,
         symbol=game_session.symbol,
@@ -72,6 +83,7 @@ def get_session_state(
 def complete_session(
     session_id: UUID,
     payload: CompleteGameSessionRequest,
+    request: Request,
     _internal_context: Annotated[TrustedInternalContext, Depends(require_trusted_internal_context)],
     session: Annotated[Session, Depends(get_session)],
 ) -> GameSessionResponse:
@@ -83,6 +95,13 @@ def complete_session(
         raise _invalid_transition(error) from None
     except InvalidGameSessionResultError as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from None
+    nakama_adapter = getattr(request.app.state, "nakama_adapter", None)
+    unbind_match = getattr(nakama_adapter, "unbind_match", None)
+    if callable(unbind_match):
+        try:
+            unbind_match(session_id)
+        except Exception as error:  # pragma: no cover - best-effort transport boundary
+            logger.warning("Nakama unbind_match skipped for session %s: %s", session_id, error)
     return _session_response(game_session)
 
 
@@ -90,6 +109,7 @@ def complete_session(
 def fail_session(
     session_id: UUID,
     payload: FailGameSessionRequest,
+    request: Request,
     _internal_context: Annotated[TrustedInternalContext, Depends(require_trusted_internal_context)],
     session: Annotated[Session, Depends(get_session)],
 ) -> GameSessionResponse:
@@ -99,6 +119,13 @@ def fail_session(
         raise _session_not_found() from None
     except InvalidGameSessionTransitionError as error:
         raise _invalid_transition(error) from None
+    nakama_adapter = getattr(request.app.state, "nakama_adapter", None)
+    unbind_match = getattr(nakama_adapter, "unbind_match", None)
+    if callable(unbind_match):
+        try:
+            unbind_match(session_id)
+        except Exception as error:  # pragma: no cover - best-effort transport boundary
+            logger.warning("Nakama unbind_match skipped for session %s: %s", session_id, error)
     return _session_response(game_session)
 
 

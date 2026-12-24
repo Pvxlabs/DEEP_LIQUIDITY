@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, WebSocketException
 from pydantic import ValidationError
@@ -27,6 +29,7 @@ from ..services.realtime import (
 )
 
 router = APIRouter(tags=["game-realtime"])
+logger = logging.getLogger(__name__)
 
 
 @router.websocket("/api/v1/game/{session_id}/stream")
@@ -84,6 +87,17 @@ async def stream_game_session(session_id: UUID, websocket: WebSocket) -> None:
             except RealtimeSessionNotFoundError:
                 await _reject(websocket, code="SESSION_NOT_FOUND", message="Game session does not exist.")
                 return
+        nakama_adapter = getattr(websocket.app.state, "nakama_adapter", None)
+        nakama_binding = None
+        if nakama_adapter is not None:
+            get_binding = getattr(nakama_adapter, "get_binding", None)
+            if callable(get_binding):
+                nakama_binding = await asyncio.to_thread(get_binding, session_id)
+            if nakama_binding is not None:
+                await _nakama_record_presence(
+                    nakama_adapter, nakama_binding, user_context.user_id, connected=True
+                )
+                await _nakama_publish_state(nakama_adapter, nakama_binding, session_id, state)
         await _send_model(websocket, state)
 
         market_provider = getattr(websocket.app.state, "market_provider", None)
@@ -149,6 +163,8 @@ async def stream_game_session(session_id: UUID, websocket: WebSocket) -> None:
                 )
                 return
             if state.revision > last_revision:
+                if nakama_adapter is not None and nakama_binding is not None:
+                    await _nakama_publish_state(nakama_adapter, nakama_binding, session_id, state)
                 await _send_model(websocket, state)
                 last_revision = state.revision
             for boss_event in boss_events:
@@ -176,6 +192,11 @@ async def stream_game_session(session_id: UUID, websocket: WebSocket) -> None:
         return
     except RealtimeProtocolError as error:
         await _reject(websocket, code=error.code, message=error.message)
+    finally:
+        if "nakama_adapter" in locals() and nakama_adapter is not None and "nakama_binding" in locals() and nakama_binding is not None:
+            await _nakama_record_presence(
+                nakama_adapter, nakama_binding, user_context.user_id, connected=False
+            )
 
 
 class RealtimeProtocolError(ValueError):
@@ -204,3 +225,51 @@ async def _send_model(websocket: WebSocket, model: Any) -> None:
 async def _reject(websocket: WebSocket, *, code: str, message: str) -> None:
     await _send_model(websocket, RealtimeErrorMessage(code=code, message=message))
     await websocket.close(code=WS_1008_POLICY_VIOLATION, reason=message)
+
+
+async def _nakama_record_presence(
+    nakama_adapter: Any,
+    binding: Any,
+    user_id: UUID,
+    *,
+    connected: bool,
+) -> None:
+    from deep_liquidity_nakama_adapter import PresenceState
+
+    record_presence = getattr(nakama_adapter, "record_presence", None)
+    if not callable(record_presence):
+        return
+    try:
+        await asyncio.to_thread(
+            record_presence,
+            binding,
+            deep_user_id=user_id,
+            state=PresenceState.CONNECTED if connected else PresenceState.DISCONNECTED,
+        )
+    except Exception as error:  # pragma: no cover - best-effort transport boundary
+        logger.warning("Nakama record_presence skipped for match %s: %s", binding.match_id, error)
+
+
+async def _nakama_publish_state(
+    nakama_adapter: Any,
+    binding: Any,
+    session_id: UUID,
+    state_model: Any,
+) -> None:
+    from deep_liquidity_nakama_adapter import RealtimeEnvelope
+
+    publish_projection = getattr(nakama_adapter, "publish_projection", None)
+    if not callable(publish_projection):
+        return
+    try:
+        envelope = RealtimeEnvelope(
+            event_id=uuid5(NAMESPACE_URL, f"deep-state:{session_id}:{state_model.revision}"),
+            deep_session_id=session_id,
+            message_type="STATE_UPDATE",
+            state_revision=state_model.revision,
+            timestamp=datetime.now(UTC),
+            payload=state_model.model_dump(mode="json"),
+        )
+        await asyncio.to_thread(publish_projection, binding, envelope)
+    except Exception as error:  # pragma: no cover - best-effort transport boundary
+        logger.warning("Nakama publish_projection skipped for match %s: %s", binding.match_id, error)
