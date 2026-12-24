@@ -25,9 +25,15 @@ from deep_liquidity_game_service.api import (
 from deep_liquidity_game_service.api.realtime import stream_game_session
 from deep_liquidity_game_service.services.scheduler import GameTickScheduler
 from deep_liquidity_market import BitgetWebSocketMarketProvider
+from deep_liquidity_nakama_adapter import (
+    InMemoryNakamaAdapter,
+    NakamaRuntimeAdapter,
+    NakamaRuntimeConfig,
+)
 from deep_liquidity_paper_trading_service.api import router as paper_trading_router
 from deep_liquidity_ranking_service.api import router as ranking_router
 
+from .api import nakama_router
 from .authentication import (
     GatewayAuthenticationError,
     authenticate_bearer_token,
@@ -51,6 +57,24 @@ def _build_market_provider(source: str) -> object | None:
     return None
 
 
+def _build_nakama_adapter(
+    settings: GatewaySettings,
+) -> InMemoryNakamaAdapter | NakamaRuntimeAdapter | None:
+    if not settings.api_gateway_nakama_enabled:
+        return None
+    mode = settings.api_gateway_nakama_mode.strip().lower()
+    if mode == "memory":
+        return InMemoryNakamaAdapter()
+    return NakamaRuntimeAdapter(
+        NakamaRuntimeConfig(
+            base_url=settings.nakama_base_url,
+            server_key=settings.nakama_server_key,
+            http_key=settings.nakama_http_key,
+            timeout_seconds=settings.nakama_timeout_seconds,
+        )
+    )
+
+
 def _parse_cors_origins(raw: str) -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
@@ -59,6 +83,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = create_application(service_name=SERVICE_NAME, settings=settings)
     app.state.market_provider = _build_market_provider(settings.game_service_market_source)
+    app.state.nakama_adapter = _build_nakama_adapter(settings)
 
     scheduler: GameTickScheduler | None = None
     if settings.game_service_tick_scheduler_enabled:
@@ -70,7 +95,12 @@ def create_app() -> FastAPI:
         app.state.tick_scheduler = scheduler
 
     market_provider = app.state.market_provider
-    if scheduler is not None or callable(getattr(market_provider, "start", None)):
+    nakama_adapter = app.state.nakama_adapter
+    if (
+        scheduler is not None
+        or callable(getattr(market_provider, "start", None))
+        or callable(getattr(nakama_adapter, "close", None))
+    ):
         original_lifespan = app.router.lifespan_context
 
         @asynccontextmanager
@@ -78,6 +108,7 @@ def create_app() -> FastAPI:
             async with original_lifespan(application):
                 start_provider = getattr(market_provider, "start", None)
                 stop_provider = getattr(market_provider, "stop", None)
+                close_nakama = getattr(nakama_adapter, "close", None)
                 if callable(start_provider):
                     start_provider()
                 if scheduler is not None:
@@ -89,6 +120,8 @@ def create_app() -> FastAPI:
                         await scheduler.stop()
                     if callable(stop_provider):
                         await stop_provider()
+                    if callable(close_nakama):
+                        close_nakama()
 
         app.router.lifespan_context = lifespan
 
@@ -112,6 +145,7 @@ def create_app() -> FastAPI:
     app.include_router(replay_router)
     app.include_router(paper_trading_router)
     app.include_router(ranking_router)
+    app.include_router(nakama_router)
 
     @app.websocket("/api/v1/game/{session_id}/stream")
     async def gateway_stream_game_session(session_id: UUID, websocket: WebSocket) -> None:

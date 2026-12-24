@@ -292,11 +292,144 @@ def verify_game_service_with_live_nakama(base_url: str, admin_pg_url: str) -> No
             admin_engine.dispose()
 
 
+
+def verify_api_gateway_with_live_nakama(base_url: str, admin_pg_url: str) -> None:
+    print("[Phase 3] services/api-gateway live Nakama proxy (exchange -> bind -> query -> revoke)")
+    from pathlib import Path
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy.engine import make_url
+
+    from deep_liquidity_api_gateway.config import get_settings as get_gateway_settings
+    from deep_liquidity_auth_service.config import get_settings as get_auth_settings
+    from deep_liquidity_paper_trading_service.config import get_settings as get_paper_settings
+    from deep_liquidity_ranking_service.config import get_settings as get_ranking_settings
+
+    repo_root = Path(__file__).resolve().parents[1]
+    migrations_cfg = repo_root / "packages/backend-foundation/alembic.ini"
+    temp_db = f"deep_gw_live_{uuid4().hex[:10]}"
+    admin_url = make_url(admin_pg_url)
+    test_url = admin_url.set(database=temp_db).render_as_string(hide_password=False)
+
+    admin_engine = create_engine(admin_pg_url, isolation_level="AUTOCOMMIT")
+    try:
+        with admin_engine.connect() as conn:
+            conn.execute(text(f'CREATE DATABASE "{temp_db}"'))
+    finally:
+        admin_engine.dispose()
+
+    os.environ["ENVIRONMENT"] = "test"
+    os.environ["DATABASE_URL"] = test_url
+    os.environ["REDIS_URL"] = "redis://127.0.0.1:6379/15"
+    os.environ["JWT_SECRET_KEY"] = "live-gateway-nakama-jwt-secret-32chars"
+    os.environ["TRUSTED_CONTEXT_SIGNING_KEY"] = SIGNING_KEY
+    os.environ["API_GATEWAY_NAKAMA_ENABLED"] = "true"
+    os.environ["API_GATEWAY_NAKAMA_MODE"] = "runtime"
+    os.environ["NAKAMA_BASE_URL"] = base_url
+    os.environ["NAKAMA_SERVER_KEY"] = os.environ.get("NAKAMA_SERVER_KEY", "defaultkey")
+    os.environ["NAKAMA_HTTP_KEY"] = os.environ.get("NAKAMA_HTTP_KEY", "defaulthttpkey")
+    os.environ["NAKAMA_TIMEOUT_SECONDS"] = "10.0"
+
+    def _clear_all() -> None:
+        get_settings.cache_clear()
+        get_gateway_settings.cache_clear()
+        get_auth_settings.cache_clear()
+        get_paper_settings.cache_clear()
+        get_ranking_settings.cache_clear()
+
+    _clear_all()
+    try:
+        command.upgrade(Config(str(migrations_cfg)), "head")
+        from deep_liquidity_api_gateway.main import create_app as create_gateway_app
+
+        app = create_gateway_app()
+        assert isinstance(app.state.nakama_adapter, NakamaRuntimeAdapter)
+
+        with TestClient(app) as client:
+            suffix = uuid4().hex[:8]
+            email = f"gw_live_{suffix}@example.com"
+            username = f"gwlive_{suffix}"
+            password = "StrongPassword123!"
+            reg = client.post(
+                "/auth/register",
+                json={"email": email, "username": username, "password": password},
+            )
+            assert reg.status_code == 201, reg.text
+            login = client.post(
+                "/auth/login",
+                json={"email": email, "password": password},
+            )
+            assert login.status_code == 200, login.text
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+            exchanged = client.post("/api/v1/realtime/nakama/session", headers=headers)
+            assert exchanged.status_code == 200, exchanged.text
+            grant = exchanged.json()
+            assert grant["replaces_deep_auth"] is False
+            assert "." in grant["scoped_token"]
+            assert grant["transport_base_url"] == base_url
+            print(
+                f"  1. POST /api/v1/realtime/nakama/session OK: "
+                f"nakama_user_id={grant['nakama_user_id']} replaces_deep_auth=False"
+            )
+
+            created = client.post(
+                "/api/v1/game/session",
+                json={"symbol": "BTC-USDT", "mode": "BREACH"},
+                headers=headers,
+            )
+            assert created.status_code == 201, created.text
+            game_session_id = created.json()["session_id"]
+
+            binding_resp = client.get(
+                f"/api/v1/realtime/nakama/sessions/{game_session_id}/binding",
+                headers=headers,
+            )
+            assert binding_resp.status_code == 200, binding_resp.text
+            binding = binding_resp.json()
+            assert ".nakama-p620" in binding["match_id"]
+            print(
+                f"  2. GET /api/v1/realtime/nakama/sessions/{game_session_id}/binding OK: "
+                f"match_id={binding['match_id']} room_label={binding['room_label']}"
+            )
+
+            revoked = client.delete("/api/v1/realtime/nakama/session", headers=headers)
+            assert revoked.status_code == 200, revoked.text
+            assert revoked.json()["revoked"] is True
+            assert revoked.json()["revoked_count"] >= 1
+
+            re_exch = client.post("/api/v1/realtime/nakama/session", headers=headers)
+            assert re_exch.status_code == 401
+            print(
+                f"  3. DELETE /api/v1/realtime/nakama/session OK: "
+                f"revoked_count={revoked.json()['revoked_count']} and re-exchange rejected (401)"
+            )
+    finally:
+        _clear_all()
+        admin_engine = create_engine(admin_pg_url, isolation_level="AUTOCOMMIT")
+        try:
+            with admin_engine.connect() as conn:
+                conn.execute(
+                    text(
+                        """
+                        SELECT pg_terminate_backend(pid)
+                        FROM pg_stat_activity
+                        WHERE datname = :db AND pid <> pg_backend_pid()
+                        """
+                    ),
+                    {"db": temp_db},
+                )
+                conn.execute(text(f'DROP DATABASE IF EXISTS "{temp_db}"'))
+        finally:
+            admin_engine.dispose()
+
+
 def main() -> int:
     base_url = _build_base_url()
     pg_url = _build_pg_url()
     verify_direct_runtime_adapter(base_url)
     verify_game_service_with_live_nakama(base_url, pg_url)
+    verify_api_gateway_with_live_nakama(base_url, pg_url)
     print("ALL LIVE NAKAMA ROOM INTEGRATION CHECKS PASSED!")
     return 0
 
