@@ -13,6 +13,9 @@ export const EFFECT_REGISTRY: Readonly<Record<AnimationEffectKind, EffectDefinit
   BOSS_HP_RECOVERY: {
     target: 'BOSS', tone: 'VIOLET', label: 'MAKER-OMEGA // CONTROL RESTORED', durationMs: 520, canvasMode: 'RING',
   },
+  BOSS_DAMAGE_HIT: {
+    target: 'PLAYER', tone: 'CORAL', label: 'DIRECT HIT', durationMs: 1150, canvasMode: 'IMPACT',
+  },
   BATTLE_STATE_TRANSITION: {
     target: 'BATTLEFIELD', tone: 'NEUTRAL', label: 'BATTLE STATE SYNCHRONIZED', durationMs: 480, canvasMode: 'RING',
   },

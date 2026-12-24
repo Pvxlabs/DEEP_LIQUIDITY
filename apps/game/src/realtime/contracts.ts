@@ -74,6 +74,11 @@ export interface MarketStateMessage {
     readonly price: number;
     readonly flow: number;
     readonly timestamp: string;
+    readonly trend?: string | null;
+    readonly volatility?: string | null;
+    readonly condition?: string | null;
+    readonly regime?: string | null;
+    readonly pressure?: string | null;
   };
 }
 
@@ -201,7 +206,22 @@ function parseBossEvent(message: Record<string, unknown>): BossEventMessage {
 function parseMarketState(message: Record<string, unknown>): MarketStateMessage {
   assertExactKeys(message, ['type', 'session_id', 'revision', 'state']);
   const state = asRecord(message.state, 'MARKET_STATE state');
-  assertExactKeys(state, ['symbol', 'price', 'flow', 'timestamp']);
+  assertExactKeys(state, [
+    'symbol',
+    'price',
+    'flow',
+    'timestamp',
+    'trend',
+    'volatility',
+    'condition',
+    'regime',
+    'pressure',
+  ]);
+  const trend = optionalNullableString(state, 'trend');
+  const volatility = optionalNullableString(state, 'volatility');
+  const condition = optionalNullableString(state, 'condition');
+  const regime = optionalNullableString(state, 'regime');
+  const pressure = optionalNullableString(state, 'pressure');
   return {
     type: 'MARKET_STATE',
     session_id: requiredUuid(message, 'session_id'),
@@ -211,8 +231,30 @@ function parseMarketState(message: Record<string, unknown>): MarketStateMessage 
       price: requiredFiniteNumber(state, 'price'),
       flow: requiredFiniteNumber(state, 'flow'),
       timestamp: requiredIsoTimestamp(state, 'timestamp'),
+      ...(trend !== undefined ? { trend } : {}),
+      ...(volatility !== undefined ? { volatility } : {}),
+      ...(condition !== undefined ? { condition } : {}),
+      ...(regime !== undefined ? { regime } : {}),
+      ...(pressure !== undefined ? { pressure } : {}),
     },
   };
+}
+
+function optionalNullableString(
+  record: Record<string, unknown>,
+  key: string,
+): string | null | undefined {
+  if (!(key in record) || record[key] === undefined) {
+    return undefined;
+  }
+  const value = record[key];
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new RealtimeMessageValidationError(`${key} must be a non-empty string or null.`);
+  }
+  return value;
 }
 
 function asRecord(value: unknown, name: string): Record<string, unknown> {

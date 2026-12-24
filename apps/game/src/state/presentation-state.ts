@@ -8,6 +8,11 @@ export interface MarketProjection {
   readonly signal: string;
   readonly flow: string;
   readonly fieldLabel: string;
+  readonly trend?: string | null;
+  readonly volatility?: string | null;
+  readonly condition?: string | null;
+  readonly regime?: string | null;
+  readonly pressure?: string | null;
 }
 
 export interface TacticalAssistCellProjection {

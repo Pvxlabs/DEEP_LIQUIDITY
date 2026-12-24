@@ -95,6 +95,25 @@ export class AnimationEngine {
       );
       this.lastBossState = nextBossState;
     }
+
+    const playerDamage = readPlayerDamage(event.metadata);
+    if (playerDamage > 0) {
+      const marketCondition = readMarketCondition(event.metadata);
+      const skillName = event.event_type.replace(/_/g, ' ');
+      const subLabel = marketCondition ? `${skillName} // ${marketCondition}` : skillName;
+      this.enqueue(
+        'BOSS_DAMAGE_HIT',
+        `event:${event.event_id}:damage`,
+        'EVENT',
+        event.state_revision,
+        timestamp,
+        {
+          label: `-${playerDamage} HP`,
+          valueText: `-${playerDamage} HP`,
+          subLabel,
+        },
+      );
+    }
     return this.effects(timestamp);
   }
 
@@ -122,6 +141,11 @@ export class AnimationEngine {
     source: AnimationEffect['source'],
     revision: number | null,
     startedAt: number,
+    overrides?: {
+      readonly label?: string;
+      readonly valueText?: string;
+      readonly subLabel?: string;
+    },
   ): void {
     const definition = EFFECT_REGISTRY[kind];
     this.timeline.add({
@@ -130,7 +154,9 @@ export class AnimationEngine {
       source,
       target: definition.target,
       tone: definition.tone,
-      label: definition.label,
+      label: overrides?.label ?? definition.label,
+      ...(overrides?.valueText !== undefined ? { valueText: overrides.valueText } : {}),
+      ...(overrides?.subLabel !== undefined ? { subLabel: overrides.subLabel } : {}),
       revision,
       startedAt,
       durationMs: definition.durationMs,
@@ -151,6 +177,20 @@ function toLastState(projection: StateUpdateMessage): LastStateProjection {
 function readBossState(metadata: Readonly<Record<string, unknown>>): BossPresentationState | null {
   const value = metadata.boss_state;
   return value === 'WARNING' || value === 'ATTACKING' || value === 'RECOVERY' ? value : null;
+}
+
+function readPlayerDamage(metadata: Readonly<Record<string, unknown>>): number {
+  const value = metadata.player_damage;
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0;
+}
+
+function readMarketCondition(metadata: Readonly<Record<string, unknown>>): string | null {
+  const marketState = metadata.market_state;
+  if (typeof marketState !== 'object' || marketState === null || Array.isArray(marketState)) {
+    return null;
+  }
+  const condition = (marketState as Record<string, unknown>).condition;
+  return typeof condition === 'string' && condition.trim().length > 0 ? condition : null;
 }
 
 function actionEffectKind(actionType: ActionIntent['type']): AnimationEffectKind | null {

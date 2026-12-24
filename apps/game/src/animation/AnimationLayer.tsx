@@ -43,6 +43,21 @@ function EffectCue({ effect }: { readonly effect: AnimationEffect }) {
     }
   }, [effect]);
 
+  if (effect.kind === 'BOSS_DAMAGE_HIT') {
+    return (
+      <div
+        className={`animation-damage-float animation-cue-${effect.tone.toLowerCase()}`}
+        data-damage-float="true"
+        data-effect-kind={effect.kind}
+        data-effect-target={effect.target}
+        ref={cueRef}
+      >
+        <strong>{effect.valueText ?? effect.label}</strong>
+        {effect.subLabel ? <small>{effect.subLabel}</small> : null}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`animation-cue animation-cue-${effect.tone.toLowerCase()}`}
@@ -159,6 +174,14 @@ function drawEffect(
 }
 
 function cueKeyframes(effect: AnimationEffect): Keyframe[] {
+  if (effect.kind === 'BOSS_DAMAGE_HIT') {
+    return [
+      { opacity: 0, transform: 'translateY(10px) scale(0.76)' },
+      { opacity: 1, transform: 'translateY(-8px) scale(1.16)', offset: 0.16 },
+      { opacity: 1, transform: 'translateY(-26px) scale(1)', offset: 0.45 },
+      { opacity: 0, transform: 'translateY(-62px) scale(0.94)', offset: 1 },
+    ];
+  }
   const axis = effect.target === 'COMMAND_RAIL' ? 'X' : 'Y';
   const travel = effect.target === 'COMMAND_RAIL' ? '26px' : '14px';
   return [

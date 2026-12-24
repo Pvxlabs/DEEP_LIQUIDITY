@@ -17,7 +17,7 @@ import {
   createReadyGameViewState,
   type GameViewState,
 } from '../state/view-state.ts';
-import type { BossEventMessage } from './contracts.ts';
+import type { BossEventMessage, MarketStateMessage } from './contracts.ts';
 import { createRestActionIntentSender, type RealtimeGameClient } from './client.ts';
 
 export interface AuthenticatedGameRuntime {
@@ -65,6 +65,12 @@ export function GameSessionRuntime({ route, runtime }: GameSessionRuntimeProps) 
       onStateUpdate: (state) => {
         setViewState(createReadyGameViewState(state));
         setPresentation((current) => ({ ...current, sessionStatus: state.status }));
+      },
+      onMarketState: (message) => {
+        setPresentation((current) => ({
+          ...current,
+          market: projectMarketState(message),
+        }));
       },
       onBossEvent: (event) => {
         setAnimationEffects(animationEngine.observeBossEvent(event));
@@ -125,12 +131,45 @@ function appendEvent(
   return [...events, event].slice(-20);
 }
 
+function projectMarketState(message: MarketStateMessage): GamePresentationState['market'] {
+  const { symbol, price, flow, trend, volatility, condition, regime, pressure } = message.state;
+  const formattedPrice = price.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const flowPct = `${flow >= 0 ? '+' : ''}${(flow * 100).toFixed(1)}%`;
+  const signal = condition ?? trend ?? 'LIVE FEED';
+  const fieldParts = [symbol, condition ?? 'NORMAL', regime ?? 'LIVE'].filter(Boolean);
+  return {
+    symbol,
+    markPrice: `$${formattedPrice}`,
+    signal,
+    flow: `FLOW ${flowPct}`,
+    fieldLabel: `LIVE BITGET WS // ${fieldParts.join(' · ')}`,
+    trend: trend ?? null,
+    volatility: volatility ?? null,
+    condition: condition ?? null,
+    regime: regime ?? null,
+    pressure: pressure ?? null,
+  };
+}
+
 function projectBossEvent(event: BossEventMessage): PresentationEvent {
+  const baseLabel = event.event_type.replace(/_/g, ' ');
+  const damage = event.metadata.player_damage;
+  const damageTag =
+    typeof damage === 'number' && Number.isInteger(damage) && damage > 0 ? ` (-${damage} HP)` : '';
+  const marketMeta = event.metadata.market_state;
+  const condition =
+    typeof marketMeta === 'object' && marketMeta !== null && !Array.isArray(marketMeta)
+      ? (marketMeta as Record<string, unknown>).condition
+      : null;
+  const conditionTag = typeof condition === 'string' && condition.length > 0 ? ` [${condition}]` : '';
   return {
     eventId: event.event_id,
     stateRevision: event.state_revision,
     timestamp: event.timestamp,
-    message: event.event_type.replace(/_/g, ' '),
+    message: `${baseLabel}${conditionTag}${damageTag}`,
     tone: event.severity === 'HIGH' ? 'warning' : event.severity === 'MEDIUM' ? 'protocol' : 'cyan',
   };
 }
