@@ -8,7 +8,9 @@ from starlette.status import WS_1008_POLICY_VIOLATION
 
 from deep_liquidity_backend.trusted_context import (
     TRUSTED_CONTEXT_HEADER,
+    TRUSTED_INTERNAL_CONTEXT_HEADER,
     TrustedContextError,
+    verify_trusted_internal_context,
     verify_trusted_request_context,
 )
 
@@ -32,6 +34,8 @@ class TrustedInternalContext:
     """Identity of a private service permitted to issue lifecycle commands."""
 
     caller: str
+    request_id: UUID
+    service_context: str
 
 
 def require_trusted_user_context(request: Request) -> TrustedUserContext:
@@ -67,15 +71,28 @@ def require_trusted_internal_context(request: Request) -> TrustedInternalContext
         settings.environment.value in {"development", "test"}
         and settings.game_service_development_internal_commands_enabled
     ):
-        return TrustedInternalContext(caller="local-development")
+        return TrustedInternalContext(
+            caller="local-development",
+            request_id=uuid4(),
+            service_context=GAME_SERVICE_CONTEXT,
+        )
 
-    caller = request.headers.get(INTERNAL_CALLER_HEADER)
-    if caller is None or not caller.strip():
+    try:
+        context = verify_trusted_internal_context(
+            request.headers.get(TRUSTED_INTERNAL_CONTEXT_HEADER),
+            signing_key=_signing_key(settings),
+            expected_service_context=GAME_SERVICE_CONTEXT,
+        )
+    except TrustedContextError:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Trusted internal service context is required.",
-        )
-    return TrustedInternalContext(caller=caller.strip())
+        ) from None
+    return TrustedInternalContext(
+        caller=context.caller,
+        request_id=context.request_id,
+        service_context=context.service_context,
+    )
 
 
 def _development_context(user_id: UUID) -> TrustedUserContext:

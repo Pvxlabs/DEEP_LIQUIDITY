@@ -5,7 +5,9 @@ import pytest
 
 from deep_liquidity_backend.trusted_context import (
     TrustedContextError,
+    issue_trusted_internal_context,
     issue_trusted_request_context,
+    verify_trusted_internal_context,
     verify_trusted_request_context,
 )
 
@@ -79,6 +81,64 @@ def test_signed_context_rejects_tampering() -> None:
     with pytest.raises(TrustedContextError):
         verify_trusted_request_context(
             f"{envelope}x",
+            signing_key=SIGNING_KEY,
+            expected_service_context="game-service",
+            now=NOW,
+        )
+
+
+def test_signed_internal_context_binds_caller_request_and_target_service() -> None:
+    request_id = uuid4()
+    envelope = issue_trusted_internal_context(
+        signing_key=SIGNING_KEY,
+        caller="tick-scheduler",
+        request_id=request_id,
+        service_context="game-service",
+        ttl_seconds=60,
+        now=NOW,
+    )
+
+    context = verify_trusted_internal_context(
+        envelope,
+        signing_key=SIGNING_KEY,
+        expected_service_context="game-service",
+        now=NOW + timedelta(seconds=1),
+    )
+
+    assert context.caller == "tick-scheduler"
+    assert context.request_id == request_id
+    assert context.service_context == "game-service"
+
+
+def test_signed_user_and_internal_contexts_cannot_be_cross_replayed() -> None:
+    user_envelope = issue_trusted_request_context(
+        signing_key=SIGNING_KEY,
+        user_id=uuid4(),
+        request_id=uuid4(),
+        service_context="game-service",
+        ttl_seconds=60,
+        now=NOW,
+    )
+    internal_envelope = issue_trusted_internal_context(
+        signing_key=SIGNING_KEY,
+        caller="tick-scheduler",
+        request_id=uuid4(),
+        service_context="game-service",
+        ttl_seconds=60,
+        now=NOW,
+    )
+
+    with pytest.raises(TrustedContextError):
+        verify_trusted_internal_context(
+            user_envelope,
+            signing_key=SIGNING_KEY,
+            expected_service_context="game-service",
+            now=NOW,
+        )
+
+    with pytest.raises(TrustedContextError):
+        verify_trusted_request_context(
+            internal_envelope,
             signing_key=SIGNING_KEY,
             expected_service_context="game-service",
             now=NOW,

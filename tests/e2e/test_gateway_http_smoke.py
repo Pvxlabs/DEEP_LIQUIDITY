@@ -110,3 +110,22 @@ def test_gateway_authentication_and_game_to_ranking_http_flow(
     assert leaderboard.json()["entries"][0]["rank"] == 1
     assert leaderboard.json()["entries"][0]["username"] == identity.username
     assert leaderboard.json()["entries"][0]["games_played"] == 10
+
+    logout_response = gateway_client.post(
+        "/api/v1/auth/logout",
+        headers={"authorization": f"Bearer {identity.access_token}"},
+    )
+    assert logout_response.status_code == 204, logout_response.text
+
+    revoked_game = gateway_client.post(
+        "/api/v1/game/session",
+        json=request_payload,
+        headers={"authorization": f"Bearer {identity.access_token}"},
+    )
+    revoked_ranking = gateway_client.get(
+        "/api/v1/ranking/global",
+        params={"period": f"DAILY:{period.key}"},
+        headers={"authorization": f"Bearer {identity.access_token}"},
+    )
+    assert revoked_game.status_code == 401
+    assert revoked_ranking.status_code == 401

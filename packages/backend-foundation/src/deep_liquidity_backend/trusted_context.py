@@ -10,17 +10,28 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 TRUSTED_CONTEXT_HEADER = "X-Deep-Liquidity-Trusted-Context"
+TRUSTED_INTERNAL_CONTEXT_HEADER = "X-Deep-Liquidity-Internal-Context"
 TRUSTED_CONTEXT_ISSUER = "deep-liquidity-api-gateway"
+TRUSTED_INTERNAL_CONTEXT_ISSUER = "deep-liquidity-internal"
 _CONTEXT_VERSION = "v1"
+_USER_CONTEXT_TYPE = "user"
+_INTERNAL_CONTEXT_TYPE = "internal"
 
 
 class TrustedContextError(ValueError):
-    """Raised when a gateway-issued context envelope cannot be trusted."""
+    """Raised when a gateway-issued or internal context envelope cannot be trusted."""
 
 
 @dataclass(frozen=True)
 class TrustedRequestContext:
     user_id: UUID
+    request_id: UUID
+    service_context: str
+
+
+@dataclass(frozen=True)
+class TrustedInternalRequestContext:
+    caller: str
     request_id: UUID
     service_context: str
 
@@ -48,6 +59,7 @@ def issue_trusted_request_context(
         "iss": TRUSTED_CONTEXT_ISSUER,
         "rid": str(request_id),
         "sub": str(user_id),
+        "typ": _USER_CONTEXT_TYPE,
     }
     encoded_payload = _encode_payload(payload)
     signature = _sign(signing_key, encoded_payload)
@@ -63,6 +75,98 @@ def verify_trusted_request_context(
 ) -> TrustedRequestContext:
     """Validate gateway provenance, expiry, and target service before use."""
 
+    payload = _verify_signed_payload(
+        envelope,
+        signing_key=signing_key,
+        expected_issuer=TRUSTED_CONTEXT_ISSUER,
+        expected_service_context=expected_service_context,
+        now=now,
+    )
+    try:
+        context_type = payload.get("typ")
+        if context_type not in {None, _USER_CONTEXT_TYPE}:
+            raise ValueError
+        return TrustedRequestContext(
+            user_id=UUID(str(payload["sub"])),
+            request_id=UUID(str(payload["rid"])),
+            service_context=str(payload["aud"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        raise TrustedContextError("Trusted request context is invalid.") from None
+
+
+def issue_trusted_internal_context(
+    *,
+    signing_key: str,
+    caller: str,
+    request_id: UUID,
+    service_context: str,
+    ttl_seconds: int,
+    now: datetime | None = None,
+) -> str:
+    """Create a short-lived, target-bound HMAC envelope for an internal service call."""
+
+    normalized_caller = caller.strip()
+    if not normalized_caller:
+        raise ValueError("caller must be non-empty.")
+    if not service_context.strip():
+        raise ValueError("service_context must be non-empty.")
+    if ttl_seconds <= 0:
+        raise ValueError("ttl_seconds must be positive.")
+    issued_at = _utc_now(now)
+    payload = {
+        "aud": service_context,
+        "caller": normalized_caller,
+        "exp": int((issued_at + timedelta(seconds=ttl_seconds)).timestamp()),
+        "iat": int(issued_at.timestamp()),
+        "iss": TRUSTED_INTERNAL_CONTEXT_ISSUER,
+        "rid": str(request_id),
+        "typ": _INTERNAL_CONTEXT_TYPE,
+    }
+    encoded_payload = _encode_payload(payload)
+    signature = _sign(signing_key, encoded_payload)
+    return f"{_CONTEXT_VERSION}.{encoded_payload}.{signature}"
+
+
+def verify_trusted_internal_context(
+    envelope: str | None,
+    *,
+    signing_key: str | None,
+    expected_service_context: str,
+    now: datetime | None = None,
+) -> TrustedInternalRequestContext:
+    """Validate internal caller provenance, expiry, and target service before use."""
+
+    payload = _verify_signed_payload(
+        envelope,
+        signing_key=signing_key,
+        expected_issuer=TRUSTED_INTERNAL_CONTEXT_ISSUER,
+        expected_service_context=expected_service_context,
+        now=now,
+    )
+    try:
+        if payload.get("typ") != _INTERNAL_CONTEXT_TYPE:
+            raise ValueError
+        caller = str(payload["caller"]).strip()
+        if not caller:
+            raise ValueError
+        return TrustedInternalRequestContext(
+            caller=caller,
+            request_id=UUID(str(payload["rid"])),
+            service_context=str(payload["aud"]),
+        )
+    except (KeyError, TypeError, ValueError):
+        raise TrustedContextError("Trusted internal context is invalid.") from None
+
+
+def _verify_signed_payload(
+    envelope: str | None,
+    *,
+    signing_key: str | None,
+    expected_issuer: str,
+    expected_service_context: str,
+    now: datetime | None = None,
+) -> dict[str, object]:
     if envelope is None or signing_key is None:
         raise TrustedContextError("Trusted request context is required.")
     try:
@@ -79,18 +183,15 @@ def verify_trusted_request_context(
             raise ValueError
         expires_at = int(payload["exp"])
         issued_at = int(payload["iat"])
+        now_timestamp = int(_utc_now(now).timestamp())
         if (
-            payload["iss"] != TRUSTED_CONTEXT_ISSUER
+            payload["iss"] != expected_issuer
             or payload["aud"] != expected_service_context
-            or issued_at > int(_utc_now(now).timestamp())
-            or expires_at <= int(_utc_now(now).timestamp())
+            or issued_at > now_timestamp
+            or expires_at <= now_timestamp
         ):
             raise ValueError
-        return TrustedRequestContext(
-            user_id=UUID(str(payload["sub"])),
-            request_id=UUID(str(payload["rid"])),
-            service_context=str(payload["aud"]),
-        )
+        return payload
     except (binascii.Error, KeyError, TypeError, UnicodeDecodeError, ValueError):
         raise TrustedContextError("Trusted request context is invalid.") from None
 

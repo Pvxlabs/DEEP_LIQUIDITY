@@ -195,3 +195,24 @@ PVX-1292 can be accepted only after the reviewed platform and workflow files
 are tracked, a clean checkout passes the documented verification set, and an
 actual CI run is recorded. Production deployment and live trading are not M09
 closure gates and remain unauthorized.
+
+## Post-Review Closure Addendum (2026-12-24)
+
+The following items from the 2026-07-22 review have since been resolved in
+`main`:
+
+- The Development Edition v1.0 baseline, migrations, CI workflows, and
+  `tests/e2e` regression suite are tracked in Git (`521e677`, `8e3e39d`).
+- `api-gateway` now authenticates Bearer access JWTs, verifies live
+  `UserSession` revocation/expiry state, strips untrusted client identity and
+  internal headers, and issues short-lived HMAC-SHA256
+  `X-Deep-Liquidity-Trusted-Context` envelopes.
+- `game-service` internal lifecycle endpoints now require a signed
+  `X-Deep-Liquidity-Internal-Context` envelope outside local development/test
+  mode instead of accepting an unauthenticated caller header.
+- `scripts/test-database.sh` now includes the `paper-trading-service`
+  integration suite to match CI.
+
+Remaining product-path work for active development: wiring the React client's
+authenticated runtime (`apps/game`), realtime transport/tick scheduling (aligned
+with ADR 0005), public paper-trading API routes, and `user-service` endpoints.

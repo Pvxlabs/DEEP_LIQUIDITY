@@ -11,7 +11,11 @@ from deep_liquidity_backend.trusted_context import (
     issue_trusted_request_context,
 )
 
-from .authentication import GatewayAuthenticationError, authenticate_bearer_token
+from .authentication import (
+    GatewayAuthenticationError,
+    authenticate_bearer_token,
+    verify_active_gateway_session,
+)
 from .config.settings import GatewaySettings
 
 REQUEST_ID_HEADER = "X-Request-Id"
@@ -20,6 +24,8 @@ RANKING_SERVICE_CONTEXT = "ranking-service"
 _UNTRUSTED_HEADERS = {
     b"x-deep-liquidity-user-id",
     b"x-deep-liquidity-trusted-context",
+    b"x-deep-liquidity-internal-caller",
+    b"x-deep-liquidity-internal-context",
     b"x-request-id",
 }
 
@@ -39,6 +45,8 @@ class GatewayAuthenticationMiddleware(BaseHTTPMiddleware):
                 request.headers.get("authorization"),
                 settings=settings,
             )
+            with request.app.state.database.session() as database_session:
+                verify_active_gateway_session(database_session, identity)
             envelope = issue_trusted_request_context(
                 signing_key=settings.trusted_context_signing_key.get_secret_value(),
                 user_id=identity.user_id,
