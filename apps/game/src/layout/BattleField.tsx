@@ -156,10 +156,10 @@ function MarketPriceChart({
 }) {
   const width = 640;
   const height = 180;
-  const padTop = 26;
-  const padBottom = 30;
+  const padTop = 32;
+  const padBottom = 26;
   const padLeft = 10;
-  const padRight = 68;
+  const padRight = 72;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
@@ -207,6 +207,8 @@ function MarketPriceChart({
   const fmt = (val: number) =>
     val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  const latestTopPct = `${((latest.y / height) * 100).toFixed(2)}%`;
+
   return (
     <div className="market-chart-wrap" data-testid="market-price-chart">
       <div className="market-chart-overlay">
@@ -215,6 +217,18 @@ function MarketPriceChart({
           {`${isUp ? '+' : ''}${deltaBps.toFixed(1)} bps · ${history.length} TICKS`}
         </span>
       </div>
+      <div className="market-chart-axis" aria-hidden="true">
+        <span>{fmt(rawMax)}</span>
+        <span>{fmt(midP)}</span>
+        <span>{fmt(rawMin)}</span>
+      </div>
+      <span
+        className={`market-chart-live-price ${isUp ? 'delta-up' : 'delta-down'}`}
+        style={{ top: latestTopPct }}
+        aria-hidden="true"
+      >
+        {fmt(lastPoint.price)}
+      </span>
       <svg
         className="market-chart-svg"
         viewBox={`0 0 ${width} ${height}`}
@@ -230,24 +244,37 @@ function MarketPriceChart({
         </defs>
 
         {/* Horizontal reference levels */}
-        <line x1={padLeft} y1={padTop} x2={padLeft + plotW} y2={padTop} stroke="rgba(233,231,222,0.12)" strokeDasharray="3 4" />
-        <line x1={padLeft} y1={padTop + plotH / 2} x2={padLeft + plotW} y2={padTop + plotH / 2} stroke="rgba(233,231,222,0.08)" strokeDasharray="3 4" />
-        <line x1={padLeft} y1={padTop + plotH} x2={padLeft + plotW} y2={padTop + plotH} stroke="rgba(233,231,222,0.12)" strokeDasharray="3 4" />
-
-        {/* Right axis price labels */}
-        <text x={width - 6} y={padTop + 4} textAnchor="end" fill="#899194" fontSize="9" fontFamily="monospace">
-          {fmt(rawMax)}
-        </text>
-        <text x={width - 6} y={padTop + plotH / 2 + 3} textAnchor="end" fill="#6b7478" fontSize="9" fontFamily="monospace">
-          {fmt(midP)}
-        </text>
-        <text x={width - 6} y={padTop + plotH} textAnchor="end" fill="#899194" fontSize="9" fontFamily="monospace">
-          {fmt(rawMin)}
-        </text>
+        <line
+          x1={padLeft}
+          y1={padTop}
+          x2={padLeft + plotW}
+          y2={padTop}
+          stroke="rgba(233,231,222,0.12)"
+          strokeDasharray="3 4"
+          vectorEffect="non-scaling-stroke"
+        />
+        <line
+          x1={padLeft}
+          y1={padTop + plotH / 2}
+          x2={padLeft + plotW}
+          y2={padTop + plotH / 2}
+          stroke="rgba(233,231,222,0.08)"
+          strokeDasharray="3 4"
+          vectorEffect="non-scaling-stroke"
+        />
+        <line
+          x1={padLeft}
+          y1={padTop + plotH}
+          x2={padLeft + plotW}
+          y2={padTop + plotH}
+          stroke="rgba(233,231,222,0.12)"
+          strokeDasharray="3 4"
+          vectorEffect="non-scaling-stroke"
+        />
 
         {/* Order-flow imbalance bars along bottom */}
         {coords.map((c, idx) => {
-          const barH = Math.max(2, Math.abs(c.pt.flow) * 24);
+          const barH = Math.max(2, Math.abs(c.pt.flow) * 20);
           const barY = height - 4 - barH;
           const barFill = c.pt.flow >= 0 ? 'rgba(200, 255, 61, 0.35)' : 'rgba(255, 93, 69, 0.35)';
           return (
@@ -271,11 +298,12 @@ function MarketPriceChart({
             strokeWidth="2"
             strokeLinejoin="round"
             strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
             points={polylinePoints}
           />
         )}
 
-        {/* Current price crosshair & live dot */}
+        {/* Current price crosshair */}
         <line
           x1={padLeft}
           y1={latest.y}
@@ -284,9 +312,8 @@ function MarketPriceChart({
           stroke={strokeColor}
           strokeOpacity="0.45"
           strokeDasharray="2 3"
+          vectorEffect="non-scaling-stroke"
         />
-        <circle cx={latest.x} cy={latest.y} r="4" fill={strokeColor} />
-        <circle cx={latest.x} cy={latest.y} r="8" fill={strokeColor} fillOpacity="0.22" />
       </svg>
     </div>
   );
