@@ -96,6 +96,11 @@ class RealtimeMarketStateProjection(BaseModel):
     price: float = Field(gt=0)
     flow: float = Field(ge=-1.0, le=1.0)
     timestamp: datetime
+    trend: str | None = None
+    volatility: str | None = None
+    condition: str | None = None
+    regime: str | None = None
+    pressure: str | None = None
 
 
 class RealtimeMarketStateMessage(BaseModel):

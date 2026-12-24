@@ -509,6 +509,11 @@ def _apply_event(state: dict[str, Any], event: ReplayTimelineEvent) -> None:
             "state": event.payload["boss_state"],
             "last_event_tick": event.payload["tick_number"],
         }
+        metadata = event.payload.get("metadata")
+        if isinstance(metadata, dict):
+            player_damage = metadata.get("player_damage")
+            if isinstance(player_damage, int) and not isinstance(player_damage, bool) and player_damage > 0:
+                state["battle"]["player_hp"] = max(0, state["battle"]["player_hp"] - player_damage)
     elif event.event_type == "RISK":
         state["risk"]["event_count"] += 1
         state["risk"]["last_event"] = {"event_id": str(event.event_id), **event.payload}

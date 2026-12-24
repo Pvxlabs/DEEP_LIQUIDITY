@@ -150,6 +150,23 @@ def build_market_state_message(
         flow_data = getattr(flow_read, "data", None)
         if flow_data is not None:
             flow_value = float(flow_data.flow)
+    trend: str | None = None
+    volatility: str | None = None
+    condition: str | None = None
+    regime: str | None = None
+    pressure: str | None = None
+    get_market_state = getattr(market_provider, "get_market_state", None)
+    if callable(get_market_state):
+        try:
+            classified = get_market_state(symbol)
+            if classified is not None:
+                trend = str(classified.trend.value)
+                volatility = str(classified.volatility.value)
+                condition = str(classified.condition.value)
+                regime = str(classified.regime.value)
+                pressure = str(classified.pressure.value)
+        except Exception:
+            pass
     return RealtimeMarketStateMessage(
         session_id=session_id,
         revision=revision,
@@ -158,5 +175,10 @@ def build_market_state_message(
             price=float(ticker.price),
             flow=flow_value,
             timestamp=ticker.timestamp,
+            trend=trend,
+            volatility=volatility,
+            condition=condition,
+            regime=regime,
+            pressure=pressure,
         ),
     )

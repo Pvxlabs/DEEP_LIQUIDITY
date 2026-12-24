@@ -13,8 +13,14 @@ logger = logging.getLogger(__name__)
 class GameTickScheduler:
     """Periodic server-side driver for TickEngine.process_active_sessions()."""
 
-    def __init__(self, database: Database, *, interval_ms: int = 1_000) -> None:
-        self._engine = TickEngine(database)
+    def __init__(
+        self,
+        database: Database,
+        *,
+        interval_ms: int = 1_000,
+        market_provider: object | None = None,
+    ) -> None:
+        self._engine = TickEngine(database, market_provider=market_provider)
         self._interval_seconds = max(0.1, interval_ms / 1_000)
         self._task: asyncio.Task[None] | None = None
         self._stop_event: asyncio.Event | None = None

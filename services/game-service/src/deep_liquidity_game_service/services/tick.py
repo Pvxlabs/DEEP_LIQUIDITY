@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from deep_liquidity_backend.database import Database
+from deep_liquidity_market.market_state import MarketState
 
 from ..models import BattleState, BattleStateStatus, GameAuditLog, GameSession, GameSessionStatus, GameTick
 from .boss import evaluate_boss_for_tick
@@ -37,22 +38,40 @@ class TickRevisionConflictError(TickProcessingError):
 class TickEngine:
     """Server-only game-clock entry point for all currently active sessions."""
 
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database, *, market_provider: object | None = None) -> None:
         self._database = database
+        self._market_provider = market_provider
 
     def process_active_sessions(self) -> list[GameTick]:
         with self._database.session() as discovery_session:
-            session_ids = list(
-                discovery_session.scalars(
-                    select(GameSession.id).where(GameSession.status == GameSessionStatus.RUNNING.value)
-                )
+            active_rows = list(
+                discovery_session.execute(
+                    select(GameSession.id, GameSession.symbol).where(
+                        GameSession.status == GameSessionStatus.RUNNING.value
+                    )
+                ).all()
             )
 
+        get_market_state = getattr(self._market_provider, "get_market_state", None)
         ticks: list[GameTick] = []
-        for session_id in session_ids:
+        for session_id, symbol in active_rows:
+            market_state: MarketState | None = None
+            if callable(get_market_state):
+                try:
+                    candidate = get_market_state(symbol)
+                    if isinstance(candidate, MarketState):
+                        market_state = candidate
+                except Exception:
+                    market_state = None
             with self._database.session() as session:
                 try:
-                    ticks.append(process_game_tick(session, session_id=session_id))
+                    ticks.append(
+                        process_game_tick(
+                            session,
+                            session_id=session_id,
+                            market_state=market_state,
+                        )
+                    )
                 except InactiveGameSessionError:
                     # A terminal lifecycle command may win after discovery.
                     continue
@@ -65,6 +84,7 @@ def process_game_tick(
     session_id: UUID,
     expected_revision: int | None = None,
     expected_tick_number: int | None = None,
+    market_state: MarketState | None = None,
 ) -> GameTick:
     """Advance the server clock by exactly one persisted, ordered event."""
 
@@ -121,7 +141,7 @@ def process_game_tick(
                 },
             )
         )
-        evaluate_boss_for_tick(session, tick=tick, user_id=game_session.user_id)
+        evaluate_boss_for_tick(session, tick=tick, user_id=game_session.user_id, market_state=market_state)
         session.flush()
     return tick
 

@@ -356,10 +356,14 @@ version = "0.1.0"
 source = { editable = "../../packages/market-provider" }
 dependencies = [
     { name = "pydantic" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.10,<3" }]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.10,<3" },
+    { name = "websockets", specifier = ">=14,<17" },
+]
 
 [package.metadata.requires-dev]
 dev = [
