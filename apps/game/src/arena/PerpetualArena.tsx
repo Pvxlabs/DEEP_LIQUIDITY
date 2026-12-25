@@ -478,6 +478,61 @@ export function PerpetualArena({
 
         {/* Right Trading Command Stack */}
         <aside className="command-rail arena-rail">
+          <section className="fire-control">
+            <div className="control-heading">
+              <span>RISK TELEMETRY</span>
+              <small>{lev}x PERP MATH</small>
+            </div>
+            <div className="control-grid">
+              <div className="control-readout">
+                <span>LIQ PRICE (-${margin.toFixed(0)})</span>
+                <strong className="txt-down">
+                  {round?.liquidation_price ? `$${fmtPrice(round.liquidation_price)}` : '--'}
+                </strong>
+              </div>
+              <div className="control-readout">
+                <span>TARGET (+${margin.toFixed(0)})</span>
+                <strong className="txt-up">
+                  {round?.target_price ? `$${fmtPrice(round.target_price)}` : '--'}
+                </strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="protocol-panel">
+            <div className="protocol-heading">
+              <strong>TRADING SKILLS</strong>
+              <span>1 USE / ROUND</span>
+            </div>
+            <div className="protocol-grid">
+              {(round?.skills ?? []).map((skill) => {
+                const clickable = isRunning && skill.status === 'READY' && busyAction === null;
+                const statusLabel =
+                  skill.status === 'ACTIVE'
+                    ? skill.remaining_seconds > 0
+                      ? `ACTIVE · ${skill.remaining_seconds.toFixed(1)}s`
+                      : 'ARMED'
+                    : skill.status === 'USED'
+                      ? 'USED'
+                      : skill.description;
+                return (
+                  <button
+                    key={skill.code}
+                    type="button"
+                    className="protocol-button"
+                    data-availability={skill.status}
+                    disabled={!clickable}
+                    onClick={() => void sendAction(skill.code)}
+                  >
+                    <strong>{skill.name}</strong>
+                    <span>KEY [{skill.hotkey}]</span>
+                    <small>{statusLabel}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <header className="command-title">
             <strong>TRADE<br />DECK</strong>
             <span>{lev}x PERP<br />${margin.toFixed(0)} MARGIN</span>
@@ -562,61 +617,6 @@ export function PerpetualArena({
               </span>
             </button>
           </div>
-
-          <section className="fire-control">
-            <div className="control-heading">
-              <span>RISK TELEMETRY</span>
-              <small>{lev}x PERP MATH</small>
-            </div>
-            <div className="control-grid">
-              <div className="control-readout">
-                <span>LIQ PRICE (-${margin.toFixed(0)})</span>
-                <strong className="txt-down">
-                  {round?.liquidation_price ? `$${fmtPrice(round.liquidation_price)}` : '--'}
-                </strong>
-              </div>
-              <div className="control-readout">
-                <span>TARGET (+${margin.toFixed(0)})</span>
-                <strong className="txt-up">
-                  {round?.target_price ? `$${fmtPrice(round.target_price)}` : '--'}
-                </strong>
-              </div>
-            </div>
-          </section>
-
-          <section className="protocol-panel">
-            <div className="protocol-heading">
-              <strong>TRADING SKILLS</strong>
-              <span>1 USE / ROUND</span>
-            </div>
-            <div className="protocol-grid">
-              {(round?.skills ?? []).map((skill) => {
-                const clickable = isRunning && skill.status === 'READY' && busyAction === null;
-                const statusLabel =
-                  skill.status === 'ACTIVE'
-                    ? skill.remaining_seconds > 0
-                      ? `ACTIVE · ${skill.remaining_seconds.toFixed(1)}s`
-                      : 'ARMED'
-                    : skill.status === 'USED'
-                      ? 'USED'
-                      : skill.description;
-                return (
-                  <button
-                    key={skill.code}
-                    type="button"
-                    className="protocol-button"
-                    data-availability={skill.status}
-                    disabled={!clickable}
-                    onClick={() => void sendAction(skill.code)}
-                  >
-                    <strong>{skill.name}</strong>
-                    <span>KEY [{skill.hotkey}]</span>
-                    <small>{statusLabel}</small>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
 
           {round && round.status !== 'RUNNING' && (
             <button
