@@ -177,9 +177,13 @@ export function PerpetualArena({
         arenaSfx.playLaserFire(action, nextStacks);
         triggerLaserFx(action);
         if (isComboAdd) {
+          const atCap = (active.position_stacks ?? 1) >= 5;
+          const nextTotalMargin = atCap ? active.initial_margin : active.initial_margin + marginChoice;
           pushCallout(
-            `COMBO x${nextStacks} · SNIPED @ $${fmtPrice(active.mark_price)}`,
-            `${action} +1x · 60s RESET`,
+            atCap
+              ? `MAX COMBO x5 · @ $${fmtPrice(active.mark_price)}`
+              : `COMBO x${nextStacks} · +$${marginChoice} @ $${fmtPrice(active.mark_price)}`,
+            `TOTAL $${nextTotalMargin.toFixed(0)} · ${active.effective_leverage}x · 60s RESET`,
             'combo',
             active.mark_price,
           );
@@ -223,7 +227,7 @@ export function PerpetualArena({
         setBusyAction(null);
       }
     },
-    [accessToken, client, handleApiError, pushCallout, triggerLaserFx],
+    [accessToken, client, handleApiError, marginChoice, pushCallout, triggerLaserFx],
   );
 
   // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
@@ -529,7 +533,7 @@ export function PerpetualArena({
               <span className="command-key">A</span>
               <span>
                 <strong>{side === 'LONG' ? `COMBO x${Math.min(5, stacks + 1)} // LONG` : `LONG // ${lev}x`}</strong>
-                <small>{side === 'LONG' ? 'FIRE AGAIN: +1x ADD · RESET 60s' : 'SNIPE LONG · START 60s'}</small>
+                <small>{side === 'LONG' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} MARGIN · ${lev}x · RESET 60s`) : 'SNIPE LONG · START 60s'}</small>
               </span>
             </button>
 
@@ -542,7 +546,7 @@ export function PerpetualArena({
               <span className="command-key">S</span>
               <span>
                 <strong>{side === 'SHORT' ? `COMBO x${Math.min(5, stacks + 1)} // SHORT` : `SHORT // ${lev}x`}</strong>
-                <small>{side === 'SHORT' ? 'FIRE AGAIN: +1x ADD · RESET 60s' : 'SNIPE SHORT · START 60s'}</small>
+                <small>{side === 'SHORT' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} MARGIN · ${lev}x · RESET 60s`) : 'SNIPE SHORT · START 60s'}</small>
               </span>
             </button>
 

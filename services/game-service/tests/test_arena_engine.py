@@ -99,7 +99,7 @@ def test_wait_entry_100x_and_200x_win_loss_settlement() -> None:
     assert r2.stats.losses == 1
 
 
-def test_overdrive_400x_and_60s_active_hold_timer_pause_resume() -> None:
+def test_overdrive_200x_cap_and_combo_margin_scaling() -> None:
     now = [200.0]
     engine = PerpetualArenaEngine(monotonic_clock=lambda: now[0])
     user_id = uuid4()
@@ -114,7 +114,8 @@ def test_overdrive_400x_and_60s_active_hold_timer_pause_resume() -> None:
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.OVERDRIVE, market_provider=provider
     )
-    assert r.effective_leverage == 400
+    # Exchange max leverage is strictly capped at 200x; 200x + OVERDRIVE grants 1.5x profit crit
+    assert r.effective_leverage == 200
 
     # Hold 20s in profit, then CLOSE -> timer pauses at 40.0s even if 100s pass while FLAT
     provider.price = 2001.0
@@ -147,6 +148,9 @@ def test_overdrive_400x_and_60s_active_hold_timer_pause_resume() -> None:
     )
     assert r.position_stacks == 2
     assert r.remaining_seconds == 60.0
+    assert r.initial_margin == 2.0
+    assert r.target_profit == 2.0
+    assert r.effective_leverage == 200
 
     now[0] += 60.0
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)

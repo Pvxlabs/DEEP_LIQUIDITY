@@ -143,6 +143,8 @@ DEFAULT_MARGIN_USDT = 10.0
 DEFAULT_LEVERAGE = 100
 MAX_HOLD_SECONDS = 60.0
 MAX_COMBO_STACKS = 5
+MAX_EXCHANGE_LEVERAGE = 200
+OVERDRIVE_200X_GAIN_MULT = 1.5
 OVERDRIVE_DURATION_SECONDS = 8.0
 AEGIS_DURATION_SECONDS = 6.0
 TRAILING_MIN_PROFIT_RATIO = 0.10
@@ -168,6 +170,7 @@ class _ArenaRoundRecord:
     status: ArenaRoundStatus = ArenaRoundStatus.RUNNING
     end_reason: ArenaEndReason | None = None
     finished_remaining_seconds: float | None = None
+    clip_margin: float = DEFAULT_MARGIN_USDT
     initial_margin: float = DEFAULT_MARGIN_USDT
     target_profit: float = DEFAULT_MARGIN_USDT
     base_leverage: int = DEFAULT_LEVERAGE
@@ -298,6 +301,7 @@ class PerpetualArenaEngine:
                 round_number=round_number,
                 symbol=normalized_symbol,
                 started_mono=now_mono,
+                clip_margin=margin,
                 initial_margin=margin,
                 target_profit=margin,
                 base_leverage=leverage,
@@ -355,7 +359,12 @@ class PerpetualArenaEngine:
                     record.overdrive_until = now_mono + OVERDRIVE_DURATION_SECONDS
                     if record.position_side is not ArenaPositionSide.FLAT:
                         self._reanchor_notional(record, price, now_mono)
-                    self._append_event(record, "OVERDRIVE ACTIVATED · 100x LEVERAGE BOOST (8s)", "warning")
+                    od_msg = (
+                        f"OVERDRIVE ACTIVATED · {MAX_EXCHANGE_LEVERAGE}x LEVERAGE BOOST (8s)"
+                        if record.base_leverage < MAX_EXCHANGE_LEVERAGE
+                        else f"OVERDRIVE CRIT ACTIVE · {MAX_EXCHANGE_LEVERAGE}x MAX + 1.5x GAIN BOOST (8s)"
+                    )
+                    self._append_event(record, od_msg, "warning")
             elif action_type is ArenaActionType.AEGIS:
                 if not record.aegis_used:
                     record.aegis_used = True
@@ -419,7 +428,9 @@ class PerpetualArenaEngine:
         return price, flow, dims
 
     def _effective_leverage(self, record: _ArenaRoundRecord, now_mono: float) -> int:
-        return (record.base_leverage * 2) if now_mono < record.overdrive_until else record.base_leverage
+        if now_mono < record.overdrive_until:
+            return min(MAX_EXCHANGE_LEVERAGE, record.base_leverage * 2)
+        return min(MAX_EXCHANGE_LEVERAGE, record.base_leverage)
 
     def _remaining_hold_seconds(self, record: _ArenaRoundRecord, now_mono: float) -> float:
         if record.finished_remaining_seconds is not None:
@@ -434,6 +445,8 @@ class PerpetualArenaEngine:
             return 0.0
         direction = 1.0 if record.position_side is ArenaPositionSide.LONG else -1.0
         pnl = record.entry_notional * (((mark_price - record.entry_price) / record.entry_price) * direction)
+        if now_mono < record.overdrive_until and record.base_leverage >= MAX_EXCHANGE_LEVERAGE and pnl > 0.0:
+            pnl *= OVERDRIVE_200X_GAIN_MULT
         if now_mono < record.aegis_until and pnl < 0.0:
             pnl *= 0.5
         return pnl
@@ -447,18 +460,22 @@ class PerpetualArenaEngine:
             record.hold_elapsed_seconds = 0.0
             record.position_opened_mono = now_mono
             if record.position_stacks < MAX_COMBO_STACKS:
-                add_notional = max(0.01, record.initial_margin) * lev
+                add_margin = record.clip_margin
+                add_notional = max(0.01, add_margin) * lev
                 old_qty = record.entry_notional / record.entry_price
                 add_qty = add_notional / price
                 new_notional = record.entry_notional + add_notional
                 new_entry = new_notional / (old_qty + add_qty)
+                record.initial_margin = round(record.initial_margin + add_margin, 2)
+                record.target_profit = round(record.target_profit + add_margin, 2)
+                record.balance = round(record.balance + add_margin, 4)
                 record.entry_notional = new_notional
                 record.entry_price = new_entry
                 record.position_stacks += 1
                 record.trade_count += 1
                 self._append_event(
                     record,
-                    f"COMBO x{record.position_stacks} · ADD {side.value} @ ${price:,.2f} (AVG ${new_entry:,.2f} · 60s RESET)",
+                    f"COMBO x{record.position_stacks} · +${add_margin:.0f} {side.value} {lev}x @ ${price:,.2f} (TOTAL ${record.initial_margin:.0f} · AVG ${new_entry:,.2f} · 60s RESET)",
                     tone,
                 )
             else:
@@ -486,8 +503,7 @@ class PerpetualArenaEngine:
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
         record.balance = max(0.0, record.balance + upnl)
         record.entry_price = price
-        stacks = max(1, record.position_stacks)
-        record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono) * stacks
+        record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono)
 
     def _close_position(self, record: _ArenaRoundRecord, price: float, now_mono: float, *, reason: str) -> None:
         if record.position_side is ArenaPositionSide.FLAT:
@@ -635,7 +651,14 @@ class PerpetualArenaEngine:
         od_rem = max(0.0, record.overdrive_until - now_mono)
         ag_rem = max(0.0, record.aegis_until - now_mono)
         return [
-            ArenaSkillSnapshot(code="OVERDRIVE", name=f"OVERDRIVE // {record.base_leverage * 2}x", hotkey="1", description="8s · 2X LEVERAGE", status=ArenaSkillState.ACTIVE if od_rem > 0 else (ArenaSkillState.USED if record.overdrive_used else ArenaSkillState.READY), remaining_seconds=round(od_rem, 1)),
+            ArenaSkillSnapshot(
+                code="OVERDRIVE",
+                name=f"OVERDRIVE // {MAX_EXCHANGE_LEVERAGE}x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else f"OVERDRIVE // {MAX_EXCHANGE_LEVERAGE}x CRIT",
+                hotkey="1",
+                description="8s · BOOST TO 200x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else "8s · 1.5X PROFIT BOOST",
+                status=ArenaSkillState.ACTIVE if od_rem > 0 else (ArenaSkillState.USED if record.overdrive_used else ArenaSkillState.READY),
+                remaining_seconds=round(od_rem, 1),
+            ),
             ArenaSkillSnapshot(code="AEGIS", name="AEGIS // SHIELD", hotkey="2", description="6s · -50% LOSS / NO LIQ", status=ArenaSkillState.ACTIVE if ag_rem > 0 else (ArenaSkillState.USED if record.aegis_used else ArenaSkillState.READY), remaining_seconds=round(ag_rem, 1)),
             ArenaSkillSnapshot(code="FLIP", name="FLIP // REVERSE", hotkey="3", description="INSTANT REVERSE", status=ArenaSkillState.USED if record.flip_used else ArenaSkillState.READY, remaining_seconds=0.0),
             ArenaSkillSnapshot(code="LOCK", name="LOCK // TRAIL TP", hotkey="4", description="AUTO-LOCK PEAK PnL", status=ArenaSkillState.ACTIVE if record.trailing_lock_armed else (ArenaSkillState.USED if record.lock_used else ArenaSkillState.READY), remaining_seconds=0.0),
