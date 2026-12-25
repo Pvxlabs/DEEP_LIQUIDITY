@@ -158,13 +158,39 @@ export function SettingsModal({
   }, [onClose]);
 
   const copyText = async (text: string, tag: string) => {
+    setErr(null);
     try {
-      await navigator.clipboard.writeText(text);
-      setCopiedTag(tag);
-      window.setTimeout(() => setCopiedTag(null), 1600);
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        setCopiedTag(tag);
+        window.setTimeout(() => setCopiedTag(null), 1600);
+        return;
+      }
     } catch {
-      setErr('Clipboard unavailable; copy manually.');
+      // Fall through to execCommand fallback (required on non-HTTPS LAN/Tailscale URLs)
     }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (ok) {
+        setCopiedTag(tag);
+        window.setTimeout(() => setCopiedTag(null), 1600);
+        return;
+      }
+    } catch {
+      // ignore and fall through
+    }
+    setErr('Clipboard blocked by browser; select the URL box above and press ⌘C / Ctrl+C.');
   };
 
   const handleSaveExchange = () => {
@@ -576,71 +602,6 @@ export function SettingsModal({
                   </div>
                 ) : (
                   <>
-                    {policy && (
-                      <div className="sniped-card">
-                        <div className="sniped-row-head">
-                          <span className="sniped-kicker">
-                            POLICY v{policy.policy_version} · BY {policy.updated_by}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            className={`om-agent-pause-btn${policy.paused ? ' is-paused' : ''}`}
-                            onClick={() =>
-                              void patchPolicy(
-                                { paused: !policy.paused },
-                                policy.paused
-                                  ? 'Operator resumed agent execution'
-                                  : 'Operator paused agent execution',
-                              )
-                            }
-                          >
-                            {policy.paused ? 'RESUME AGENT' : 'PAUSE AGENT'}
-                          </button>
-                        </div>
-                        <p className="om-agent-note">{policy.note}</p>
-                        <div className="om-agent-metrics">
-                          <span>P≥{Math.round(policy.microfm_threshold * 100)}%</span>
-                          <span>FIRE≥{policy.min_fire_score}/4</span>
-                          <span>TP +{policy.tp_roe_pct}%</span>
-                          <span>SL {policy.sl_roe_pct}%</span>
-                          <span>AEGIS {policy.aegis_roe_pct}%</span>
-                          <span>SMC: {policy.smc_zone_gate}</span>
-                        </div>
-                        <div className="om-agent-bias-bar">
-                          <span>BIAS</span>
-                          <div className="om-agent-seg">
-                            {(['BOTH', 'LONG_ONLY', 'SHORT_ONLY'] as const).map((b) => (
-                              <button
-                                key={b}
-                                type="button"
-                                disabled={busy}
-                                className={policy.directional_bias === b ? 'is-active' : ''}
-                                onClick={() =>
-                                  void patchPolicy({ directional_bias: b }, `Manual bias -> ${b}`)
-                                }
-                              >
-                                {b === 'BOTH' ? 'BOTH' : b === 'LONG_ONLY' ? 'LONG' : 'SHORT'}
-                              </button>
-                            ))}
-                          </div>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            className={`om-agent-auto-btn${policy.auto_next_round ? ' is-on' : ''}`}
-                            onClick={() =>
-                              void patchPolicy(
-                                { auto_next_round: !policy.auto_next_round },
-                                `Auto next round -> ${!policy.auto_next_round}`,
-                              )
-                            }
-                          >
-                            {policy.auto_next_round ? 'AUTO-NEXT ON' : 'AUTO-NEXT OFF'}
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
                     <div className="sniped-card">
                       <div className="sniped-row-head">
                         <span className="sniped-kicker">
@@ -661,10 +622,10 @@ export function SettingsModal({
                           <input
                             type="text"
                             readOnly
-                            value={mintedKey}
+                            value={remoteMcpUrl}
                             className="om-agent-key-input"
                             onFocus={(e) => e.currentTarget.select()}
-                            aria-label="Minted Arena Agent Key"
+                            aria-label="Remote MCP URL"
                           />
                           <div className="sniped-copy-grid">
                             <button
@@ -702,6 +663,60 @@ export function SettingsModal({
                         </small>
                       )}
                     </div>
+
+                    {policy && (
+                      <div className="sniped-card">
+                        <div className="sniped-row-head">
+                          <span className="sniped-kicker">OPERATOR EXECUTION GUARDRAILS</span>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className={`om-agent-pause-btn${policy.paused ? ' is-paused' : ''}`}
+                            onClick={() =>
+                              void patchPolicy(
+                                { paused: !policy.paused },
+                                policy.paused
+                                  ? 'Operator resumed agent execution'
+                                  : 'Operator paused agent execution',
+                              )
+                            }
+                          >
+                            {policy.paused ? 'RESUME AGENT' : 'PAUSE AGENT'}
+                          </button>
+                        </div>
+                        <div className="om-agent-bias-bar">
+                          <span>BIAS</span>
+                          <div className="om-agent-seg">
+                            {(['BOTH', 'LONG_ONLY', 'SHORT_ONLY'] as const).map((b) => (
+                              <button
+                                key={b}
+                                type="button"
+                                disabled={busy}
+                                className={policy.directional_bias === b ? 'is-active' : ''}
+                                onClick={() =>
+                                  void patchPolicy({ directional_bias: b }, `Manual bias -> ${b}`)
+                                }
+                              >
+                                {b === 'BOTH' ? 'BOTH' : b === 'LONG_ONLY' ? 'LONG' : 'SHORT'}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className={`om-agent-auto-btn${policy.auto_next_round ? ' is-on' : ''}`}
+                            onClick={() =>
+                              void patchPolicy(
+                                { auto_next_round: !policy.auto_next_round },
+                                `Auto next round -> ${!policy.auto_next_round}`,
+                              )
+                            }
+                          >
+                            {policy.auto_next_round ? 'AUTO-NEXT ON' : 'AUTO-NEXT OFF'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     <div className="sniped-card">
                       <div className="sniped-row-head">

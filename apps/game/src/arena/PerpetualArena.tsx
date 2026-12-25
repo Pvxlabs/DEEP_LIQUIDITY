@@ -339,7 +339,7 @@ export function PerpetualArena({
               triggerLaserFx(flipped ? 'FLIP' : sideNow);
               pushCallout(
                 `AGENT ${sideNow} @ $${fmtPrice(next.mark_price)}`,
-                `POLICY v${res.policy.policy_version} · ${next.effective_leverage}x`,
+                `REMOTE MCP · ${next.effective_leverage}x`,
                 flipped ? 'flip' : sideNow === 'LONG' ? 'long' : 'short',
                 next.mark_price,
               );
@@ -708,13 +708,13 @@ export function PerpetualArena({
             <header>
               <strong>EXECUTION TAPE</strong>
               <span>
-                {agentPolicy
-                  ? `POLICY v${agentPolicy.policy_version} · ${
-                      agentPolicy.paused
-                        ? 'AGENT PAUSED'
-                        : `${agentPolicy.directional_bias} · P≥${Math.round(agentPolicy.microfm_threshold * 100)}%`
+                {agentTriggers?.enabled
+                  ? `AI TRIGGERS v${agentTriggers.version} · ${
+                      agentPolicy?.paused ? 'PAUSED' : agentPolicy?.directional_bias ?? 'BOTH'
                     }`
-                  : 'SERVER AUTHORITATIVE'}
+                  : agentPolicy?.paused
+                    ? 'AGENT PAUSED'
+                    : 'SERVER AUTHORITATIVE'}
               </span>
             </header>
             <ol>
