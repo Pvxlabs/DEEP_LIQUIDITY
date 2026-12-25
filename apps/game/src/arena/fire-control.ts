@@ -69,7 +69,7 @@ export function computeFireControl(
     const close = pt.close ?? pt.price;
     const high = pt.high ?? close;
     const low = pt.low ?? close;
-    const vol = Math.max(0.05, pt.volume ?? Math.abs(pt.flow) * 10);
+    const vol = pt.volume !== undefined ? Math.max(0, pt.volume) : Math.max(0.05, Math.abs(pt.flow) * 10);
     pvSum += ((high + low + close) / 3) * vol;
     vSum60 += vol;
   }
@@ -83,7 +83,7 @@ export function computeFireControl(
   let winHigh = -Infinity;
   let winLow = Infinity;
   for (const pt of win15) {
-    const vol = Math.max(0.05, pt.volume ?? Math.abs(pt.flow) * 10);
+    const vol = pt.volume !== undefined ? Math.max(0, pt.volume) : Math.max(0.05, Math.abs(pt.flow) * 10);
     weightedFlow += pt.flow * vol;
     totalVol15 += vol;
     const hi = pt.high ?? pt.price;

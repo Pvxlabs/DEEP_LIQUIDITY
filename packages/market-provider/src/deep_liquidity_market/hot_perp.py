@@ -86,7 +86,7 @@ class HotParquetPerpMarketProvider:
         replay_date: str | None = None,
         ticks_per_second: float | None = None,
         bucket_seconds: int = 1,
-        max_bars: int = 86400,
+        max_bars: int = 90000,
         clock: Callable[[], datetime] | None = None,
         monotonic_clock: Callable[[], float] | None = None,
     ) -> None:
@@ -172,20 +172,13 @@ class HotParquetPerpMarketProvider:
             logger.warning("No /hot perp parquet found for %s under %s", normalized, self._root)
             return ()
 
-        bars: list[_PerpBar] = []
-        current_bucket: int | None = None
-        open_price = _ZERO
-        high_price = _ZERO
-        low_price = _ZERO
-        last_price = _ZERO
-        buy_vol = _ZERO
-        sell_vol = _ZERO
+        # Step 1: Aggregate raw trades by integer 1s bucket across all day shards
+        # so out-of-order millisecond arrivals merge cleanly into their exact second.
+        # Entry layout: [first_ts, first_p, max_p, min_p, last_ts, last_p, buy_v, sell_v]
+        buckets: dict[int, list[float | int]] = {}
+        bucket_ns = self._bucket_ns
 
-        # Use ParquetFile directly to avoid pyarrow Hive-partition schema merging
-        # conflicts between directory partition names (venue=bitget) and file columns.
         for parquet_path in parquet_paths:
-            if len(bars) >= self._max_bars:
-                break
             table = pq.ParquetFile(parquet_path).read(
                 columns=["exch_ts_ns", "price", "size", "side"],
             )
@@ -199,67 +192,107 @@ class HotParquetPerpMarketProvider:
             ):
                 if ts_ns is None or raw_price is None or raw_size is None:
                     continue
-                price_dec = Decimal(f"{float(raw_price):.8f}").normalize()
-                size_dec = Decimal(f"{abs(float(raw_size)):.8f}").normalize()
-                if price_dec <= _ZERO:
+                p_f = float(raw_price)
+                if p_f <= 0.0:
                     continue
-                bucket = int(ts_ns) // self._bucket_ns
-                if current_bucket is not None and bucket != current_bucket:
-                    total = buy_vol + sell_vol
-                    bar_side = TradeSide.BUY if buy_vol >= sell_vol else TradeSide.SELL
-                    bars.append(
-                        _PerpBar(
-                            ts_ns=current_bucket * self._bucket_ns,
-                            open_price=open_price,
-                            high_price=high_price,
-                            low_price=low_price,
-                            price=last_price,
-                            buy_vol=buy_vol,
-                            sell_vol=sell_vol,
-                            total_vol=total,
-                            side=bar_side,
+                s_f = abs(float(raw_size))
+                t_i = int(ts_ns)
+                b_idx = t_i // bucket_ns
+                is_buy = raw_side is not None and int(raw_side) >= 0
+
+                entry = buckets.get(b_idx)
+                if entry is None:
+                    buckets[b_idx] = [
+                        t_i,
+                        p_f,
+                        p_f,
+                        p_f,
+                        t_i,
+                        p_f,
+                        s_f if is_buy else 0.0,
+                        0.0 if is_buy else s_f,
+                    ]
+                else:
+                    if t_i < int(entry[0]):
+                        entry[0] = t_i
+                        entry[1] = p_f
+                    if p_f > float(entry[2]):
+                        entry[2] = p_f
+                    if p_f < float(entry[3]):
+                        entry[3] = p_f
+                    if t_i >= int(entry[4]):
+                        entry[4] = t_i
+                        entry[5] = p_f
+                    if is_buy:
+                        entry[6] = float(entry[6]) + s_f
+                    else:
+                        entry[7] = float(entry[7]) + s_f
+
+        # Step 2: Emit continuous exchange-standard 1s K-lines:
+        # - Carry-forward quiet 1s gaps (up to 300s) with O=H=L=C=prev_close, vol=0
+        # - Anchor Open[t] = Close[t-1] and expand High/Low to include Open[t]
+        bars: list[_PerpBar] = []
+        max_fill_gap = 300
+        prev_bucket: int | None = None
+        prev_close: Decimal | None = None
+        prev_side: TradeSide = TradeSide.BUY
+
+        for b_idx in sorted(buckets.keys()):
+            if len(bars) >= self._max_bars:
+                break
+            entry = buckets[b_idx]
+
+            if prev_bucket is not None and prev_close is not None:
+                gap = b_idx - prev_bucket - 1
+                if 0 < gap <= max_fill_gap:
+                    for fill_b in range(prev_bucket + 1, b_idx):
+                        if len(bars) >= self._max_bars:
+                            break
+                        bars.append(
+                            _PerpBar(
+                                ts_ns=fill_b * bucket_ns,
+                                open_price=prev_close,
+                                high_price=prev_close,
+                                low_price=prev_close,
+                                price=prev_close,
+                                buy_vol=_ZERO,
+                                sell_vol=_ZERO,
+                                total_vol=_ZERO,
+                                side=prev_side,
+                            )
                         )
-                    )
                     if len(bars) >= self._max_bars:
                         break
-                    open_price = price_dec
-                    high_price = price_dec
-                    low_price = price_dec
-                    buy_vol = _ZERO
-                    sell_vol = _ZERO
-                elif current_bucket is None:
-                    open_price = price_dec
-                    high_price = price_dec
-                    low_price = price_dec
-                else:
-                    if price_dec > high_price:
-                        high_price = price_dec
-                    if price_dec < low_price:
-                        low_price = price_dec
 
-                current_bucket = bucket
-                last_price = price_dec
-                if raw_side is not None and int(raw_side) >= 0:
-                    buy_vol += size_dec
-                else:
-                    sell_vol += size_dec
+            first_p = Decimal(f"{float(entry[1]):.8f}").normalize()
+            trade_high = Decimal(f"{float(entry[2]):.8f}").normalize()
+            trade_low = Decimal(f"{float(entry[3]):.8f}").normalize()
+            close_p = Decimal(f"{float(entry[5]):.8f}").normalize()
+            buy_v = Decimal(f"{float(entry[6]):.8f}").normalize()
+            sell_v = Decimal(f"{float(entry[7]):.8f}").normalize()
+            total_v = buy_v + sell_v
 
-        if current_bucket is not None and len(bars) < self._max_bars and last_price > _ZERO:
-            total = buy_vol + sell_vol
-            bar_side = TradeSide.BUY if buy_vol >= sell_vol else TradeSide.SELL
+            open_p = prev_close if prev_close is not None else first_p
+            high_p = max(open_p, trade_high)
+            low_p = min(open_p, trade_low)
+            bar_side = TradeSide.BUY if buy_v >= sell_v else TradeSide.SELL
+
             bars.append(
                 _PerpBar(
-                    ts_ns=current_bucket * self._bucket_ns,
-                    open_price=open_price,
-                    high_price=high_price,
-                    low_price=low_price,
-                    price=last_price,
-                    buy_vol=buy_vol,
-                    sell_vol=sell_vol,
-                    total_vol=total,
+                    ts_ns=b_idx * bucket_ns,
+                    open_price=open_p,
+                    high_price=high_p,
+                    low_price=low_p,
+                    price=close_p,
+                    buy_vol=buy_v,
+                    sell_vol=sell_v,
+                    total_vol=total_v,
                     side=bar_side,
                 )
             )
+            prev_bucket = b_idx
+            prev_close = close_p
+            prev_side = bar_side
 
         result = tuple(bars)
         with self._lock:

@@ -154,6 +154,59 @@ def test_hot_perp_provider_loads_full_day_in_chronological_order_at_1tps(tmp_pat
     mono[0] = 11.0
     c1 = provider.get_latest_candle("ETH-USDT")
     assert c1 is not None and c1["close"] == 1501.0
+    # Gap between 00:00:02 and 01:00:00 is > 300s (3598s), so it jumps directly to 01.parquet
+    # while anchoring Open[t] == Close[t-1] (1502.0 -> 1510.0 continuous body, zero gap!)
     mono[0] = 13.0
     c3 = provider.get_latest_candle("ETH-USDT")
-    assert c3 is not None and c3["close"] == 1510.0
+    assert c3 is not None
+    assert c3["open"] == 1502.0
+    assert c3["close"] == 1510.0
+    assert c3["low"] == 1502.0
+    assert c3["high"] == 1510.0
+
+
+def test_hot_perp_fills_short_quiet_seconds_with_flat_carry_forward_bars(tmp_path: Path) -> None:
+    target_dir = (
+        tmp_path
+        / "venue=bitget"
+        / "market=perp"
+        / "stream=trade"
+        / "symbol=ETH"
+        / "date=2026-12-23"
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    base_ns = 1_797_984_000_000_000_000
+    # Trades at t=0s (1500.0) and t=3s (1501.5), with t=1s and t=2s completely quiet
+    rows = [
+        (base_ns, base_ns, "bitget", "perp", "ETH", 1500.0, 2.0, 1),
+        (base_ns + 3_000_000_000, base_ns + 3_000_000_000, "bitget", "perp", "ETH", 1501.5, 4.0, 1),
+    ]
+    table = pa.table(
+        {
+            "recv_ts_ns": pa.array([r[0] for r in rows], type=pa.int64()),
+            "exch_ts_ns": pa.array([r[1] for r in rows], type=pa.int64()),
+            "venue": pa.array([r[2] for r in rows], type=pa.string()),
+            "market": pa.array([r[3] for r in rows], type=pa.string()),
+            "symbol": pa.array([r[4] for r in rows], type=pa.string()),
+            "price": pa.array([r[5] for r in rows], type=pa.float64()),
+            "size": pa.array([r[6] for r in rows], type=pa.float64()),
+            "side": pa.array([r[7] for r in rows], type=pa.int8()),
+        }
+    )
+    pq.write_table(table, target_dir / "00.parquet")
+
+    mono = [0.0]
+    provider = HotParquetPerpMarketProvider(
+        parquet_root=tmp_path,
+        replay_date="2026-12-23",
+        clock=lambda: BASE_TIME,
+        monotonic_clock=lambda: mono[0],
+    )
+    mono[0] = 3.0
+    candles = provider.get_recent_candles("ETH-USDT", count=4)
+    assert len(candles) == 4
+    # t=1s & t=2s are zero-volume carry-forward bars at 1500.0
+    assert candles[1]["open"] == 1500.0 and candles[1]["close"] == 1500.0 and candles[1]["volume"] == 0.0
+    assert candles[2]["open"] == 1500.0 and candles[2]["close"] == 1500.0 and candles[2]["volume"] == 0.0
+    # t=3s opens seamlessly at 1500.0 and closes at 1501.5
+    assert candles[3]["open"] == 1500.0 and candles[3]["close"] == 1501.5 and candles[3]["volume"] == 4.0

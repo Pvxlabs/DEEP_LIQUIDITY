@@ -164,7 +164,7 @@ export function OpenMarketChart({
       low,
       close,
       flow: pt.flow,
-      volume: Math.max(0.05, pt.volume ?? Math.abs(pt.flow) * 10),
+      volume: pt.volume !== undefined ? Math.max(0, pt.volume) : Math.max(0.05, Math.abs(pt.flow) * 10),
       timestamp: pt.timestamp,
       isBull: close >= open,
     };
@@ -611,6 +611,7 @@ export function OpenMarketChart({
           ))}
 
           {indicators.volume && candles.map((c, idx) => {
+            if (c.volume <= 0) return null;
             const cx = startOffset + (idx + 0.5) * slotW;
             const vh = Math.max(2, (c.volume / maxVol) * volMaxH);
             const color = c.isBull ? 'rgba(200, 255, 61, 0.26)' : 'rgba(255, 93, 69, 0.28)';
