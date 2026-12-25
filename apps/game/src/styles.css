@@ -1543,8 +1543,8 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.65rem 0.8rem;
+  gap: 0.46rem;
+  padding: 0.56rem 0.74rem;
   overflow-y: auto;
   background: rgba(8, 12, 22, 0.96);
 }
@@ -1558,8 +1558,8 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  min-height: 86px;
-  padding: 12px;
+  min-height: 70px;
+  padding: 10px 12px;
 }
 
 .arena-rail .primary-command.command-ascend .command-key,
@@ -1597,14 +1597,200 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-rail .protocol-panel {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 0 0 auto;
+  padding: 7px 9px 8px;
   display: flex;
   flex-direction: column;
 }
 
 .arena-rail .protocol-grid {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.arena-rail .protocol-button {
+  min-height: 44px;
+  padding: 5px 7px;
+  gap: 3px;
+  justify-content: space-between;
+  transition: border-color 110ms cubic-bezier(0.2, 0, 0, 1), background-color 110ms cubic-bezier(0.2, 0, 0, 1), transform 90ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.arena-rail .protocol-button:not(:disabled):hover {
+  background: #161e22;
+}
+
+.arena-rail .protocol-button:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+.arena-rail .protocol-btn-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.arena-rail .protocol-btn-top strong {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-rail .protocol-hotkey {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border: 1px solid #3c474c;
+  background: rgba(7, 10, 13, 0.88);
+  color: #a9b4b8;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-rail .protocol-button[data-availability='READY'] .protocol-hotkey {
+  border-color: rgba(200, 255, 61, 0.55);
+  color: #c8ff3d;
+}
+
+.arena-rail .protocol-button[data-availability='ACTIVE'] .protocol-hotkey {
+  border-color: rgba(168, 107, 255, 0.75);
+  color: #d8c4ff;
+}
+
+.arena-rail .protocol-button small {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Right-Rail Session Net PnL Telemetry Card */
+.arena-session-panel {
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 8px 10px 9px;
+  background: rgba(12, 16, 19, 0.96);
+  border: 1px solid #323b3f;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-session-panel::before {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  width: 38px;
+  height: 3px;
+  content: '';
+  background: #c8ff3d;
+}
+
+.session-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.session-panel-head > span:first-child {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  color: #939da1;
+}
+
+.session-wr-pill {
+  padding: 1px 5px;
+  border: 1px solid rgba(200, 255, 61, 0.32);
+  background: rgba(200, 255, 61, 0.08);
+  color: #c8ff3d;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-panel-hero {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(50, 59, 63, 0.72);
+}
+
+.session-panel-hero strong {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-panel-hero small {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #848e92;
+  white-space: nowrap;
+}
+
+.session-panel-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.session-stat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.session-stat-cell span {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7e888c;
+}
+
+.session-stat-cell strong {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1.05;
+  color: #e9e7de;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Bottom Session Stats Footer (Flush Bottom + Obsidian Terminal Theme) */

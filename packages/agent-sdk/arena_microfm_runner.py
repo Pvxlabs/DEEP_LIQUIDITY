@@ -219,6 +219,7 @@ def decide_hot_path_action(
     features: dict[str, Any],
     policy: dict[str, Any],
     pred: MicroFMPrediction,
+    peak_roe_pct: float | None = None,
 ) -> tuple[str, float, str] | None:
     """Pure <0.2ms tactical reflex state machine governed by System 2 ArenaAgentPolicy."""
 
@@ -240,29 +241,30 @@ def decide_hot_path_action(
     smc = features.get("smc") or {}
     threshold = float(policy.get("microfm_threshold", 0.60))
 
-    # --- Active Position Reflexes (Risk Shield, Trailing Lock, BOS Overdrive, CHoCH Flip, TP/SL) ---
+    # --- Active Position Reflexes (Aegis Bunker, Lock Ratchet, BOS Overdrive, CHoCH Pivot, Adaptive Exit) ---
     if side in ("LONG", "SHORT"):
         if roe <= float(policy.get("aegis_roe_pct", -60.0)) and _skill_ready(round_summary, "AEGIS"):
-            return ("AEGIS", pred.confidence, f"ROE {roe:.1f}% <= aegis {policy.get('aegis_roe_pct')}%")
+            return ("AEGIS", pred.confidence, f"Aegis bunker @ {roe:.1f}% <= {policy.get('aegis_roe_pct')}%")
 
-        if roe >= float(policy.get("lock_arm_roe_pct", 30.0)) and _skill_ready(round_summary, "LOCK"):
-            return ("LOCK", pred.confidence, f"Arm trailing lock @ +{roe:.1f}% ROE")
+        if roe >= float(policy.get("lock_arm_roe_pct", 10.0)) and _skill_ready(round_summary, "LOCK"):
+            return ("LOCK", pred.confidence, f"Arm 45% floor ratchet @ +{roe:.1f}% ROE")
 
-        if policy.get("overdrive_on_bos", True) and roe >= 8.0 and _skill_ready(round_summary, "OVERDRIVE"):
-            last_brk = str(smc.get("last_internal_break", "NONE"))
+        if policy.get("overdrive_on_bos", True) and roe >= 6.0 and _skill_ready(round_summary, "OVERDRIVE"):
+            last_brk = str(smc.get("last_internal_break", "NONE")).upper()
             brk_ago = smc.get("last_internal_break_bars_ago")
             aligned_bos = (side == "LONG" and "BULL" in last_brk) or (side == "SHORT" and "BEAR" in last_brk)
             if aligned_bos and brk_ago is not None and int(brk_ago) <= 5:
-                return ("OVERDRIVE", pred.confidence, f"200x burst on {last_brk} (+{roe:.1f}% ROE)")
+                return ("OVERDRIVE", pred.confidence, f"Asym 2x surge on {last_brk} (+{roe:.1f}% ROE)")
 
         if policy.get("flip_on_choch", False) and _skill_ready(round_summary, "FLIP"):
-            last_brk = str(smc.get("last_internal_break", "NONE"))
+            last_brk = str(smc.get("last_internal_break", "NONE")).upper()
             opp_prob = pred.p_down if side == "LONG" else pred.p_up
-            opp_choch = (side == "LONG" and last_brk == "BEAR_CHOCH") or (
-                side == "SHORT" and last_brk == "BULL_CHOCH"
+            is_choch = "CHOCH" in last_brk
+            opp_choch = is_choch and (
+                (side == "LONG" and "BEAR" in last_brk) or (side == "SHORT" and "BULL" in last_brk)
             )
-            if opp_choch and opp_prob >= min(0.92, threshold + 0.08):
-                return ("FLIP", opp_prob, f"{last_brk} reversal p={opp_prob:.2f}")
+            if opp_choch and opp_prob >= min(0.92, threshold + 0.06):
+                return ("FLIP", opp_prob, f"1.2x pivot on {last_brk} p={opp_prob:.2f}")
 
         if roe >= float(policy.get("tp_roe_pct", 45.0)):
             return ("CLOSE", pred.confidence, f"TP hit +{roe:.1f}% >= +{policy.get('tp_roe_pct')}%")
@@ -270,11 +272,22 @@ def decide_hot_path_action(
         if roe <= float(policy.get("sl_roe_pct", -35.0)):
             return ("CLOSE", pred.confidence, f"SL guard {roe:.1f}% <= {policy.get('sl_roe_pct')}%")
 
-        # Reverse-sweep microstructure early exit: bank pulse profit or cut adverse sweep before 60s decay
+        # S1 tight local peak-ROE ratchet: lock MFE peaks (>= +10% ROE) before round pullbacks erase gains
+        eff_peak = max(roe, float(peak_roe_pct)) if peak_roe_pct is not None else roe
+        if eff_peak >= 10.0:
+            pullback_allow = max(2.6, min(4.5, eff_peak * 0.24))
+            hard_floor = max(4.0, eff_peak * 0.50)
+            ratchet_stop = max(hard_floor, eff_peak - pullback_allow)
+            if roe <= ratchet_stop:
+                return ("CLOSE", pred.confidence, f"S1 ratchet +{roe:.1f}% (peak +{eff_peak:.1f}%)")
+
+        # Vol-adaptive reverse-sweep early exit: let active 11+ bps waves run while banking reversal pulses
+        vol_bps = float(features.get("vol_15s_bps", 0.0))
+        rev_profit_floor = max(4.5, min(11.0, 3.2 + 0.45 * vol_bps))
         opp_prob = pred.p_down if side == "LONG" else pred.p_up
         delta_1s = float(features.get("delta_1s", 0.0))
         adverse_flow = (side == "LONG" and delta_1s <= -0.15) or (side == "SHORT" and delta_1s >= 0.15)
-        if roe >= 4.0 and opp_prob >= min(0.90, max(0.66, threshold + 0.04)):
+        if roe >= rev_profit_floor and opp_prob >= min(0.90, max(0.66, threshold + 0.04)):
             return ("CLOSE", opp_prob, f"Reverse sweep p={opp_prob:.2f} · bank +{roe:.1f}% ROE")
         if roe <= -6.0 and adverse_flow and opp_prob >= min(0.92, max(0.70, threshold + 0.08)):
             return ("CLOSE", opp_prob, f"Adverse sweep p={opp_prob:.2f} · cut {roe:.1f}% ROE")
@@ -344,6 +357,8 @@ async def run_hot_path(args: argparse.Namespace) -> int:
     last_policy_version: int | None = None
     last_action_mono = 0.0
     settled_since_mono: float | None = None
+    pos_tracker_key: tuple[str, str, int] | None = None
+    pos_peak_roe = 0.0
 
     headers = {"Authorization": f"Bearer {api_key}"}
     print(f"[S1 · MICROFM] Connecting hot-path stream -> {ws_url}", flush=True)
@@ -433,12 +448,27 @@ async def run_hot_path(args: argparse.Namespace) -> int:
                         **features,
                         "symbol": round_summary.get("symbol") or policy.get("symbol") or "ETH-USDT",
                     }
+                    cur_side = str(round_summary.get("position_side", "FLAT"))
+                    cur_stacks = int(round_summary.get("position_stacks") or 0)
+                    cur_roe = float(features.get("unrealized_roe_pct", 0.0))
+                    if cur_side in ("LONG", "SHORT") and round_summary.get("status") == "RUNNING":
+                        next_key = (rid, cur_side, cur_stacks)
+                        if pos_tracker_key != next_key:
+                            pos_tracker_key = next_key
+                            pos_peak_roe = cur_roe
+                        else:
+                            pos_peak_roe = max(pos_peak_roe, cur_roe)
+                    else:
+                        pos_tracker_key = None
+                        pos_peak_roe = 0.0
+
                     pred = model.predict(list(bars_ring), model_features)
                     decision = decide_hot_path_action(
                         round_summary=round_summary,
                         features=features,
                         policy=policy,
                         pred=pred,
+                        peak_roe_pct=pos_peak_roe if pos_tracker_key is not None else None,
                     )
                     if decision is None:
                         continue

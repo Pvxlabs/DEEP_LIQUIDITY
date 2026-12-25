@@ -228,10 +228,17 @@ MAX_HOLD_SECONDS = 60.0
 MAX_COMBO_STACKS = 5
 MAX_EXCHANGE_LEVERAGE = 200
 OVERDRIVE_200X_GAIN_MULT = 1.5
-OVERDRIVE_DURATION_SECONDS = 8.0
-AEGIS_DURATION_SECONDS = 6.0
-TRAILING_MIN_PROFIT_RATIO = 0.10
-TRAILING_PULLBACK_RATIO = 0.15
+OVERDRIVE_DURATION_SECONDS = 10.0
+OVERDRIVE_HOLD_EXTENSION_SECONDS = 12.0
+AEGIS_DURATION_SECONDS = 8.0
+AEGIS_LOSS_MULT = 0.35
+AEGIS_HOLD_GRACE_SECONDS = 6.0
+FLIP_COUNTER_BOOST = 1.20
+TRAILING_MIN_PROFIT_RATIO = 0.06
+TRAILING_PULLBACK_MIN_RATIO = 0.025
+TRAILING_PULLBACK_MAX_RATIO = 0.050
+TRAILING_PEAK_GIVEBACK_FRAC = 0.25
+LOCK_INSTANT_FLOOR_FRAC = 0.45
 
 
 @dataclass
@@ -282,6 +289,7 @@ class _ArenaRoundRecord:
     lock_used: bool = False
     trailing_lock_armed: bool = False
     trailing_peak_pnl: float | None = None
+    trailing_floor_pnl: float | None = None
     history: list[ArenaTickPoint] = field(default_factory=list)
     last_bar_ts_ns: int | None = None
     last_tick_sec: int | None = None
@@ -621,24 +629,35 @@ class PerpetualArenaEngine:
                     record.lock_used = False
                     record.trailing_lock_armed = False
                     record.trailing_peak_pnl = None
+                    record.trailing_floor_pnl = None
             elif action_type is ArenaActionType.OVERDRIVE:
                 if not record.overdrive_used:
                     record.overdrive_used = True
                     record.overdrive_until = now_mono + OVERDRIVE_DURATION_SECONDS
                     if record.position_side is not ArenaPositionSide.FLAT:
-                        self._reanchor_notional(record, price, now_mono)
+                        # Extend remaining hold clock by up to +12s (clamped to 60s max) without amplifying downside leverage
+                        active_span = max(0.0, now_mono - record.position_opened_mono) if record.position_opened_mono is not None else 0.0
+                        total_elapsed = max(0.0, (record.hold_elapsed_seconds + active_span) - OVERDRIVE_HOLD_EXTENSION_SECONDS)
+                        record.hold_elapsed_seconds = total_elapsed
+                        if record.position_opened_mono is not None:
+                            record.position_opened_mono = now_mono
                     boosted_lev = min(MAX_EXCHANGE_LEVERAGE, record.base_leverage * 2)
                     od_msg = (
-                        f"OVERDRIVE ACTIVATED · {boosted_lev}x LEVERAGE BOOST (8s)"
+                        f"OVERDRIVE SURGE · {boosted_lev}x UPSIDE BOOST +12s HOLD (10s)"
                         if record.base_leverage < MAX_EXCHANGE_LEVERAGE
-                        else f"OVERDRIVE CRIT ACTIVE · {MAX_EXCHANGE_LEVERAGE}x MAX + 1.5x GAIN BOOST (8s)"
+                        else f"OVERDRIVE CRIT · {MAX_EXCHANGE_LEVERAGE}x + 1.5x UPSIDE SURGE +12s (10s)"
                     )
                     self._append_event(record, f"{actor_label}{od_msg}{reason_sfx}", "warning")
             elif action_type is ArenaActionType.AEGIS:
                 if not record.aegis_used:
                     record.aegis_used = True
                     record.aegis_until = now_mono + AEGIS_DURATION_SECONDS
-                    self._append_event(record, f"{actor_label}AEGIS SHIELD ACTIVE · -50% LOSS / NO LIQ (6s){reason_sfx}", "cyan")
+                    if record.position_side is not ArenaPositionSide.FLAT and self._remaining_hold_seconds(record, now_mono) < 12.0:
+                        active_span = max(0.0, now_mono - record.position_opened_mono) if record.position_opened_mono is not None else 0.0
+                        record.hold_elapsed_seconds = max(0.0, (record.hold_elapsed_seconds + active_span) - AEGIS_HOLD_GRACE_SECONDS)
+                        if record.position_opened_mono is not None:
+                            record.position_opened_mono = now_mono
+                    self._append_event(record, f"{actor_label}AEGIS BUNKER ACTIVE · -65% DD SHIELD / LIQ IMMUNE (8s){reason_sfx}", "cyan")
             elif action_type is ArenaActionType.FLIP:
                 if not record.flip_used:
                     record.flip_used = True
@@ -648,13 +667,35 @@ class PerpetualArenaEngine:
                         target = ArenaPositionSide.LONG
                     else:
                         target = ArenaPositionSide.LONG if record.last_flow >= 0 else ArenaPositionSide.SHORT
-                    self._enter_direction(record, target, price, now_mono, prefix=f"{actor_label}FLIP -> ", suffix=reason_sfx)
+                    record.trailing_lock_armed = False
+                    record.trailing_peak_pnl = None
+                    record.trailing_floor_pnl = None
+                    self._enter_direction(
+                        record,
+                        target,
+                        price,
+                        now_mono,
+                        prefix=f"{actor_label}FLIP 1.2x -> ",
+                        suffix=reason_sfx,
+                        notional_mult=FLIP_COUNTER_BOOST,
+                    )
             elif action_type is ArenaActionType.LOCK:
                 if not record.lock_used:
                     record.lock_used = True
                     record.trailing_lock_armed = True
-                    record.trailing_peak_pnl = max(0.0, self._compute_unrealized_pnl(record, price, now_mono))
-                    self._append_event(record, f"{actor_label}TRAILING LOCK ARMED · AUTO-CLOSE ON -${record.initial_margin * TRAILING_PULLBACK_RATIO:.2f} PULLBACK{reason_sfx}", "protocol")
+                    cur_upnl = self._compute_unrealized_pnl(record, price, now_mono)
+                    record.trailing_peak_pnl = max(0.0, cur_upnl)
+                    if cur_upnl >= record.initial_margin * 0.02:
+                        record.trailing_floor_pnl = max(record.initial_margin * 0.015, cur_upnl * LOCK_INSTANT_FLOOR_FRAC)
+                        floor_txt = f"FLOOR +${record.trailing_floor_pnl:.2f} · "
+                    else:
+                        record.trailing_floor_pnl = None
+                        floor_txt = ""
+                    self._append_event(
+                        record,
+                        f"{actor_label}RATCHET LOCK ARMED · {floor_txt}TIGHT 25% TRAIL{reason_sfx}",
+                        "protocol",
+                    )
 
             self._evaluate_settlement(record, stats, now_mono)
             return self._snapshot(record, stats, now_mono)
@@ -714,14 +755,21 @@ class PerpetualArenaEngine:
             return 0.0
         direction = 1.0 if record.position_side is ArenaPositionSide.LONG else -1.0
         pnl = record.entry_notional * (((mark_price - record.entry_price) / record.entry_price) * direction)
-        if now_mono < record.overdrive_until and record.base_leverage >= MAX_EXCHANGE_LEVERAGE and pnl > 0.0:
-            pnl *= OVERDRIVE_200X_GAIN_MULT
+        if now_mono < record.overdrive_until and pnl > 0.0:
+            boosted_lev = min(MAX_EXCHANGE_LEVERAGE, record.base_leverage * 2)
+            upside_mult = (
+                (boosted_lev / max(1, record.base_leverage))
+                if record.base_leverage < MAX_EXCHANGE_LEVERAGE
+                else OVERDRIVE_200X_GAIN_MULT
+            )
+            pnl *= upside_mult
         if now_mono < record.aegis_until and pnl < 0.0:
-            pnl *= 0.5
+            pnl *= AEGIS_LOSS_MULT
         return pnl
 
-    def _enter_direction(self, record: _ArenaRoundRecord, side: ArenaPositionSide, price: float, now_mono: float, *, prefix: str = "", suffix: str = "") -> None:
-        lev = self._effective_leverage(record, now_mono)
+    def _enter_direction(self, record: _ArenaRoundRecord, side: ArenaPositionSide, price: float, now_mono: float, *, prefix: str = "", suffix: str = "", notional_mult: float = 1.0) -> None:
+        lev = record.base_leverage
+        disp_lev = self._effective_leverage(record, now_mono)
         tone = "long" if side is ArenaPositionSide.LONG else "short"
 
         # Same-direction shot -> Combo Pyramid Add-On + refresh 60s hold timer
@@ -760,13 +808,13 @@ class PerpetualArenaEngine:
         record.position_side = side
         record.position_stacks = 1
         record.entry_price = price
-        record.entry_notional = max(0.01, record.balance) * lev
+        record.entry_notional = max(0.01, record.balance) * lev * max(0.1, notional_mult)
         record.hold_elapsed_seconds = 0.0
         record.position_opened_mono = now_mono
         record.trade_count += 1
         if record.trailing_lock_armed:
             record.trailing_peak_pnl = 0.0
-        self._append_event(record, f"{prefix}SNIPED {side.value} {lev}x @ ${price:,.2f} (${record.entry_notional:,.0f}){suffix}", tone)
+        self._append_event(record, f"{prefix}SNIPED {side.value} {disp_lev}x @ ${price:,.2f} (${record.entry_notional:,.0f}){suffix}", tone)
 
     def _reanchor_notional(self, record: _ArenaRoundRecord, price: float, now_mono: float) -> None:
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
@@ -789,6 +837,7 @@ class PerpetualArenaEngine:
         record.entry_notional = 0.0
         record.trailing_lock_armed = False
         record.trailing_peak_pnl = None
+        record.trailing_floor_pnl = None
         sign = "+" if upnl >= 0 else ""
         self._append_event(record, f"{reason} {old_side} @ ${price:,.2f} · LOCKED {sign}${upnl:.2f}{suffix}", "long" if upnl >= 0 else "short")
 
@@ -863,9 +912,14 @@ class PerpetualArenaEngine:
             peak = max(record.trailing_peak_pnl or 0.0, upnl)
             record.trailing_peak_pnl = peak
             min_profit = record.initial_margin * TRAILING_MIN_PROFIT_RATIO
-            pullback = record.initial_margin * TRAILING_PULLBACK_RATIO
-            if peak >= min_profit and (peak - upnl) >= pullback:
-                self._close_position(record, price, now_mono, reason="TRAILING LOCK")
+            dyn_pullback = min(
+                record.initial_margin * TRAILING_PULLBACK_MAX_RATIO,
+                max(record.initial_margin * TRAILING_PULLBACK_MIN_RATIO, peak * TRAILING_PEAK_GIVEBACK_FRAC),
+            )
+            floor_hit = record.trailing_floor_pnl is not None and upnl <= record.trailing_floor_pnl
+            ratchet_hit = peak >= min_profit and (peak - upnl) >= dyn_pullback
+            if floor_hit or ratchet_hit:
+                self._close_position(record, price, now_mono, reason="RATCHET LOCK")
 
         self._evaluate_settlement(record, stats, now_mono)
 
@@ -1018,13 +1072,34 @@ class PerpetualArenaEngine:
                 code="OVERDRIVE",
                 name=f"OVERDRIVE // {boosted_lev}x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else f"OVERDRIVE // {MAX_EXCHANGE_LEVERAGE}x CRIT",
                 hotkey="1",
-                description=f"8s · BOOST TO {boosted_lev}x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else "8s · 1.5X PROFIT BOOST",
+                description=f"10s · {boosted_lev}x SURGE +12s" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else "10s · 1.5x SURGE +12s",
                 status=ArenaSkillState.ACTIVE if od_rem > 0 else (ArenaSkillState.USED if record.overdrive_used else ArenaSkillState.READY),
                 remaining_seconds=round(od_rem, 1),
             ),
-            ArenaSkillSnapshot(code="AEGIS", name="AEGIS // SHIELD", hotkey="2", description="6s · -50% LOSS / NO LIQ", status=ArenaSkillState.ACTIVE if ag_rem > 0 else (ArenaSkillState.USED if record.aegis_used else ArenaSkillState.READY), remaining_seconds=round(ag_rem, 1)),
-            ArenaSkillSnapshot(code="FLIP", name="FLIP // REVERSE", hotkey="3", description="INSTANT REVERSE", status=ArenaSkillState.USED if record.flip_used else ArenaSkillState.READY, remaining_seconds=0.0),
-            ArenaSkillSnapshot(code="LOCK", name="LOCK // TRAIL TP", hotkey="4", description="AUTO-LOCK PEAK PnL", status=ArenaSkillState.ACTIVE if record.trailing_lock_armed else (ArenaSkillState.USED if record.lock_used else ArenaSkillState.READY), remaining_seconds=0.0),
+            ArenaSkillSnapshot(
+                code="AEGIS",
+                name="AEGIS // BUNKER",
+                hotkey="2",
+                description="8s · -65% DD · NO LIQ",
+                status=ArenaSkillState.ACTIVE if ag_rem > 0 else (ArenaSkillState.USED if record.aegis_used else ArenaSkillState.READY),
+                remaining_seconds=round(ag_rem, 1),
+            ),
+            ArenaSkillSnapshot(
+                code="FLIP",
+                name="FLIP // PIVOT",
+                hotkey="3",
+                description="1.2x STOP & REVERSE",
+                status=ArenaSkillState.USED if record.flip_used else ArenaSkillState.READY,
+                remaining_seconds=0.0,
+            ),
+            ArenaSkillSnapshot(
+                code="LOCK",
+                name="LOCK // RATCHET",
+                hotkey="4",
+                description="45% FLOOR · 3% TRAIL",
+                status=ArenaSkillState.ACTIVE if record.trailing_lock_armed else (ArenaSkillState.USED if record.lock_used else ArenaSkillState.READY),
+                remaining_seconds=0.0,
+            ),
         ]
 
     def _to_stats(self, rec: _PlayerStatsRecord) -> ArenaPlayerStats:

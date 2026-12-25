@@ -181,7 +181,7 @@ def test_50x_base_leverage_and_overdrive_boost_to_100x() -> None:
     assert r.effective_leverage == 50
     od_skill = next(s for s in r.skills if s.code == "OVERDRIVE")
     assert od_skill.name == "OVERDRIVE // 100x"
-    assert od_skill.description == "8s · BOOST TO 100x"
+    assert od_skill.description == "10s · 100x SURGE +12s"
 
     r_od = engine.execute_action(
         user_id=user_id,
@@ -247,3 +247,53 @@ def test_arena_250ms_polling_does_not_duplicate_1s_candles() -> None:
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
     assert len(r.history) == 2
     assert r.history[-1].close == 1501.0
+
+
+def test_v1_skills_asymmetric_overdrive_bunker_flip_and_ratchet() -> None:
+    now = [1000.0]
+    engine = PerpetualArenaEngine(monotonic_clock=lambda: now[0])
+    user_id = uuid4()
+    provider = _StubPerpProvider(1000.0)
+
+    r = engine.start_round(
+        user_id=user_id, symbol="ETH-USDT", initial_margin=10.0, base_leverage=100, market_provider=provider
+    )
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LONG, market_provider=provider
+    )
+
+    # 1. Elapsed 20s -> remaining 40s; OVERDRIVE refunds +12s -> 52s and protects downside at 1x while boosting upside 2x
+    now[0] += 20.0
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.OVERDRIVE, market_provider=provider
+    )
+    assert r.remaining_seconds == 52.0
+    provider.price = 999.0  # -0.1% adverse move -> -$1.00 (100x base), NOT -$2.00
+    r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+    assert r.unrealized_pnl == -1.0
+
+    # 2. AEGIS Bunker absorbs 65% of adverse drawdown (-$1.00 -> -$0.35)
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.AEGIS, market_provider=provider
+    )
+    assert r.unrealized_pnl == -0.35
+
+    # 3. FLIP Pivot reverses LONG -> SHORT with 1.2x counter notional boost
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.FLIP, market_provider=provider
+    )
+    assert r.position_side is ArenaPositionSide.SHORT
+    provider.price = 998.0  # ~0.1001% favorable drop on 1.2x * $9.65 * 100x (~$1,158) + active OVERDRIVE 2x -> > +$2.2
+    r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+    assert r.unrealized_pnl > 2.0
+
+    # 4. LOCK Ratchet arms hard 45% floor & tight 25% pullback -> closes cleanly in profit on slight bounce
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LOCK, market_provider=provider
+    )
+    assert r.trailing_lock_armed is True
+    provider.price = 998.6  # slight counter-bounce triggers RATCHET LOCK while banking profit
+    now[0] += 1.0
+    r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+    assert r.position_side is ArenaPositionSide.FLAT
+    assert r.balance > 10.0

@@ -197,11 +197,11 @@ export function computeFireControl(
         ? delta15s <= -0.15 && flow1s <= -0.2
         : delta15s >= 0.15 && flow1s >= 0.2;
 
-    if (pnlRatio >= 0.25) {
+    if (pnlRatio >= 0.12) {
       exitAlert = {
         type: 'TAKE_PROFIT',
         label: lockReady ? 'LOCK PROFIT [4]' : 'SECURE WIN [X]',
-        sub: lockReady ? '+25%+ · ARM TRAIL TP' : 'PROFIT ZONE · CLOSE TO BANK',
+        sub: lockReady ? '+12%+ · ARM RATCHET FLOOR' : 'PROFIT ZONE · CLOSE TO BANK',
         recommendLock: Boolean(lockReady),
       };
     } else if (pnlRatio <= -0.35 || (pnlRatio <= -0.25 && flowAgainst)) {

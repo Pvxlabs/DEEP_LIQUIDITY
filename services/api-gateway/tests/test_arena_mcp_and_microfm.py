@@ -111,3 +111,67 @@ def test_reverse_sweep_early_exit_banks_pulse_profit() -> None:
     assert dec is not None
     assert dec[0] == "CLOSE"
     assert "bank +8.5% ROE" in dec[2]
+
+
+def test_vol_adaptive_reverse_sweep_and_tight_peak_ratchet_and_choch_flip() -> None:
+    rev_pred = MicroFMPrediction(p_up=0.26, p_down=0.74, expected_move_bps=-4.8, confidence=0.74, rationale="OMFMv04 rev")
+    base_policy = {
+        "mode": "DUAL",
+        "paused": False,
+        "microfm_threshold": 0.62,
+        "tp_roe_pct": 22.0,
+        "sl_roe_pct": -18.0,
+        "flip_on_choch": True,
+    }
+
+    # 1. During active 14 bps wave (floor = 3.2 + 0.45*14 = 9.5%), +5.2% ROE is NOT prematurely clipped
+    hold_dec = decide_hot_path_action(
+        round_summary={"status": "RUNNING", "position_side": "LONG", "position_stacks": 1, "skills": []},
+        features={"unrealized_roe_pct": 5.2, "vol_15s_bps": 14.0, "delta_1s": -0.10, "smc": {}},
+        policy=base_policy,
+        pred=rev_pred,
+    )
+    assert hold_dec is None
+
+    # 2. Once ROE clears the 9.5% adaptive floor (+10.4%), reverse sweep banks profit cleanly
+    bank_dec = decide_hot_path_action(
+        round_summary={"status": "RUNNING", "position_side": "LONG", "position_stacks": 1, "skills": []},
+        features={"unrealized_roe_pct": 10.4, "vol_15s_bps": 14.0, "delta_1s": -0.25, "smc": {}},
+        policy=base_policy,
+        pred=rev_pred,
+    )
+    assert bank_dec is not None and bank_dec[0] == "CLOSE"
+
+    # 3. Tight local S1 peak-ROE ratchet closes when peak +14.0% pulls back to +10.2% (stop = 14.0 - 3.36 = 10.64%)
+    neutral_pred = MicroFMPrediction(p_up=0.52, p_down=0.48, expected_move_bps=0.5, confidence=0.52, rationale="neutral")
+    ratchet_dec = decide_hot_path_action(
+        round_summary={"status": "RUNNING", "position_side": "LONG", "position_stacks": 1, "skills": []},
+        features={"unrealized_roe_pct": 10.2, "vol_15s_bps": 11.0, "delta_1s": 0.0, "smc": {}},
+        policy=base_policy,
+        pred=neutral_pred,
+        peak_roe_pct=14.0,
+    )
+    assert ratchet_dec is not None
+    assert ratchet_dec[0] == "CLOSE"
+    assert "S1 ratchet" in ratchet_dec[2]
+
+    # 4. CHoCH_BEAR string from arena_features triggers FLIP // PIVOT when FLIP skill is READY
+    flip_dec = decide_hot_path_action(
+        round_summary={
+            "status": "RUNNING",
+            "position_side": "LONG",
+            "position_stacks": 1,
+            "skills": [{"code": "FLIP", "status": "READY"}],
+        },
+        features={
+            "unrealized_roe_pct": -2.5,
+            "vol_15s_bps": 10.0,
+            "delta_1s": -0.22,
+            "smc": {"last_internal_break": "CHoCH_BEAR", "last_internal_break_bars_ago": 1},
+        },
+        policy=base_policy,
+        pred=rev_pred,
+    )
+    assert flip_dec is not None
+    assert flip_dec[0] == "FLIP"
+    assert "1.2x pivot" in flip_dec[2]

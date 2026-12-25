@@ -123,19 +123,19 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 },
                 "aegis_roe_pct": {
                     "type": "number",
-                    "description": "ROE % drawdown trigger to deploy AEGIS (-50% loss shield).",
+                    "description": "ROE % drawdown trigger to deploy AEGIS // BUNKER (8s liquidation immunity + -65% drawdown shield +6s grace).",
                 },
                 "lock_arm_roe_pct": {
                     "type": "number",
-                    "description": "ROE % profit trigger to arm LOCK (trailing profit lock).",
+                    "description": "ROE % profit trigger to arm LOCK // RATCHET (instant 45% hard profit floor + tight 2.5%-5% ratchet trail).",
                 },
                 "overdrive_on_bos": {
                     "type": "boolean",
-                    "description": "Deploy OVERDRIVE (200x boost) when aligned internal BOS fires in profit.",
+                    "description": "Deploy OVERDRIVE (10s 2x asymmetric upside surge +12s hold extension, zero downside amplification) when aligned internal BOS fires in profit.",
                 },
                 "flip_on_choch": {
                     "type": "boolean",
-                    "description": "Deploy FLIP (instant reverse) on opposite CHoCH + MicroFM reversal.",
+                    "description": "Deploy FLIP // PIVOT (zero-slippage 1.2x counter-notional stop-&-reverse) on opposite CHoCH + MicroFM reversal.",
                 },
                 "auto_next_round": {
                     "type": "boolean",

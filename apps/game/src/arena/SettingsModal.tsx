@@ -86,10 +86,10 @@ const HOTKEYS: readonly { readonly keys: string; readonly action: string }[] = [
   { keys: 'A / ↑', action: 'Open or Stack LONG' },
   { keys: 'S / ↓', action: 'Open or Stack SHORT' },
   { keys: 'X / SPACE', action: 'Close Position Flat' },
-  { keys: '1', action: 'Overdrive 200x (8s)' },
-  { keys: '2', action: 'Aegis Shield (6s)' },
-  { keys: '3', action: 'Flip Reverse' },
-  { keys: '4', action: 'Lock Trail TP' },
+  { keys: '1', action: 'Overdrive 2x Asymmetric (10s +12s)' },
+  { keys: '2', action: 'Aegis Bunker (-65% DD + Liq Immune 8s)' },
+  { keys: '3', action: 'Flip Pivot (1.2x Counter Reverse)' },
+  { keys: '4', action: 'Lock Ratchet (45% Floor + Trail TP)' },
   { keys: 'ENTER', action: 'Start Next Round' },
 ];
 

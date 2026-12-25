@@ -407,8 +407,32 @@ export function PerpetualArena({
         triggerLaserFx('FLIP');
         pushCallout(
           `FLIPPED @ $${fmtPrice(active.mark_price)}`,
-          'REVERSE · 60s RESET',
+          '1.2x PIVOT · 60s RESET',
           'flip',
+          active.mark_price,
+        );
+      } else if (action === 'OVERDRIVE') {
+        arenaSfx.playSkill('OVERDRIVE');
+        pushCallout(
+          `OVERDRIVE @ $${fmtPrice(active.mark_price)}`,
+          '10s ASYM 2x UPSIDE · +12s',
+          'combo',
+          active.mark_price,
+        );
+      } else if (action === 'AEGIS') {
+        arenaSfx.playSkill('AEGIS');
+        pushCallout(
+          'AEGIS // BUNKER',
+          '8s LIQ IMMUNE · -65% DD',
+          'long',
+          active.mark_price,
+        );
+      } else if (action === 'LOCK') {
+        arenaSfx.playSkill('LOCK');
+        pushCallout(
+          'LOCK // RATCHET',
+          '45% PROFIT FLOOR ARMED',
+          'close-up',
           active.mark_price,
         );
       } else if (action === 'CLOSE') {
@@ -900,24 +924,33 @@ export function PerpetualArena({
 
           <section className="protocol-panel">
             <div className="protocol-heading">
-              <strong>TRADING SKILLS</strong>
-              <span>1 USE / ROUND</span>
+              <strong>TACTICAL SKILLS</strong>
+              <span>1 / RND</span>
             </div>
             <div className="protocol-grid">
               {(round?.skills ?? []).map((skill) => {
                 const clickable = isRunning && skill.status === 'READY' && busyAction === null;
+                const compactSpec =
+                  skill.code === 'OVERDRIVE'
+                    ? '10s 2x UPSIDE · +12s'
+                    : skill.code === 'AEGIS'
+                      ? '8s LIQ IMMUNE · -65%'
+                      : skill.code === 'FLIP'
+                        ? '1.2x PIVOT · 0 SLIP'
+                        : '45% FLOOR · RATCHET';
                 const statusLabel =
                   skill.status === 'ACTIVE'
                     ? skill.remaining_seconds > 0
                       ? `ACTIVE · ${skill.remaining_seconds.toFixed(1)}s`
-                      : 'ARMED'
+                      : 'RATCHET ARMED'
                     : skill.status === 'USED'
-                      ? 'USED'
-                      : skill.description;
+                      ? 'EXPENDED'
+                      : compactSpec;
                 return (
                   <button
                     key={skill.code}
                     type="button"
+                    title={skill.description}
                     className={`protocol-button${
                       skill.code === 'LOCK' && fireControl.exitAlert?.recommendLock ? ' is-lock-rec' : ''
                     }`}
@@ -925,8 +958,10 @@ export function PerpetualArena({
                     disabled={!clickable}
                     onClick={() => void sendAction(skill.code)}
                   >
-                    <strong>{skill.name}</strong>
-                    <span>KEY [{skill.hotkey}]</span>
+                    <span className="protocol-btn-top">
+                      <strong>{skill.name}</strong>
+                      <kbd className="protocol-hotkey">{skill.hotkey}</kbd>
+                    </span>
                     <small>{statusLabel}</small>
                   </button>
                 );
@@ -934,37 +969,47 @@ export function PerpetualArena({
             </div>
           </section>
 
+          <section className="arena-session-panel" aria-label="Session Net PnL">
+            <div className="session-panel-head">
+              <span>SESSION NET PnL</span>
+              <span className="session-wr-pill">
+                {(round?.stats.rounds_played ?? 0) > 0
+                  ? `${Math.round(((round?.stats.wins ?? 0) / (round?.stats.rounds_played ?? 1)) * 100)}% WR`
+                  : '0% WR'}
+              </span>
+            </div>
+            <div className="session-panel-hero">
+              <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
+                {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
+              </strong>
+              <small>
+                ${margin.toFixed(0)} · {lev}x PERP
+              </small>
+            </div>
+            <div className="session-panel-grid">
+              <div className="session-stat-cell">
+                <span>ROUNDS</span>
+                <strong>{round?.stats.rounds_played ?? 0}</strong>
+              </div>
+              <div className="session-stat-cell">
+                <span>WINS</span>
+                <strong className="txt-up">{round?.stats.wins ?? 0}</strong>
+              </div>
+              <div className="session-stat-cell">
+                <span>LOSSES</span>
+                <strong className="txt-down">{round?.stats.losses ?? 0}</strong>
+              </div>
+              <div className="session-stat-cell">
+                <span>STREAK</span>
+                <strong className={(round?.stats.win_streak ?? 0) > 0 ? 'txt-up' : ''}>
+                  {round?.stats.win_streak ?? 0}
+                </strong>
+              </div>
+            </div>
+          </section>
+
         </aside>
       </div>
-
-      {/* Bottom Cumulative Session Bar */}
-      <footer className="score-display arena-footer">
-        <div className="score-total">
-          <span>SESSION NET PnL</span>
-          <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
-            {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
-          </strong>
-          <small>${margin.toFixed(0)} USDT / {lev}x PERP</small>
-        </div>
-        <div className="score-metrics">
-          <div className="score-metric">
-            <span>ROUNDS</span>
-            <strong>{round?.stats.rounds_played ?? 0}</strong>
-          </div>
-          <div className="score-metric">
-            <span>WINS</span>
-            <strong>{round?.stats.wins ?? 0}</strong>
-          </div>
-          <div className="score-metric">
-            <span>LOSSES</span>
-            <strong>{round?.stats.losses ?? 0}</strong>
-          </div>
-          <div className="score-metric">
-            <span>WIN STREAK</span>
-            <strong>{round?.stats.win_streak ?? 0}</strong>
-          </div>
-        </div>
-      </footer>
 
       {settingsTab !== null && (
         <SettingsModal

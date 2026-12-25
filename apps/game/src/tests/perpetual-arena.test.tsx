@@ -43,31 +43,31 @@ function makeSnapshot(overrides: Partial<ArenaRoundSnapshot> = {}): ArenaRoundSn
         code: 'OVERDRIVE',
         name: 'OVERDRIVE // 100x',
         hotkey: '1',
-        description: '2x leverage boost for 8s',
+        description: '10s 2x asymmetric upside +12s hold (no downside amp)',
         status: 'READY',
         remaining_seconds: 0,
       },
       {
         code: 'AEGIS',
-        name: 'AEGIS // SHIELD',
+        name: 'AEGIS // BUNKER',
         hotkey: '2',
-        description: '-50% loss dampening + liq guard for 6s',
+        description: '8s liquidation immunity + 65% drawdown shield (+6s grace)',
         status: 'READY',
         remaining_seconds: 0,
       },
       {
         code: 'FLIP',
-        name: 'FLIP // REVERSE',
+        name: 'FLIP // PIVOT',
         hotkey: '3',
-        description: 'Instant direction flip',
+        description: 'Zero-slippage stop-&-reverse with 1.2x counter notional',
         status: 'READY',
         remaining_seconds: 0,
       },
       {
         code: 'LOCK',
-        name: 'LOCK // TRAIL TP',
+        name: 'LOCK // RATCHET',
         hotkey: '4',
-        description: 'Trailing profit lock',
+        description: 'Instant 45% profit floor + tight dynamic ratchet trail',
         status: 'READY',
         remaining_seconds: 0,
       },
@@ -161,6 +161,9 @@ describe('PerpetualArena', () => {
     await waitFor(() => {
       expect(submitAction).toHaveBeenCalledWith('round-1', 'LONG', 'tok-test');
     });
+
+    expect(document.querySelector('.arena-rail .arena-session-panel')).not.toBeNull();
+    expect(document.querySelector('.arena-footer')).toBeNull();
 
     const overdriveBtn = screen.getByRole('button', { name: /OVERDRIVE/i });
     fireEvent.click(overdriveBtn);
