@@ -154,15 +154,12 @@ def test_hot_perp_provider_loads_full_day_in_chronological_order_at_1tps(tmp_pat
     mono[0] = 11.0
     c1 = provider.get_latest_candle("ETH-USDT")
     assert c1 is not None and c1["close"] == 1501.0
-    # Gap between 00:00:02 and 01:00:00 is > 300s (3598s), so it jumps directly to 01.parquet
-    # while anchoring Open[t] == Close[t-1] (1502.0 -> 1510.0 continuous body, zero gap!)
-    mono[0] = 13.0
-    c3 = provider.get_latest_candle("ETH-USDT")
-    assert c3 is not None
-    assert c3["open"] == 1502.0
-    assert c3["close"] == 1510.0
-    assert c3["low"] == 1502.0
-    assert c3["high"] == 1510.0
+    # Gap between 00:00:02 and 01:00:00 is > max_fill_gap (3598s), so the provider selects
+    # only the longest contiguous segment (00.parquet: 3 bars) and never stitches a fake cliff!
+    mono[0] = 12.0
+    c2 = provider.get_latest_candle("ETH-USDT")
+    assert c2 is not None
+    assert c2["close"] == 1502.0
 
 
 def test_hot_perp_fills_short_quiet_seconds_with_flat_carry_forward_bars(tmp_path: Path) -> None:
@@ -223,10 +220,12 @@ def test_hot_perp_skips_long_recorder_outage_gaps_without_flatline(tmp_path: Pat
     )
     target_dir.mkdir(parents=True, exist_ok=True)
     base_ns = 1_797_984_000_000_000_000
-    # Active trade at t=0s, then 44s recorder/WS dropout, next trade at t=45s
+    # Segment A (1 bar at t=0s), then 44s dropout, then Segment B (3 contiguous bars at t=45..47s)
     rows = [
         (base_ns, base_ns, "bitget", "perp", "ETH", 1510.87, 12.0, -1),
         (base_ns + 45_000_000_000, base_ns + 45_000_000_000, "bitget", "perp", "ETH", 1508.01, 2.1, -1),
+        (base_ns + 46_000_000_000, base_ns + 46_000_000_000, "bitget", "perp", "ETH", 1508.50, 3.0, 1),
+        (base_ns + 47_000_000_000, base_ns + 47_000_000_000, "bitget", "perp", "ETH", 1509.10, 4.0, 1),
     ]
     table = pa.table(
         {
@@ -249,11 +248,10 @@ def test_hot_perp_skips_long_recorder_outage_gaps_without_flatline(tmp_path: Pat
         clock=lambda: BASE_TIME,
         monotonic_clock=lambda: mono[0],
     )
-    mono[0] = 1.0
+    mono[0] = 2.0
     candles = provider.get_recent_candles("ETH-USDT", count=10)
-    # 44s gap (> 5s default) is skipped instead of synthesizing 44 flat zero-vol bars
-    assert len(candles) == 2
-    assert candles[0]["close"] == 1510.87
-    assert candles[1]["open"] == 1510.87
-    assert candles[1]["close"] == 1508.01
-    assert candles[1]["volume"] == 2.1
+    # Selects only the longest contiguous segment (t=45..47s) with zero dropout cliff
+    assert len(candles) == 3
+    assert candles[0]["open"] == 1508.01 and candles[0]["close"] == 1508.01
+    assert candles[1]["open"] == 1508.01 and candles[1]["close"] == 1508.50
+    assert candles[2]["open"] == 1508.50 and candles[2]["close"] == 1509.10

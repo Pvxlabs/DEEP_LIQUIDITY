@@ -235,29 +235,32 @@ class HotParquetPerpMarketProvider:
                     else:
                         entry[7] = float(entry[7]) + s_f
 
-        # Step 2: Emit continuous exchange-standard 1s K-lines:
-        # - Carry-forward brief quiet 1s pauses (up to max_fill_gap, default 5s)
-        #   with O=H=L=C=prev_close, vol=0; skip longer recorder/WS dropouts so
-        #   60s arena rounds never freeze on a dead zero-volume flatline.
-        # - Anchor Open[t] = Close[t-1] and expand High/Low to include Open[t]
-        bars: list[_PerpBar] = []
+        # Step 2: Partition into strictly continuous 1s segments (never stitch across
+        # recorder/WS dropouts > max_fill_gap, which would create artificial price cliffs!)
+        # and select the longest uninterrupted continuous segment.
         max_fill_gap = self._max_fill_gap_seconds
+        segments: list[list[_PerpBar]] = []
+        current_seg: list[_PerpBar] = []
         prev_bucket: int | None = None
         prev_close: Decimal | None = None
         prev_side: TradeSide = TradeSide.BUY
 
         for b_idx in sorted(buckets.keys()):
-            if len(bars) >= self._max_bars:
-                break
             entry = buckets[b_idx]
 
             if prev_bucket is not None and prev_close is not None:
                 gap = b_idx - prev_bucket - 1
-                if 0 < gap <= max_fill_gap:
+                if gap > max_fill_gap:
+                    # Recorder dropout detected: seal current segment and start fresh
+                    if current_seg:
+                        segments.append(current_seg)
+                    current_seg = []
+                    prev_close = None
+                elif gap > 0:
                     for fill_b in range(prev_bucket + 1, b_idx):
-                        if len(bars) >= self._max_bars:
+                        if len(current_seg) >= self._max_bars:
                             break
-                        bars.append(
+                        current_seg.append(
                             _PerpBar(
                                 ts_ns=fill_b * bucket_ns,
                                 open_price=prev_close,
@@ -270,8 +273,10 @@ class HotParquetPerpMarketProvider:
                                 side=prev_side,
                             )
                         )
-                    if len(bars) >= self._max_bars:
-                        break
+
+            if len(current_seg) >= self._max_bars:
+                prev_bucket = b_idx
+                continue
 
             first_p = Decimal(f"{float(entry[1]):.8f}").normalize()
             trade_high = Decimal(f"{float(entry[2]):.8f}").normalize()
@@ -286,7 +291,7 @@ class HotParquetPerpMarketProvider:
             low_p = min(open_p, trade_low)
             bar_side = TradeSide.BUY if buy_v >= sell_v else TradeSide.SELL
 
-            bars.append(
+            current_seg.append(
                 _PerpBar(
                     ts_ns=b_idx * bucket_ns,
                     open_price=open_p,
@@ -303,7 +308,11 @@ class HotParquetPerpMarketProvider:
             prev_close = close_p
             prev_side = bar_side
 
-        result = tuple(bars)
+        if current_seg:
+            segments.append(current_seg)
+
+        best_seg = max(segments, key=len) if segments else []
+        result = tuple(best_seg[: self._max_bars])
         with self._lock:
             self._bars_by_symbol[normalized] = result
             self._source_path_by_symbol[normalized] = parquet_paths[0]
