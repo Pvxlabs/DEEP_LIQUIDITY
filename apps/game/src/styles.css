@@ -1249,32 +1249,32 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-level-tag.tag-entry {
-  background: rgba(13, 17, 19, 0.95);
-  border: 1.5px solid #e9e7de;
-  color: #e9e7de;
+  background: rgba(13, 17, 19, 0.52);
+  border: 1px solid rgba(233, 231, 222, 0.55);
+  color: rgba(233, 231, 222, 0.9);
   font-size: 0.74rem;
   font-weight: 900;
   letter-spacing: 0.05em;
   padding: 0.2rem 0.56rem;
   border-radius: 0;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 12px rgba(233, 231, 222, 0.25);
+  box-shadow: none;
   transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 4;
 }
 
 .arena-level-tag.tag-entry.is-long {
-  background: rgba(13, 24, 10, 0.95);
-  border-color: #c8ff3d;
-  color: #c8ff3d;
-  box-shadow: 0 0 14px rgba(200, 255, 61, 0.32);
+  background: rgba(13, 24, 10, 0.52);
+  border-color: rgba(200, 255, 61, 0.58);
+  color: rgba(200, 255, 61, 0.9);
+  box-shadow: none;
 }
 
 .arena-level-tag.tag-entry.is-short {
-  background: rgba(34, 12, 10, 0.95);
-  border-color: #ff5d45;
-  color: #ff5d45;
-  box-shadow: 0 0 14px rgba(255, 93, 69, 0.34);
+  background: rgba(34, 12, 10, 0.52);
+  border-color: rgba(255, 93, 69, 0.58);
+  color: rgba(255, 93, 69, 0.9);
+  box-shadow: none;
 }
 
 .arena-level-tag.tag-entry.tag-cost {
@@ -1288,25 +1288,27 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 @keyframes arenaCostPulse {
   0% {
-    transform: translateY(-50%) scale(1.12);
-    box-shadow: 0 0 24px rgba(250, 204, 21, 0.9);
+    transform: translateY(-50%) scale(1.1);
   }
   100% {
     transform: translateY(-50%) scale(1);
-    box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
   }
 }
 
 .arena-level-tag.tag-tp {
-  background: rgba(13, 24, 10, 0.92);
-  border: 1px solid rgba(200, 255, 61, 0.65);
-  color: #c8ff3d;
+  background: rgba(13, 24, 10, 0.48);
+  border: 1px solid rgba(200, 255, 61, 0.48);
+  border-radius: 0;
+  color: rgba(200, 255, 61, 0.88);
+  box-shadow: none;
 }
 
 .arena-level-tag.tag-liq {
-  background: rgba(34, 12, 10, 0.92);
-  border: 1px solid rgba(255, 93, 69, 0.65);
-  color: #ff5d45;
+  background: rgba(34, 12, 10, 0.48);
+  border: 1px solid rgba(255, 93, 69, 0.48);
+  border-radius: 0;
+  color: rgba(255, 93, 69, 0.88);
+  box-shadow: none;
 }
 
 /* Settlement Overlay on Chart */
@@ -1879,8 +1881,8 @@ body,
   inset: 0;
   border-radius: 50%;
   border: 1.5px dashed var(--reticle-color);
-  opacity: 0.85;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--reticle-color) 40%, transparent);
+  opacity: 0.52;
+  box-shadow: none;
   animation: sniperSpin 9s linear infinite;
 }
 
@@ -1896,6 +1898,8 @@ body,
   inset: 13px;
   border-radius: 50%;
   border: 1.5px solid var(--reticle-color);
+  opacity: 0.55;
+  box-shadow: none;
   animation: sniperPulse 1.5s ease-in-out infinite;
 }
 
@@ -1903,7 +1907,7 @@ body,
 .sniper-cross-v {
   position: absolute;
   background: var(--reticle-color);
-  opacity: 0.85;
+  opacity: 0.48;
 }
 
 .sniper-cross-h {
@@ -1926,11 +1930,12 @@ body,
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 0 8px var(--reticle-color), 0 0 14px var(--reticle-color);
+  background: var(--reticle-color);
+  opacity: 0.72;
+  box-shadow: none;
   transform: translate(-50%, -50%);
 }
 
@@ -1944,11 +1949,12 @@ body,
   font-size: 0.56rem;
   font-weight: 900;
   letter-spacing: 0.1em;
-  color: var(--reticle-color);
-  background: rgba(10, 14, 16, 0.92);
-  border: 1px solid color-mix(in srgb, var(--reticle-color) 55%, transparent);
+  color: color-mix(in srgb, var(--reticle-color) 85%, transparent);
+  background: rgba(10, 14, 16, 0.52);
+  border: 1px solid color-mix(in srgb, var(--reticle-color) 40%, transparent);
   padding: 0.08rem 0.34rem;
   border-radius: 0;
+  box-shadow: none;
 }
 
 .sniper-reticle.reticle-fire .sniper-ring-inner {
@@ -1963,8 +1969,9 @@ body,
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 2.5px solid var(--reticle-color);
-  box-shadow: 0 0 18px var(--reticle-color);
+  border: 2px solid var(--reticle-color);
+  opacity: 0.65;
+  box-shadow: none;
   transform: translate(-50%, -50%);
   animation: sniperShockwave 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -1991,8 +1998,8 @@ body,
 }
 
 @keyframes sniperPulse {
-  0%, 100% { transform: scale(0.92); opacity: 0.72; }
-  50% { transform: scale(1.1); opacity: 1; }
+  0%, 100% { transform: scale(0.92); opacity: 0.42; }
+  50% { transform: scale(1.08); opacity: 0.68; }
 }
 
 @keyframes sniperShockwave {
@@ -2031,11 +2038,11 @@ body,
   white-space: nowrap;
   padding: 0.24rem 0.58rem;
   border-radius: 0;
-  background: rgba(10, 14, 16, 0.94);
-  border: 1.5px solid currentColor;
+  background: rgba(10, 14, 16, 0.58);
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  text-shadow: 0 0 10px currentColor;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+  text-shadow: none;
+  box-shadow: none;
   animation: sniperCalloutFloat 1020ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -2064,7 +2071,7 @@ body,
 
 .sniper-callout.callout-combo {
   color: #ffd74a;
-  box-shadow: 0 0 22px rgba(255, 215, 74, 0.35);
+  box-shadow: none;
 }
 
 .sniper-callout.callout-flip {

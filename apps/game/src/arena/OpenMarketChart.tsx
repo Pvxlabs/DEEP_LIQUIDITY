@@ -339,24 +339,14 @@ export function OpenMarketChart({
           {entryY !== null && (
             <g className="arena-cost-line-group">
               <line
-                className="arena-cost-line-glow"
-                x1={0}
-                y1={entryY}
-                x2={plotW}
-                y2={entryY}
-                stroke={costLineColor}
-                strokeWidth={isAvgCost ? '6.5' : '5'}
-                strokeOpacity={isAvgCost ? '0.26' : '0.18'}
-                vectorEffect="non-scaling-stroke"
-              />
-              <line
                 className="arena-cost-line-core"
                 x1={0}
                 y1={entryY}
                 x2={plotW}
                 y2={entryY}
                 stroke={costLineColor}
-                strokeWidth={isAvgCost ? '2.4' : '2'}
+                strokeWidth={isAvgCost ? '1.8' : '1.5'}
+                strokeOpacity="0.72"
                 strokeDasharray={isAvgCost ? '8 3' : '6 4'}
                 vectorEffect="non-scaling-stroke"
               />
