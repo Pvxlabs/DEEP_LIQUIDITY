@@ -190,3 +190,60 @@ def test_50x_base_leverage_and_overdrive_boost_to_100x() -> None:
         market_provider=provider,
     )
     assert r_od.effective_leverage == 100
+
+
+def test_arena_250ms_polling_does_not_duplicate_1s_candles() -> None:
+    now = [500.0]
+    engine = PerpetualArenaEngine(monotonic_clock=lambda: now[0])
+    user_id = uuid4()
+
+    class _CandleStub(_StubPerpProvider):
+        def __init__(self) -> None:
+            super().__init__(1500.0, 0.25)
+            self.sec = 0
+
+        def get_recent_candles(self, symbol: str, count: int = 48):
+            return [
+                {
+                    "open": 1500.0,
+                    "high": 1500.5,
+                    "low": 1499.5,
+                    "close": 1500.0,
+                    "flow": 0.25,
+                    "volume": 2.0,
+                    "ts_ns": 1_797_984_000_000_000_000,
+                    "timestamp": "2026-12-23T00:00:00+00:00",
+                }
+            ]
+
+        def get_latest_candle(self, symbol: str):
+            ts_ns = 1_797_984_000_000_000_000 + self.sec * 1_000_000_000
+            return {
+                "open": 1500.0 + self.sec,
+                "high": 1500.5 + self.sec,
+                "low": 1499.5 + self.sec,
+                "close": 1500.0 + self.sec,
+                "flow": 0.25,
+                "volume": 2.0,
+                "ts_ns": ts_ns,
+                "timestamp": f"2026-12-23T00:00:0{self.sec}+00:00",
+            }
+
+    provider = _CandleStub()
+    r = engine.start_round(
+        user_id=user_id, symbol="ETH-USDT", initial_margin=10.0, base_leverage=100, market_provider=provider
+    )
+    assert len(r.history) == 1
+
+    # Poll 4 times within the same 1s bar (250ms cadence) -> still 1 bar
+    for dt in (0.25, 0.50, 0.75):
+        now[0] = 500.0 + dt
+        r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+        assert len(r.history) == 1
+
+    # Advance to next 1s bar -> appends exactly 1 new bar
+    provider.sec = 1
+    now[0] = 501.0
+    r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+    assert len(r.history) == 2
+    assert r.history[-1].close == 1501.0

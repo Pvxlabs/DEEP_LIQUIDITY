@@ -199,6 +199,8 @@ class _ArenaRoundRecord:
     trailing_lock_armed: bool = False
     trailing_peak_pnl: float | None = None
     history: list[ArenaTickPoint] = field(default_factory=list)
+    last_bar_ts_ns: int | None = None
+    last_tick_sec: int | None = None
     events: list[ArenaEventItem] = field(default_factory=list)
     settled_in_stats: bool = False
 
@@ -234,11 +236,16 @@ class PerpetualArenaEngine:
         now_iso = datetime.now(UTC).isoformat()
 
         history: list[ArenaTickPoint] = []
+        last_bar_ts_ns: int | None = None
         get_recent_candles = getattr(market_provider, "get_recent_candles", None)
         if callable(get_recent_candles):
             try:
-                for c in get_recent_candles(normalized_symbol, count=48):
+                recent = list(get_recent_candles(normalized_symbol, count=48))
+                for c in recent:
                     cl = float(c["close"])
+                    c_ts_ns = c.get("ts_ns")
+                    if c_ts_ns is not None:
+                        last_bar_ts_ns = int(c_ts_ns)
                     history.append(
                         ArenaTickPoint(
                             price=cl,
@@ -248,11 +255,12 @@ class PerpetualArenaEngine:
                             close=cl,
                             flow=float(c["flow"]),
                             volume=float(c.get("volume", 0.0)),
-                            timestamp=now_iso,
+                            timestamp=str(c.get("timestamp") or now_iso),
                         )
                     )
             except Exception:
                 history = []
+                last_bar_ts_ns = None
         if not history:
             get_recent_bars = getattr(market_provider, "get_recent_bars", None)
             if callable(get_recent_bars):
@@ -310,6 +318,8 @@ class PerpetualArenaEngine:
                 last_flow=flow,
                 dimensions=dims,
                 history=history[-60:],
+                last_bar_ts_ns=last_bar_ts_ns,
+                last_tick_sec=int(now_mono),
             )
             self._append_event(
                 record,
@@ -564,8 +574,12 @@ class PerpetualArenaEngine:
                 candle = get_latest_candle(record.symbol)
             except Exception:
                 candle = None
+        tick_sec = int(now_mono)
         if candle is not None:
             cl = float(candle["close"])
+            bar_ts_ns_raw = candle.get("ts_ns")
+            bar_ts_ns = int(bar_ts_ns_raw) if bar_ts_ns_raw is not None else None
+            ts_iso = str(candle.get("timestamp") or now_iso)
             point = ArenaTickPoint(
                 price=cl,
                 open=float(candle["open"]),
@@ -574,21 +588,42 @@ class PerpetualArenaEngine:
                 close=cl,
                 flow=float(candle["flow"]),
                 volume=float(candle.get("volume", 0.0)),
-                timestamp=now_iso,
+                timestamp=ts_iso,
             )
+            if bar_ts_ns is not None and record.history and record.last_bar_ts_ns == bar_ts_ns:
+                record.history[-1] = point
+            else:
+                record.history.append(point)
+                record.last_bar_ts_ns = bar_ts_ns
+                record.last_tick_sec = tick_sec
         else:
-            prev_close = record.history[-1].close if record.history else price
-            point = ArenaTickPoint(
-                price=price,
-                open=prev_close,
-                high=max(prev_close, price),
-                low=min(prev_close, price),
-                close=price,
-                flow=flow,
-                volume=0.0,
-                timestamp=now_iso,
-            )
-        record.history.append(point)
+            if record.history and record.last_tick_sec == tick_sec:
+                prev = record.history[-1]
+                record.history[-1] = ArenaTickPoint(
+                    price=price,
+                    open=prev.open,
+                    high=max(prev.high, price),
+                    low=min(prev.low, price),
+                    close=price,
+                    flow=flow,
+                    volume=prev.volume,
+                    timestamp=prev.timestamp,
+                )
+            else:
+                prev_close = record.history[-1].close if record.history else price
+                record.history.append(
+                    ArenaTickPoint(
+                        price=price,
+                        open=prev_close,
+                        high=max(prev_close, price),
+                        low=min(prev_close, price),
+                        close=price,
+                        flow=flow,
+                        volume=0.0,
+                        timestamp=now_iso,
+                    )
+                )
+                record.last_tick_sec = tick_sec
         if len(record.history) > 60:
             record.history = record.history[-60:]
 

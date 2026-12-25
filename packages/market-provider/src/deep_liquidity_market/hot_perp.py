@@ -83,9 +83,10 @@ class HotParquetPerpMarketProvider:
         *,
         parquet_root: str | Path | None = None,
         venue: str | None = None,
+        replay_date: str | None = None,
         ticks_per_second: float | None = None,
         bucket_seconds: int = 1,
-        max_bars: int = 3600,
+        max_bars: int = 86400,
         clock: Callable[[], datetime] | None = None,
         monotonic_clock: Callable[[], float] | None = None,
     ) -> None:
@@ -99,7 +100,9 @@ class HotParquetPerpMarketProvider:
             or os.getenv("DEEP_HOT_PARQUET_VENUE")
             or DEFAULT_HOT_VENUE
         ).strip().lower()
-        tps = ticks_per_second if ticks_per_second is not None else float(os.getenv("DEEP_HOT_PARQUET_TPS", "4.0"))
+        raw_date = replay_date if replay_date is not None else os.getenv("DEEP_HOT_PARQUET_DATE", "")
+        self._replay_date = raw_date.strip() or None
+        tps = ticks_per_second if ticks_per_second is not None else float(os.getenv("DEEP_HOT_PARQUET_TPS", "1.0"))
         self._ticks_per_second = max(0.1, float(tps))
         self._bucket_ns = max(1, int(bucket_seconds)) * 1_000_000_000
         self._max_bars = max(32, int(max_bars))
@@ -109,6 +112,7 @@ class HotParquetPerpMarketProvider:
         self._lock = threading.Lock()
         self._bars_by_symbol: dict[str, tuple[_PerpBar, ...]] = {}
         self._source_path_by_symbol: dict[str, Path] = {}
+        self._source_files_by_symbol: dict[str, tuple[Path, ...]] = {}
         self._engine = MarketStateEngine()
 
     @property
@@ -124,7 +128,12 @@ class HotParquetPerpMarketProvider:
         self._load_bars(normalized)
         return self._source_path_by_symbol.get(normalized)
 
-    def _find_latest_parquet(self, base_asset: str) -> Path | None:
+    def source_files_for(self, symbol: str) -> tuple[Path, ...]:
+        normalized = _normalize_symbol(symbol)
+        self._load_bars(normalized)
+        return self._source_files_by_symbol.get(normalized, ())
+
+    def _find_day_parquets(self, base_asset: str) -> list[Path]:
         symbol_dir = (
             self._root
             / f"venue={self._venue}"
@@ -133,17 +142,22 @@ class HotParquetPerpMarketProvider:
             / f"symbol={base_asset}"
         )
         if not symbol_dir.is_dir():
-            return None
+            return []
+        if self._replay_date:
+            target_dir = symbol_dir / f"date={self._replay_date}"
+            if target_dir.is_dir():
+                files = [p for p in sorted(target_dir.glob("*.parquet")) if p.stat().st_size > 0]
+                if files:
+                    return files
         date_dirs = sorted(
             (p for p in symbol_dir.iterdir() if p.is_dir() and p.name.startswith("date=")),
             reverse=True,
         )
         for date_dir in date_dirs:
-            files = sorted(date_dir.glob("*.parquet"), reverse=True)
-            for candidate in files:
-                if candidate.stat().st_size > 0:
-                    return candidate
-        return None
+            files = [p for p in sorted(date_dir.glob("*.parquet")) if p.stat().st_size > 0]
+            if files:
+                return files
+        return []
 
     def _load_bars(self, symbol: str) -> tuple[_PerpBar, ...]:
         normalized = _normalize_symbol(symbol)
@@ -153,20 +167,10 @@ class HotParquetPerpMarketProvider:
                 return cached
 
         base = _base_asset(normalized)
-        parquet_path = self._find_latest_parquet(base)
-        if parquet_path is None:
+        parquet_paths = self._find_day_parquets(base)
+        if not parquet_paths:
             logger.warning("No /hot perp parquet found for %s under %s", normalized, self._root)
             return ()
-
-        # Use ParquetFile directly to avoid pyarrow Hive-partition schema merging
-        # conflicts between directory partition names (venue=bitget) and file columns.
-        table = pq.ParquetFile(parquet_path).read(
-            columns=["exch_ts_ns", "price", "size", "side"],
-        )
-        ts_col = table["exch_ts_ns"].to_pylist()
-        price_col = table["price"].to_pylist()
-        size_col = table["size"].to_pylist()
-        side_col = table["side"].to_pylist()
 
         bars: list[_PerpBar] = []
         current_bucket: int | None = None
@@ -177,55 +181,68 @@ class HotParquetPerpMarketProvider:
         buy_vol = _ZERO
         sell_vol = _ZERO
 
-        for ts_ns, raw_price, raw_size, raw_side in zip(
-            ts_col, price_col, size_col, side_col, strict=False
-        ):
-            if ts_ns is None or raw_price is None or raw_size is None:
-                continue
-            price_dec = Decimal(f"{float(raw_price):.8f}").normalize()
-            size_dec = Decimal(f"{abs(float(raw_size)):.8f}").normalize()
-            if price_dec <= _ZERO:
-                continue
-            bucket = int(ts_ns) // self._bucket_ns
-            if current_bucket is not None and bucket != current_bucket:
-                total = buy_vol + sell_vol
-                bar_side = TradeSide.BUY if buy_vol >= sell_vol else TradeSide.SELL
-                bars.append(
-                    _PerpBar(
-                        ts_ns=current_bucket * self._bucket_ns,
-                        open_price=open_price,
-                        high_price=high_price,
-                        low_price=low_price,
-                        price=last_price,
-                        buy_vol=buy_vol,
-                        sell_vol=sell_vol,
-                        total_vol=total,
-                        side=bar_side,
-                    )
-                )
-                if len(bars) >= self._max_bars:
-                    break
-                open_price = price_dec
-                high_price = price_dec
-                low_price = price_dec
-                buy_vol = _ZERO
-                sell_vol = _ZERO
-            elif current_bucket is None:
-                open_price = price_dec
-                high_price = price_dec
-                low_price = price_dec
-            else:
-                if price_dec > high_price:
-                    high_price = price_dec
-                if price_dec < low_price:
-                    low_price = price_dec
+        # Use ParquetFile directly to avoid pyarrow Hive-partition schema merging
+        # conflicts between directory partition names (venue=bitget) and file columns.
+        for parquet_path in parquet_paths:
+            if len(bars) >= self._max_bars:
+                break
+            table = pq.ParquetFile(parquet_path).read(
+                columns=["exch_ts_ns", "price", "size", "side"],
+            )
+            ts_col = table["exch_ts_ns"].to_pylist()
+            price_col = table["price"].to_pylist()
+            size_col = table["size"].to_pylist()
+            side_col = table["side"].to_pylist()
 
-            current_bucket = bucket
-            last_price = price_dec
-            if raw_side is not None and int(raw_side) >= 0:
-                buy_vol += size_dec
-            else:
-                sell_vol += size_dec
+            for ts_ns, raw_price, raw_size, raw_side in zip(
+                ts_col, price_col, size_col, side_col, strict=False
+            ):
+                if ts_ns is None or raw_price is None or raw_size is None:
+                    continue
+                price_dec = Decimal(f"{float(raw_price):.8f}").normalize()
+                size_dec = Decimal(f"{abs(float(raw_size)):.8f}").normalize()
+                if price_dec <= _ZERO:
+                    continue
+                bucket = int(ts_ns) // self._bucket_ns
+                if current_bucket is not None and bucket != current_bucket:
+                    total = buy_vol + sell_vol
+                    bar_side = TradeSide.BUY if buy_vol >= sell_vol else TradeSide.SELL
+                    bars.append(
+                        _PerpBar(
+                            ts_ns=current_bucket * self._bucket_ns,
+                            open_price=open_price,
+                            high_price=high_price,
+                            low_price=low_price,
+                            price=last_price,
+                            buy_vol=buy_vol,
+                            sell_vol=sell_vol,
+                            total_vol=total,
+                            side=bar_side,
+                        )
+                    )
+                    if len(bars) >= self._max_bars:
+                        break
+                    open_price = price_dec
+                    high_price = price_dec
+                    low_price = price_dec
+                    buy_vol = _ZERO
+                    sell_vol = _ZERO
+                elif current_bucket is None:
+                    open_price = price_dec
+                    high_price = price_dec
+                    low_price = price_dec
+                else:
+                    if price_dec > high_price:
+                        high_price = price_dec
+                    if price_dec < low_price:
+                        low_price = price_dec
+
+                current_bucket = bucket
+                last_price = price_dec
+                if raw_side is not None and int(raw_side) >= 0:
+                    buy_vol += size_dec
+                else:
+                    sell_vol += size_dec
 
         if current_bucket is not None and len(bars) < self._max_bars and last_price > _ZERO:
             total = buy_vol + sell_vol
@@ -247,18 +264,21 @@ class HotParquetPerpMarketProvider:
         result = tuple(bars)
         with self._lock:
             self._bars_by_symbol[normalized] = result
-            self._source_path_by_symbol[normalized] = parquet_path
+            self._source_path_by_symbol[normalized] = parquet_paths[0]
+            self._source_files_by_symbol[normalized] = tuple(parquet_paths)
         logger.info(
-            "Loaded %d perpetual futures bars for %s from %s",
+            "Loaded %d perpetual futures 1s bars for %s from %d files in %s",
             len(result),
             normalized,
-            parquet_path,
+            len(parquet_paths),
+            parquet_paths[0].parent,
         )
         return result
 
     def _current_index(self, bars: tuple[_PerpBar, ...]) -> int:
         elapsed = max(0.0, self._monotonic_clock() - self._start_monotonic)
-        return int(elapsed * self._ticks_per_second) % len(bars)
+        base_offset = 60 if len(bars) > 60 else 0
+        return (base_offset + int(elapsed * self._ticks_per_second)) % len(bars)
 
     def _window_bars(self, symbol: str, window: int = 24) -> tuple[_PerpBar, ...]:
         bars = self._load_bars(symbol)
@@ -272,9 +292,10 @@ class HotParquetPerpMarketProvider:
         return bars[start:] + bars[: idx + 1]
 
 
-    def _bar_to_candle(self, bar: _PerpBar) -> dict[str, float]:
+    def _bar_to_candle(self, bar: _PerpBar) -> dict[str, float | int | str]:
         total = bar.buy_vol + bar.sell_vol
         flow = float((bar.buy_vol - bar.sell_vol) / total) if total > _ZERO else 0.0
+        ts_iso = datetime.fromtimestamp(bar.ts_ns / 1_000_000_000, tz=UTC).isoformat()
         return {
             "open": float(bar.open_price),
             "high": float(bar.high_price),
@@ -282,6 +303,8 @@ class HotParquetPerpMarketProvider:
             "close": float(bar.price),
             "flow": max(-1.0, min(1.0, flow)),
             "volume": float(total),
+            "ts_ns": bar.ts_ns,
+            "timestamp": ts_iso,
         }
 
     def get_recent_bars(self, symbol: str, count: int = 30) -> list[tuple[float, float]]:
