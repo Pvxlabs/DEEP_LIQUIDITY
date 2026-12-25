@@ -168,7 +168,9 @@ describe('PerpetualArena', () => {
       expect(submitAction).toHaveBeenCalledWith('round-1', 'OVERDRIVE', 'tok-test');
     });
 
-    const nextButtons = await screen.findAllByRole('button', { name: /NEXT ROUND/i });
+    const nextButtons = await screen.findAllByRole('button', { name: /^NEXT ROUND$/i });
+    expect(nextButtons.length).toBeGreaterThan(0);
+    expect(document.querySelector('.arena-settle-quip')?.textContent?.length).toBeGreaterThan(10);
     fireEvent.click(nextButtons[0]);
     await waitFor(() => {
       expect(startRound).toHaveBeenCalledTimes(2);

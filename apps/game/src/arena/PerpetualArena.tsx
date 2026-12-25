@@ -35,6 +35,68 @@ const fmtPrice = (val: number) =>
 
 const fmtSignedUsd = (val: number) => `${val >= 0 ? '+' : '-'}$${Math.abs(val).toFixed(2)}`;
 
+function pickSettlementQuip(round: ArenaRoundSnapshot): string {
+  const key = `${round.round_id}:${round.round_number}`;
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+
+  if (round.status === 'WIN') {
+    if (round.end_reason === 'TARGET_HIT') {
+      const pool = [
+        "Clean headshot. The orderbook didn't even see you coming.",
+        '100% target bagged. Market makers would like a word with you.',
+        'Surgical snipe. Take a bow and reload the clip.',
+      ];
+      return pool[h % pool.length];
+    }
+    if (round.stats.win_streak >= 3) {
+      const pool = [
+        "You're on a heater — liquidity pools are filing a restraining order.",
+        'Hot hand unlocked. Somebody check this sniper scope.',
+        'Another green print. Making 100x look suspiciously relaxing.',
+      ];
+      return pool[h % pool.length];
+    }
+    if (round.net_pnl < Math.max(0.5, round.initial_margin * 0.15)) {
+      const pool = [
+        'Coffee money secured. Hey, green is green.',
+        'Barely grazed it, still counts in the win column.',
+        'Pocket change looted before the buzzer. Smooth.',
+      ];
+      return pool[h % pool.length];
+    }
+    const pool = [
+      'Market makers just paid for your coffee. Smooth exit.',
+      '60 seconds, clean loot, zero sweat. Nice work.',
+      'Bagged and tagged before the bell. Wallet approves.',
+      'In, out, paid. Exactly how a 60s snipe should look.',
+    ];
+    return pool[h % pool.length];
+  }
+
+  if (round.end_reason === 'LIQUIDATED') {
+    const pool = [
+      'Leverage giveth, leverage taketh away. Dust off the scope.',
+      'Wicked out by a rogue candle. Revenge round?',
+      'Margin vanished at light speed. Fresh clip is ready below.',
+    ];
+    return pool[h % pool.length];
+  }
+  if (round.trade_count === 0) {
+    return '60 seconds of intense staring contest. Pull the trigger next round!';
+  }
+  const pool = [
+    'Market borrowed your lunch money. Go get it back.',
+    'Wrong side of the 1s chop. Shake it off and re-aim.',
+    'Close, no cigar. Next 60 seconds look way juicier.',
+    'Tuition paid to the orderbook gods. Ready when you are.',
+  ];
+  return pool[h % pool.length];
+}
+
 function splitActorPrefix(msg: string): { actor: string | null; kind: 's1' | 's2' | 'other'; body: string } {
   if (!msg.startsWith('[')) {
     return { actor: null, kind: 'other', body: msg };
@@ -104,6 +166,7 @@ export function PerpetualArena({
   );
   const laserTimerRef = useRef<number | null>(null);
   const prevStatusRef = useRef<string | null>(null);
+  const settledSfxKeyRef = useRef<string | null>(null);
   const roundRef = useRef<ArenaRoundSnapshot | null>(null);
   roundRef.current = round;
 
@@ -128,11 +191,18 @@ export function PerpetualArena({
 
   useEffect(() => {
     const status = round?.status ?? null;
-    if (prevStatusRef.current === 'RUNNING' && (status === 'WIN' || status === 'LOSS')) {
+    const settleKey = round ? `${round.round_id}:${round.round_number}:${status}` : null;
+    if (
+      round &&
+      (status === 'WIN' || status === 'LOSS') &&
+      settledSfxKeyRef.current !== settleKey &&
+      prevStatusRef.current === 'RUNNING'
+    ) {
+      settledSfxKeyRef.current = settleKey;
       arenaSfx.playSettlement(status === 'WIN');
     }
     prevStatusRef.current = status;
-  }, [round?.status]);
+  }, [round]);
 
   const toggleSfx = useCallback(() => {
     setSfxMuted((prev) => {
@@ -253,6 +323,16 @@ export function PerpetualArena({
                 flipped ? 'flip' : sideNow === 'LONG' ? 'long' : 'short',
                 next.mark_price,
               );
+            } else if (
+              prev &&
+              prev.round_id === next.round_id &&
+              prev.position_side !== 'FLAT' &&
+              next.position_side === 'FLAT' &&
+              next.status === 'RUNNING' &&
+              busyActionRef.current === null
+            ) {
+              const pnlDelta = (next.stats.cumulative_pnl - prev.stats.cumulative_pnl) || (next.balance - prev.balance);
+              arenaSfx.playClose(pnlDelta >= 0);
             }
             setRound(next);
           })
@@ -568,27 +648,32 @@ export function PerpetualArena({
 
               {round && round.status !== 'RUNNING' && (
                 <div className={`arena-settlement-overlay ${round.status === 'WIN' ? 'is-win' : 'is-loss'}`}>
-                  <p className="arena-settle-kicker">
-                    ROUND #{String(round.round_number).padStart(2, '0')} · {round.end_reason}
-                  </p>
-                  <h2>
-                    {round.status === 'WIN'
-                      ? `VICTORY · ${fmtSignedUsd(round.net_pnl)}`
-                      : `ROUND LOST · ${fmtSignedUsd(round.net_pnl)}`}
-                  </h2>
-                  <div className="arena-settle-metrics">
-                    <span>FINAL EQUITY: ${round.equity.toFixed(2)}</span>
-                    <span>PEAK PnL: {fmtSignedUsd(round.peak_pnl)}</span>
-                    <span>TRADES: {round.trade_count}</span>
+                  <div className="arena-settle-core">
+                    <p className="arena-settle-kicker">
+                      ROUND #{String(round.round_number).padStart(2, '0')} · {round.end_reason}
+                    </p>
+                    <h2>
+                      {round.status === 'WIN'
+                        ? `VICTORY · ${fmtSignedUsd(round.net_pnl)}`
+                        : `ROUND LOST · ${fmtSignedUsd(round.net_pnl)}`}
+                    </h2>
+                    <p className="arena-settle-quip">{pickSettlementQuip(round)}</p>
+                    <div className="arena-settle-metrics">
+                      <span>FINAL EQUITY: ${round.equity.toFixed(2)}</span>
+                      <span>PEAK PnL: {fmtSignedUsd(round.peak_pnl)}</span>
+                      <span>TRADES: {round.trade_count}</span>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    className="arena-next-btn"
-                    disabled={busyAction !== null}
-                    onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
-                  >
-                    {busyAction === 'START' ? 'LAUNCHING...' : `NEXT ROUND ($${marginChoice} · ${leverageChoice}x) [ENTER]`}
-                  </button>
+                  <div className="arena-settle-footer">
+                    <button
+                      type="button"
+                      className="arena-next-btn"
+                      disabled={busyAction !== null}
+                      onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
+                    >
+                      {busyAction === 'START' ? 'LAUNCHING...' : 'NEXT ROUND'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -876,7 +961,7 @@ export function PerpetualArena({
               disabled={busyAction !== null}
               onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
             >
-              {`NEXT ROUND ($${marginChoice} · ${leverageChoice}x)`}
+              {busyAction === 'START' ? 'LAUNCHING...' : 'NEXT ROUND'}
             </button>
           )}
         </aside>
