@@ -331,13 +331,6 @@ export function PerpetualArena({
           <span className="brand-mark" aria-hidden="true" />
           <span>DEEP//LIQUIDITY</span>
         </div>
-        <div className="arena-rule-strip">
-          <span>MAX HOLD 60s</span>
-          <span>MARGIN ${margin.toFixed(0)}</span>
-          <span>WIN +${margin.toFixed(0)}</span>
-          <span>LIQ -${margin.toFixed(0)}</span>
-          <span>{lev}x PERP</span>
-        </div>
         <div className="arena-topbar-right">
           <button
             type="button"
@@ -347,17 +340,6 @@ export function PerpetualArena({
           >
             {sfxMuted ? 'SFX OFF' : 'SFX ON'}
           </button>
-          <div className={`arena-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : round?.status === 'LOSS' ? 'pill-loss' : 'pill-standby'}`}>
-          {!accessToken
-            ? 'GUEST // STANDBY'
-            : isRunning
-              ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · ${timerActive ? 'IN POSITION' : 'WAIT ENTRY'}`
-              : round?.status === 'WIN'
-                ? 'ROUND WIN'
-                : round?.status === 'LOSS'
-                  ? 'LIQUIDATED / LOSS'
-                  : 'CONNECTING...'}
-          </div>
           {accessToken ? (
             onLogout && (
               <button type="button" className="arena-auth-btn is-logout" onClick={onLogout}>
