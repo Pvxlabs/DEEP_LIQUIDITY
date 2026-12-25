@@ -2001,3 +2001,74 @@
   border-radius: 999px;
   display: inline-block;
 }
+
+
+/* Mobile sheet & chart overlay ergonomics */
+@media (max-width: 768px) {
+  .om-ind-popover {
+    width: min(256px, calc(100vw - 24px));
+    max-height: 55dvh;
+    overflow-y: auto;
+  }
+
+  .om-ind-btn {
+    min-height: 28px;
+    padding: 4px 8px;
+  }
+
+  .sniped-menu-trigger {
+    min-height: 34px;
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 680px) {
+  .sniped-settings-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .sniped-settings-shell {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .sniped-nav-list {
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px;
+  }
+
+  .sniped-nav-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sniped-nav-item {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 36px;
+  }
+
+  .sniped-settings-body {
+    padding: 12px max(12px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent iOS Safari auto-zoom on focused inputs */
+  .sniped-settings-body input,
+  .sniped-settings-body textarea,
+  .sniped-settings-body select {
+    font-size: 16px;
+  }
+
+  .sniped-btn,
+  .sniped-btn-ghost {
+    min-height: 40px;
+  }
+}
