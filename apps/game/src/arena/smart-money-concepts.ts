@@ -618,7 +618,7 @@ export function computeSmartMoneyConcepts(
     const obTop = Math.max(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
     const obBot = Math.min(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
     const ob: MutableOrderBlock = {
-      id: `${internal ? 'iob' : 'sob'}-${bias === BULLISH ? 'bull' : 'bear'}-${parsedIndex}`,
+      id: `${internal ? 'iob' : 'sob'}-${bias === BULLISH ? 'bull' : 'bear'}-${timesMs[parsedIndex] ?? parsedIndex}`,
       barHigh: obTop,
       barLow: obBot,
       barIndex: parsedIndex,
@@ -1085,7 +1085,7 @@ export function computeSmartMoneyConcepts(
           if (bearMitSrc > ob.barHigh) {
             if (isVisibleOnChart) {
               combatEvents.push({
-                id: `ob-break-${ob.id}-${i}`,
+                id: `ob-break-${ob.id}-${tMs}`,
                 zoneId: ob.id,
                 kind: 'OB_BROKEN',
               bias: 'bullish',
@@ -1109,7 +1109,7 @@ export function computeSmartMoneyConcepts(
           ) {
             ob.lastDefendBar = i;
             combatEvents.push({
-              id: `ob-defend-${ob.id}-${i}`,
+              id: `ob-defend-${ob.id}-${tMs}`,
               zoneId: ob.id,
               kind: 'OB_DEFENDED',
               bias: 'bearish',
@@ -1135,7 +1135,7 @@ export function computeSmartMoneyConcepts(
           if (bullMitSrc < ob.barLow) {
             if (isVisibleOnChart) {
               combatEvents.push({
-                id: `ob-break-${ob.id}-${i}`,
+                id: `ob-break-${ob.id}-${tMs}`,
                 zoneId: ob.id,
                 kind: 'OB_BROKEN',
               bias: 'bearish',
@@ -1159,7 +1159,7 @@ export function computeSmartMoneyConcepts(
           ) {
             ob.lastDefendBar = i;
             combatEvents.push({
-              id: `ob-defend-${ob.id}-${i}`,
+              id: `ob-defend-${ob.id}-${tMs}`,
               zoneId: ob.id,
               kind: 'OB_DEFENDED',
               bias: 'bullish',
@@ -1195,7 +1195,7 @@ export function computeSmartMoneyConcepts(
 
           if (bar.low > last2.high && last.close > last2.high && barDeltaPct > threshold) {
             activeFvgs.unshift({
-              id: `fvg-bull-${i}`,
+              id: `fvg-bull-${timesMs[i - 1] ?? i}`,
               top: bar.low,
               bottom: last2.high,
               bias: BULLISH,
@@ -1210,7 +1210,7 @@ export function computeSmartMoneyConcepts(
           }
           if (bar.high < last2.low && last.close < last2.low && -barDeltaPct > threshold) {
             activeFvgs.unshift({
-              id: `fvg-bear-${i}`,
+              id: `fvg-bear-${timesMs[i - 1] ?? i}`,
               top: last2.low,
               bottom: bar.high,
               bias: BEARISH,
@@ -1249,7 +1249,7 @@ export function computeSmartMoneyConcepts(
 
           if (formingHtf.low > last2.high && last.close > last2.high && barDeltaPct > threshold) {
             activeFvgs.unshift({
-              id: `fvg-htf-bull-${i}`,
+              id: `fvg-htf-bull-${tMs}`,
               top: formingHtf.low,
               bottom: last2.high,
               bias: BULLISH,
@@ -1264,7 +1264,7 @@ export function computeSmartMoneyConcepts(
           }
           if (formingHtf.high < last2.low && last.close < last2.low && -barDeltaPct > threshold) {
             activeFvgs.unshift({
-              id: `fvg-htf-bear-${i}`,
+              id: `fvg-htf-bear-${tMs}`,
               top: last2.low,
               bottom: formingHtf.high,
               bias: BEARISH,
@@ -1302,7 +1302,7 @@ export function computeSmartMoneyConcepts(
     internal: boolean,
   ): SmcOrderBlockBox[] => {
     const limit = Math.max(1, Math.min(20, Math.round(maxCount)));
-    return list.slice(0, limit).map((ob, idx) => {
+    return list.slice(0, limit).map((ob) => {
       const color = isMono
         ? ob.bias === BEARISH
           ? MONO_BEARISH
@@ -1315,7 +1315,7 @@ export function computeSmartMoneyConcepts(
             ? config.swingBearishOrderBlockColor
             : config.swingBullishOrderBlockColor;
       return {
-        id: `${internal ? 'iob' : 'sob'}-${ob.barIndex}-${idx}`,
+        id: ob.id,
         internal,
         bias: ob.bias === BULLISH ? 'bullish' : 'bearish',
         startIndex: ob.barIndex,

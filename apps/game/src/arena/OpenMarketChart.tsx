@@ -49,14 +49,14 @@ function buildShatterEffect(
     {
       points: `${p(x1, y0)} ${p(xC1, y0)} ${p(xC1 - effW * 0.06, yM1)} ${p(x1, yM2)}`,
       dx: -11,
-      dy: dir * 20,
+      dy: dir * 38,
       rot: -16,
       delayMs: 0,
     },
     {
       points: `${p(x1, yM2)} ${p(xC1 - effW * 0.06, yM1)} ${p(xC1 + effW * 0.04, y1)} ${p(x1, y1)}`,
       dx: -8,
-      dy: dir * 11,
+      dy: dir * 16,
       rot: 13,
       delayMs: 18,
     },
@@ -70,21 +70,21 @@ function buildShatterEffect(
     {
       points: `${p(xC1 - effW * 0.06, yM1)} ${p(xC2 - effW * 0.05, yM2)} ${p(xC2 + effW * 0.03, y1)} ${p(xC1 + effW * 0.04, y1)}`,
       dx: 3,
-      dy: dir * 15,
+      dy: dir * 22,
       rot: 11,
       delayMs: 24,
     },
     {
       points: `${p(xC2, y0)} ${p(xEnd, y0)} ${p(xEnd, yM1)} ${p(xC2 - effW * 0.05, yM2)}`,
       dx: 12,
-      dy: dir * 24,
+      dy: dir * 34,
       rot: 18,
       delayMs: 12,
     },
     {
       points: `${p(xC2 - effW * 0.05, yM2)} ${p(xEnd, yM1)} ${p(xEnd, y1)} ${p(xC2 + effW * 0.03, y1)}`,
       dx: 9,
-      dy: dir * 12,
+      dy: dir * 18,
       rot: -14,
       delayMs: 28,
     },
@@ -402,7 +402,7 @@ export function OpenMarketChart({
       const ghostTimer = window.setTimeout(() => {
         setShatterGhosts((prev) => prev.filter((item) => !freshIds.has(item.id)));
         combatTimersRef.current = combatTimersRef.current.filter((id) => id !== ghostTimer);
-      }, 380);
+      }, 480);
       combatTimersRef.current.push(ghostTimer);
     }
   }, [allCandles.length, combatFxEnabled, round.round_id, smcResult]);
@@ -1287,7 +1287,7 @@ export function OpenMarketChart({
                           points={pts}
                           fill="none"
                           stroke="#f4f4f0"
-                          strokeWidth="0.9"
+                          strokeWidth="1.2"
                           strokeLinecap="square"
                           vectorEffect="non-scaling-stroke"
                         />
@@ -1298,10 +1298,10 @@ export function OpenMarketChart({
                           className="smc-shatter-shard"
                           points={shard.points}
                           fill={flashColor}
-                          fillOpacity="0.14"
+                          fillOpacity="0.20"
                           stroke={flashColor}
-                          strokeWidth="0.95"
-                          strokeOpacity="0.82"
+                          strokeWidth="1.25"
+                          strokeOpacity="0.88"
                           vectorEffect="non-scaling-stroke"
                           style={
                             {

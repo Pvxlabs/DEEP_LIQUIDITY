@@ -1741,11 +1741,11 @@
 .smc-shatter-shard {
   transform-box: fill-box;
   transform-origin: center;
-  animation: smcShardBurst 330ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: smcShardBurst 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .smc-shatter-crack {
-  animation: smcCrackFlash 170ms ease-out forwards;
+  animation: smcCrackFlash 210ms ease-out forwards;
 }
 
 .smc-fvg-hp-tag {
