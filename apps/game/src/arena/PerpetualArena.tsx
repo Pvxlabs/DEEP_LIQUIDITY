@@ -5,6 +5,7 @@ import {
   ArenaApiError,
   type ArenaActionType,
   type ArenaAgentPolicy,
+  type ArenaConditionalTriggers,
   type ArenaRoundSnapshot,
 } from '../api/arena-client.ts';
 import {
@@ -134,6 +135,7 @@ export function PerpetualArena({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
   const [agentPolicy, setAgentPolicy] = useState<ArenaAgentPolicy | null>(null);
+  const [agentTriggers, setAgentTriggers] = useState<ArenaConditionalTriggers | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [lastSettingsTab, setLastSettingsTab] = useState<SettingsTab>('account');
   const [smcConfig, setSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
@@ -266,6 +268,7 @@ export function PerpetualArena({
     if (!isAuthenticated || !accessToken) {
       setRound(null);
       setAgentPolicy(null);
+      setAgentTriggers(null);
       return;
     }
     if (roundRef.current && roundRef.current.symbol === symbol) {
@@ -278,6 +281,7 @@ export function PerpetualArena({
         .then((res) => {
           if (cancelled) return;
           setAgentPolicy(res.policy);
+          if (res.triggers) setAgentTriggers(res.triggers);
           if (res.round && res.round.symbol === symbol && res.round.status === 'RUNNING') {
             setRound(res.round);
           } else {
@@ -318,6 +322,7 @@ export function PerpetualArena({
           .then((res) => {
             if (cancelled) return;
             setAgentPolicy(res.policy);
+          if (res.triggers) setAgentTriggers(res.triggers);
             const next = res.round;
             if (!next) return;
             const prev = roundRef.current;
@@ -1042,6 +1047,8 @@ export function PerpetualArena({
           userEmail={userEmail}
           stats={round?.stats ?? null}
           policy={agentPolicy}
+          triggers={agentTriggers}
+          onTriggersUpdated={(next) => setAgentTriggers(next)}
           smcConfig={smcConfig}
           onSmcConfigChange={handleSmcConfigChange}
           sfxMuted={sfxMuted}

@@ -29,6 +29,7 @@ from ..services.arena import (
     PerpetualArenaEngine,
 )
 from ..services.arena_features import ArenaFeatureVector, compute_arena_features
+from ..services.arena_triggers import ArenaConditionalTriggers, FormulaSyntaxError
 
 agent_router = APIRouter(prefix="/agent", tags=["arena-agent"])
 
@@ -49,6 +50,7 @@ class ArenaActiveRoundResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     round: ArenaRoundSnapshot | None
     policy: ArenaAgentPolicy
+    triggers: ArenaConditionalTriggers = Field(default_factory=ArenaConditionalTriggers)
 
 
 class ArenaAgentObservation(BaseModel):
@@ -440,6 +442,38 @@ def publish_agent_indicators(
         timestamp=payload.timestamp,
     )
     return ArenaPublishIndicatorsResponse(accepted=True, count=len(series), series=series)
+
+
+@agent_router.get("/triggers", response_model=ArenaConditionalTriggers)
+def get_agent_triggers(
+    request: Request,
+    user_context: Annotated[TrustedUserContext, Depends(require_trusted_user_context)],
+) -> ArenaConditionalTriggers:
+    return get_or_create_arena_engine(request.app.state).get_triggers(user_context.user_id)
+
+
+@agent_router.put("/triggers", response_model=ArenaConditionalTriggers)
+def set_agent_triggers(
+    payload: ArenaConditionalTriggers,
+    request: Request,
+    user_context: Annotated[TrustedUserContext, Depends(require_trusted_user_context)],
+) -> ArenaConditionalTriggers:
+    engine = get_or_create_arena_engine(request.app.state)
+    try:
+        return engine.set_triggers(user_id=user_context.user_id, triggers=payload)
+    except FormulaSyntaxError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from None
+
+
+@agent_router.delete("/triggers", response_model=ArenaConditionalTriggers)
+def clear_agent_triggers(
+    request: Request,
+    user_context: Annotated[TrustedUserContext, Depends(require_trusted_user_context)],
+) -> ArenaConditionalTriggers:
+    return get_or_create_arena_engine(request.app.state).clear_triggers(
+        user_id=user_context.user_id,
+        actor="HUMAN",
+    )
 
 
 async def stream_arena_agent(websocket: WebSocket) -> None:

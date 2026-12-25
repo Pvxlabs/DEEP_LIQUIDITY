@@ -10,6 +10,14 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .arena_triggers import (
+    ArenaConditionalTriggers,
+    FormulaSyntaxError,
+    build_formula_env,
+    eval_formula_latest,
+    validate_triggers,
+)
+
 
 class ArenaActionType(StrEnum):
     LONG = "LONG"
@@ -361,6 +369,11 @@ class PerpetualArenaEngine:
         self._attribution_by_user: dict[UUID, list[ArenaRoundAttribution]] = {}
         self._stats_by_user: dict[UUID, _PlayerStatsRecord] = {}
         self._agent_indicators_by_user: dict[UUID, dict[str, _AgentIndicatorBuffer]] = {}
+        self._triggers_by_user: dict[UUID, ArenaConditionalTriggers] = {}
+        self._trigger_last_fired_mono: dict[UUID, float] = {}
+        self._trigger_last_close_mono: dict[UUID, float] = {}
+        self._trigger_prev_side: dict[UUID, str] = {}
+        self._evaluating_triggers_users: set[UUID] = set()
 
     def get_stats(self, user_id: UUID) -> ArenaPlayerStats:
         with self._lock:
@@ -492,7 +505,8 @@ class PerpetualArenaEngine:
             now_mono = self._mono()
             if record.status is ArenaRoundStatus.RUNNING:
                 self._tick_locked(record, stats, market_provider, now_mono)
-            return self._snapshot(record, stats, now_mono)
+            snap = self._snapshot(record, stats, now_mono)
+        return self._maybe_evaluate_triggers(user_id=user_id, snap=snap, market_provider=market_provider)
 
     def get_active_round(
         self,
@@ -509,7 +523,16 @@ class PerpetualArenaEngine:
                 now_mono = self._mono()
                 if record.status is ArenaRoundStatus.RUNNING:
                     self._tick_locked(record, stats, market_provider, now_mono)
-                return self._snapshot(record, stats, now_mono)
+                snap = self._snapshot(record, stats, now_mono)
+                active_snap = snap
+            else:
+                active_snap = None
+        if active_snap is not None:
+            return self._maybe_evaluate_triggers(
+                user_id=user_id,
+                snap=active_snap,
+                market_provider=market_provider,
+            )
         if auto_create:
             pol = self.get_policy(user_id)
             return self.start_round(
@@ -560,6 +583,241 @@ class PerpetualArenaEngine:
                     "warning",
                 )
             return updated.model_copy(deep=True)
+
+    def get_triggers(self, user_id: UUID) -> ArenaConditionalTriggers:
+        with self._lock:
+            return self._triggers_by_user.setdefault(user_id, ArenaConditionalTriggers()).model_copy(deep=True)
+
+    def set_triggers(
+        self,
+        *,
+        user_id: UUID,
+        triggers: ArenaConditionalTriggers,
+    ) -> ArenaConditionalTriggers:
+        validate_triggers(triggers)
+        with self._lock:
+            prev = self._triggers_by_user.get(user_id)
+            next_version = (prev.version if prev else 0) + 1
+            stored = triggers.model_copy(
+                update={
+                    "version": next_version,
+                    "updated_at": datetime.now(UTC).isoformat(),
+                    "last_fired_action": prev.last_fired_action if prev else None,
+                    "last_fired_at": prev.last_fired_at if prev else None,
+                }
+            )
+            self._triggers_by_user[user_id] = stored
+            active_id = self._active_round_by_user.get(user_id)
+            if active_id is not None and active_id in self._rounds:
+                rec = self._rounds[active_id]
+                state_lbl = "ARMED" if stored.enabled else "DISARMED"
+                self._append_event(
+                    rec,
+                    f"[{stored.actor}] TRIGGERS v{stored.version} {state_lbl}"
+                    + (f" · {stored.note[:90]}" if stored.note else ""),
+                    "warning",
+                )
+            return stored.model_copy(deep=True)
+
+    def clear_triggers(self, *, user_id: UUID, actor: str = "HUMAN") -> ArenaConditionalTriggers:
+        with self._lock:
+            prev = self._triggers_by_user.get(user_id)
+            next_version = (prev.version if prev else 0) + 1
+            cleared = ArenaConditionalTriggers(
+                enabled=False,
+                actor=actor,
+                note="Cleared by operator",
+                version=next_version,
+                updated_at=datetime.now(UTC).isoformat(),
+            )
+            self._triggers_by_user[user_id] = cleared
+            active_id = self._active_round_by_user.get(user_id)
+            if active_id is not None and active_id in self._rounds:
+                self._append_event(
+                    self._rounds[active_id],
+                    f"[{actor}] CONDITIONAL TRIGGERS CLEARED",
+                    "info",
+                )
+            return cleared.model_copy(deep=True)
+
+    def _maybe_evaluate_triggers(
+        self,
+        *,
+        user_id: UUID,
+        snap: ArenaRoundSnapshot,
+        market_provider: Any,
+    ) -> ArenaRoundSnapshot:
+        with self._lock:
+            triggers = self._triggers_by_user.get(user_id)
+            if triggers is None or not triggers.enabled:
+                return snap
+            if user_id in self._evaluating_triggers_users:
+                return snap
+            self._evaluating_triggers_users.add(user_id)
+            triggers_copy = triggers.model_copy(deep=True)
+
+        try:
+            from .arena_features import compute_arena_features
+
+            features = compute_arena_features(snap)
+            env, n = build_formula_env(
+                snap.history,
+                delta_15s=features.delta_15s,
+                delta_1s=features.delta_1s,
+                vol_15s_bps=features.vol_15s_bps,
+                vwap_diff_bps=features.vwap_diff_bps,
+                fire_score=features.fire_score,
+                roe_pct=features.unrealized_roe_pct,
+                remaining_seconds=snap.remaining_seconds,
+                position_side=snap.position_side.value,
+                stacks=snap.position_stacks,
+            )
+
+            # Always evaluate & publish AI indicator formulas to the chart (even in MANUAL mode)
+            if triggers_copy.indicator_formulas and n > 0:
+                ind_values: dict[str, float] = {}
+                for ind_name, ind_expr in triggers_copy.indicator_formulas.items():
+                    try:
+                        val = eval_formula_latest(ind_expr, env, n)
+                    except FormulaSyntaxError:
+                        val = None
+                    if val is not None:
+                        ind_values[ind_name] = val
+                if ind_values:
+                    ts = snap.history[-1].timestamp if snap.history else None
+                    series = self.publish_agent_indicators(
+                        user_id=user_id,
+                        values=ind_values,
+                        actor=triggers_copy.actor,
+                        timestamp=ts,
+                    )
+                    snap = snap.model_copy(update={"agent_indicators": series})
+
+            policy = self.get_policy(user_id)
+            if policy.paused or policy.mode is ArenaAgentMode.MANUAL:
+                return snap
+
+            now_mono = self._mono()
+            side = snap.position_side.value
+            prev_side = self._trigger_prev_side.get(user_id, "FLAT")
+            if prev_side in ("LONG", "SHORT") and side == "FLAT":
+                self._trigger_last_close_mono[user_id] = now_mono
+            self._trigger_prev_side[user_id] = side
+
+            last_fired = self._trigger_last_fired_mono.get(user_id, 0.0)
+
+            # Auto-start next round if settled and opted in
+            if snap.status is not ArenaRoundStatus.RUNNING:
+                if triggers_copy.auto_next_round and (now_mono - last_fired) >= 1.5:
+                    self._trigger_last_fired_mono[user_id] = now_mono
+                    new_snap = self.start_round(
+                        user_id=user_id,
+                        symbol=policy.symbol,
+                        initial_margin=float(policy.initial_margin),
+                        base_leverage=int(policy.base_leverage),
+                        market_provider=market_provider,
+                        actor=triggers_copy.actor,
+                    )
+                    with self._lock:
+                        cur = self._triggers_by_user.get(user_id)
+                        if cur is not None:
+                            cur.last_fired_action = "NEXT_ROUND"
+                            cur.last_fired_at = datetime.now(UTC).isoformat()
+                    return new_snap
+                return snap
+
+            if (now_mono - last_fired) < 0.6 or n == 0:
+                return snap
+
+            roe = features.unrealized_roe_pct
+            ready_skills = {sk.code for sk in snap.skills if sk.status == "READY"}
+            chosen_action: ArenaActionType | None = None
+            chosen_reason = ""
+
+            if side in ("LONG", "SHORT"):
+                if (
+                    triggers_copy.overdrive_roe_pct is not None
+                    and roe >= triggers_copy.overdrive_roe_pct
+                    and "OVERDRIVE" in ready_skills
+                ):
+                    chosen_action = ArenaActionType.OVERDRIVE
+                    chosen_reason = f"Trigger OVERDRIVE @ {roe:+.1f}% >= {triggers_copy.overdrive_roe_pct:+.1f}%"
+                elif (
+                    triggers_copy.lock_roe_pct is not None
+                    and roe >= triggers_copy.lock_roe_pct
+                    and "LOCK" in ready_skills
+                ):
+                    chosen_action = ArenaActionType.LOCK
+                    chosen_reason = f"Trigger LOCK @ {roe:+.1f}% >= {triggers_copy.lock_roe_pct:+.1f}%"
+                elif (
+                    triggers_copy.aegis_roe_pct is not None
+                    and roe <= triggers_copy.aegis_roe_pct
+                    and "AEGIS" in ready_skills
+                ):
+                    chosen_action = ArenaActionType.AEGIS
+                    chosen_reason = f"Trigger AEGIS @ {roe:+.1f}% <= {triggers_copy.aegis_roe_pct:+.1f}%"
+                elif triggers_copy.flip_when and "FLIP" in ready_skills:
+                    val = eval_formula_latest(triggers_copy.flip_when, env, n)
+                    if val is not None and val != 0.0:
+                        chosen_action = ArenaActionType.FLIP
+                        chosen_reason = f"Trigger FLIP ({triggers_copy.flip_when[:60]})"
+                if chosen_action is None and triggers_copy.close_when:
+                    val = eval_formula_latest(triggers_copy.close_when, env, n)
+                    if val is not None and val != 0.0:
+                        chosen_action = ArenaActionType.CLOSE
+                        chosen_reason = f"Trigger CLOSE ({triggers_copy.close_when[:60]})"
+                if (
+                    chosen_action is None
+                    and triggers_copy.tp_roe_pct is not None
+                    and roe >= triggers_copy.tp_roe_pct
+                ):
+                    chosen_action = ArenaActionType.CLOSE
+                    chosen_reason = f"Trigger TP @ {roe:+.1f}% >= {triggers_copy.tp_roe_pct:+.1f}%"
+                elif (
+                    chosen_action is None
+                    and triggers_copy.sl_roe_pct is not None
+                    and roe <= triggers_copy.sl_roe_pct
+                ):
+                    chosen_action = ArenaActionType.CLOSE
+                    chosen_reason = f"Trigger SL @ {roe:+.1f}% <= {triggers_copy.sl_roe_pct:+.1f}%"
+            else:
+                last_close = self._trigger_last_close_mono.get(user_id, 0.0)
+                cooldown_ok = (last_close == 0.0) or ((now_mono - last_close) >= triggers_copy.cooldown_sec)
+                if snap.remaining_seconds >= triggers_copy.min_remaining_sec and cooldown_ok:
+                    if triggers_copy.long_when:
+                        val = eval_formula_latest(triggers_copy.long_when, env, n)
+                        if val is not None and val != 0.0:
+                            chosen_action = ArenaActionType.LONG
+                            chosen_reason = f"Trigger LONG ({triggers_copy.long_when[:60]})"
+                    if chosen_action is None and triggers_copy.short_when:
+                        val = eval_formula_latest(triggers_copy.short_when, env, n)
+                        if val is not None and val != 0.0:
+                            chosen_action = ArenaActionType.SHORT
+                            chosen_reason = f"Trigger SHORT ({triggers_copy.short_when[:60]})"
+
+            if chosen_action is None:
+                return snap
+
+            self._trigger_last_fired_mono[user_id] = now_mono
+            updated_snap = self.execute_action(
+                user_id=user_id,
+                round_id=snap.round_id,
+                action_type=chosen_action,
+                market_provider=market_provider,
+                actor=triggers_copy.actor,
+                reason=chosen_reason,
+            )
+            with self._lock:
+                cur = self._triggers_by_user.get(user_id)
+                if cur is not None:
+                    cur.last_fired_action = chosen_action.value
+                    cur.last_fired_at = datetime.now(UTC).isoformat()
+            return updated_snap
+        except Exception:
+            return snap
+        finally:
+            with self._lock:
+                self._evaluating_triggers_users.discard(user_id)
 
     def get_recent_attributions(self, user_id: UUID, limit: int = 15) -> list[ArenaRoundAttribution]:
         with self._lock:

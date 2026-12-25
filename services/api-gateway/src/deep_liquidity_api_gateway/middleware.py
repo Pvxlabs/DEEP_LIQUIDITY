@@ -45,9 +45,15 @@ class GatewayAuthenticationMiddleware(BaseHTTPMiddleware):
         allow_agent_key = _allows_arena_agent_key(path)
         request_id = uuid4()
         settings: GatewaySettings = request.app.state.settings
+        raw_authorization = request.headers.get("authorization")
+        if not raw_authorization and path == "/api/v1/arena/mcp":
+            qp_key = (request.query_params.get("api_key") or "").strip()
+            if qp_key:
+                raw_authorization = f"Bearer {qp_key}"
+
         try:
             identity = authenticate_bearer_token(
-                request.headers.get("authorization"),
+                raw_authorization,
                 settings=settings,
                 allow_agent_key=allow_agent_key,
             )

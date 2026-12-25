@@ -16,9 +16,11 @@ from ..services.arena import (
     PerpetualArenaEngine,
 )
 from .arena_agent import ArenaActiveRoundResponse, agent_router, get_or_create_arena_engine
+from .arena_mcp import mcp_router
 
 router = APIRouter(prefix="/api/v1/arena", tags=["arena"])
 router.include_router(agent_router)
+router.include_router(mcp_router)
 
 
 class StartArenaRoundRequest(BaseModel):
@@ -75,6 +77,7 @@ def get_active_arena_round(
     return ArenaActiveRoundResponse(
         round=snap,
         policy=engine.get_policy(user_context.user_id),
+        triggers=engine.get_triggers(user_context.user_id),
     )
 
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type {
   ArenaAgentPolicy,
+  ArenaConditionalTriggers,
   ArenaApiClient,
   ArenaDirectionalBias,
   ArenaRoundSnapshot,
@@ -75,6 +76,8 @@ export interface SettingsModalProps {
   readonly sfxMuted: boolean;
   readonly onToggleSfx: () => void;
   readonly onPolicyUpdated: (next: ArenaAgentPolicy) => void;
+  readonly triggers?: ArenaConditionalTriggers | null;
+  readonly onTriggersUpdated?: (next: ArenaConditionalTriggers) => void;
   readonly onExchangeConfigChange?: (next: StoredExchangeConfig) => void;
   readonly onTabChange?: (tab: SettingsTab) => void;
   readonly onOpenLogin?: () => void;
@@ -113,6 +116,8 @@ export function SettingsModal({
   sfxMuted,
   onToggleSfx,
   onPolicyUpdated,
+  triggers = null,
+  onTriggersUpdated,
   onExchangeConfigChange,
   onTabChange,
   onOpenLogin,
@@ -249,22 +254,35 @@ export function SettingsModal({
     }
   };
 
+  const handleClearTriggers = async () => {
+    if (!accessToken || typeof client.clearAgentTriggers !== 'function') return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const cleared = await client.clearAgentTriggers(accessToken);
+      onTriggersUpdated?.(cleared);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to clear conditional triggers.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const proto =
     typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'https' : 'http';
   const host = typeof window !== 'undefined' ? window.location.hostname || '127.0.0.1' : '127.0.0.1';
   const apiHost = client.baseUrl || `${proto}:${'//'}${host}:8000`;
   const wsProto = apiHost.startsWith('https') ? 'wss' : 'ws';
   const wsUrl = `${wsProto}:${'//'}${apiHost.replace(/^https?:\/\//, '')}/api/v1/arena/agent/stream`;
-  const s1Cmd = `ARENA_WS_URL="${wsUrl}" ARENA_API_KEY="${mintedKey || '<MINT_KEY>'}" uv run --directory services/api-gateway python ../../packages/agent-sdk/arena_microfm_runner.py --custom-model orion_microfm_adapter:OrionMicroFMHotPathModel`;
+  const remoteMcpUrl = `${apiHost}/api/v1/arena/mcp?api_key=${mintedKey || '<MINT_30D_KEY>'}`;
+  const sdkCmd = `SNIPED_API_KEY="${mintedKey || '<MINT_30D_KEY>'}" SNIPED_WS_URL="${wsUrl}" python3 packages/agent-sdk/examples/orderflow_breakout_agent.py`;
   const mcpJson = JSON.stringify(
     {
       mcpServers: {
-        'sniped-arena-mcp': {
-          command: 'python3',
-          args: ['/Users/tinzleung/github/SNIPED/tools/arena-mcp/server.py'],
-          env: {
-            ARENA_API_URL: apiHost,
-            ARENA_API_KEY: mintedKey || '<MINT_30D_KEY>',
+        sniped: {
+          url: `${apiHost}/api/v1/arena/mcp`,
+          headers: {
+            Authorization: `Bearer ${mintedKey || '<MINT_30D_KEY>'}`,
           },
         },
       },
@@ -625,7 +643,9 @@ export function SettingsModal({
 
                     <div className="sniped-card">
                       <div className="sniped-row-head">
-                        <span className="sniped-kicker">AGENT BEARER KEY (30D · ARENA SCOPED)</span>
+                        <span className="sniped-kicker">
+                          CONNECT YOUR OWN AI (REMOTE MCP · ZERO TERMINAL)
+                        </span>
                         <button
                           type="button"
                           disabled={busy}
@@ -650,16 +670,9 @@ export function SettingsModal({
                             <button
                               type="button"
                               className="om-agent-copy-btn"
-                              onClick={() => void copyText(mintedKey, 'KEY')}
+                              onClick={() => void copyText(remoteMcpUrl, 'MCP_URL')}
                             >
-                              {copiedTag === 'KEY' ? 'COPIED KEY ✓' : 'COPY API KEY'}
-                            </button>
-                            <button
-                              type="button"
-                              className="om-agent-copy-btn"
-                              onClick={() => void copyText(s1Cmd, 'CMD')}
-                            >
-                              {copiedTag === 'CMD' ? 'COPIED S1 CMD ✓' : 'COPY MICROFM CMD'}
+                              {copiedTag === 'MCP_URL' ? 'COPIED MCP URL ✓' : 'COPY MCP URL'}
                             </button>
                             <button
                               type="button"
@@ -668,34 +681,114 @@ export function SettingsModal({
                             >
                               {copiedTag === 'MCP' ? 'COPIED MCP JSON ✓' : 'COPY MCP JSON'}
                             </button>
+                            <button
+                              type="button"
+                              className="om-agent-copy-btn"
+                              onClick={() => void copyText(mintedKey, 'KEY')}
+                            >
+                              {copiedTag === 'KEY' ? 'COPIED KEY ✓' : 'COPY API KEY'}
+                            </button>
                           </div>
-                          {expiresAt && (
-                            <small className="om-agent-exp">
-                              EXPIRES {expiresAt.slice(0, 10)} · WS {wsUrl}
-                            </small>
-                          )}
+                          <small className="om-agent-exp">
+                            Paste the MCP URL into Gemini, Claude, or ChatGPT — zero terminal or
+                            Python required.
+                            {expiresAt ? ` Expires ${expiresAt.slice(0, 10)}.` : ''}
+                          </small>
                         </>
                       ) : (
                         <small className="om-agent-exp">
-                          Mint a <code>dl_ak_...</code> key for S2 <code>sniped-arena-mcp</code> and
-                          S1 MicroFM WS Runner.
+                          Mint a 30-day key to get a one-click Remote MCP URL for your own AI.
+                          SNIPED never runs built-in platform bots.
                         </small>
                       )}
                     </div>
 
                     <div className="sniped-card">
                       <div className="sniped-row-head">
-                        <span className="sniped-kicker">MCP SERVER CONFIG (SNIPED-ARENA-MCP)</span>
-                        <button
-                          type="button"
-                          className="sniped-btn-ghost"
-                          onClick={() => void copyText(mcpJson, 'MCP')}
-                        >
-                          {copiedTag === 'MCP' ? 'COPIED ✓' : 'COPY JSON'}
-                        </button>
+                        <span className="sniped-kicker">
+                          ACTIVE AI CONDITIONAL TRIGGERS (TRANSPARENT RULES)
+                        </span>
+                        {triggers?.enabled && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="sniped-btn-ghost"
+                            onClick={() => void handleClearTriggers()}
+                          >
+                            CLEAR TRIGGERS
+                          </button>
+                        )}
                       </div>
-                      <pre className="sniped-code-box">{mcpJson}</pre>
+                      {triggers?.enabled ? (
+                        <div className="om-agent-triggers-list">
+                          <small className="om-agent-exp">
+                            BY {triggers.actor} · v{triggers.version}
+                            {triggers.note ? ` · ${triggers.note}` : ''}
+                          </small>
+                          {triggers.long_when && (
+                            <pre className="sniped-code-box">LONG WHEN: {triggers.long_when}</pre>
+                          )}
+                          {triggers.short_when && (
+                            <pre className="sniped-code-box">SHORT WHEN: {triggers.short_when}</pre>
+                          )}
+                          {triggers.close_when && (
+                            <pre className="sniped-code-box">CLOSE WHEN: {triggers.close_when}</pre>
+                          )}
+                          <div className="om-agent-metrics">
+                            {triggers.overdrive_roe_pct !== null && (
+                              <span>OVERDRIVE≥+{triggers.overdrive_roe_pct}%</span>
+                            )}
+                            {triggers.lock_roe_pct !== null && (
+                              <span>LOCK≥+{triggers.lock_roe_pct}%</span>
+                            )}
+                            {triggers.aegis_roe_pct !== null && (
+                              <span>AEGIS≤{triggers.aegis_roe_pct}%</span>
+                            )}
+                            {triggers.tp_roe_pct !== null && (
+                              <span>TP≥+{triggers.tp_roe_pct}%</span>
+                            )}
+                            {triggers.sl_roe_pct !== null && (
+                              <span>SL≤{triggers.sl_roe_pct}%</span>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <small className="om-agent-exp">
+                          No conditional triggers armed. Ask your own AI (via Remote MCP) to arm
+                          transparent formula rules — every condition is shown here verbatim.
+                        </small>
+                      )}
                     </div>
+
+                    <details className="sniped-card">
+                      <summary className="sniped-kicker" style={{ cursor: 'pointer' }}>
+                        DEVELOPER · REMOTE MCP JSON &amp; OPEN PYTHON SDK (ADVANCED)
+                      </summary>
+                      <div style={{ marginTop: 10 }}>
+                        <div className="sniped-row-head">
+                          <span className="sniped-kicker">STREAMABLE HTTP MCP JSON</span>
+                          <button
+                            type="button"
+                            className="sniped-btn-ghost"
+                            onClick={() => void copyText(mcpJson, 'MCP')}
+                          >
+                            {copiedTag === 'MCP' ? 'COPIED ✓' : 'COPY JSON'}
+                          </button>
+                        </div>
+                        <pre className="sniped-code-box">{mcpJson}</pre>
+                        <div className="sniped-row-head" style={{ marginTop: 8 }}>
+                          <span className="sniped-kicker">OPEN PYTHON SDK (WEBSOCKET)</span>
+                          <button
+                            type="button"
+                            className="sniped-btn-ghost"
+                            onClick={() => void copyText(sdkCmd, 'CMD')}
+                          >
+                            {copiedTag === 'CMD' ? 'COPIED ✓' : 'COPY SDK CMD'}
+                          </button>
+                        </div>
+                        <pre className="sniped-code-box">{sdkCmd}</pre>
+                      </div>
+                    </details>
 
                     {err && <p className="om-agent-err">{err}</p>}
                   </>

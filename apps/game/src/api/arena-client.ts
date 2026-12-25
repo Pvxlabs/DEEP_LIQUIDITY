@@ -136,9 +136,33 @@ export interface ArenaAgentPolicy {
   readonly auto_next_round: boolean;
 }
 
+export interface ArenaConditionalTriggers {
+  readonly enabled: boolean;
+  readonly actor: string;
+  readonly note: string;
+  readonly long_when: string | null;
+  readonly short_when: string | null;
+  readonly close_when: string | null;
+  readonly flip_when: string | null;
+  readonly overdrive_roe_pct: number | null;
+  readonly lock_roe_pct: number | null;
+  readonly aegis_roe_pct: number | null;
+  readonly tp_roe_pct: number | null;
+  readonly sl_roe_pct: number | null;
+  readonly min_remaining_sec: number;
+  readonly cooldown_sec: number;
+  readonly auto_next_round: boolean;
+  readonly indicator_formulas: Record<string, string>;
+  readonly version: number;
+  readonly updated_at: string | null;
+  readonly last_fired_action: string | null;
+  readonly last_fired_at: string | null;
+}
+
 export interface ArenaActiveRoundResponse {
   readonly round: ArenaRoundSnapshot | null;
   readonly policy: ArenaAgentPolicy;
+  readonly triggers?: ArenaConditionalTriggers;
 }
 
 export interface MintArenaAgentKeyResponse {
@@ -274,6 +298,12 @@ export class ArenaApiClient {
     return this.request<MintArenaAgentKeyResponse>('/api/v1/arena/agent/key', accessToken, {
       method: 'POST',
       body: JSON.stringify({ label, ttl_days: ttlDays }),
+    });
+  }
+
+  clearAgentTriggers(accessToken: string): Promise<ArenaConditionalTriggers> {
+    return this.request<ArenaConditionalTriggers>('/api/v1/arena/agent/triggers', accessToken, {
+      method: 'DELETE',
     });
   }
 }
