@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  ArenaApiClient,
   ArenaApiError,
   type ArenaActionType,
-  type ArenaApiClient,
   type ArenaRoundSnapshot,
 } from '../api/arena-client.ts';
 import { arenaSfx } from './arena-sfx.ts';
-import { fmtPrice, fmtTimeShort, OpenMarketChart, type HitCalloutItem } from './OpenMarketChart.tsx';
-import { OpenMarketOrderBook, OpenMarketTradeTape } from './OpenMarketDockPanels.tsx';
+import { OpenMarketChart } from './OpenMarketChart.tsx';
 import './openmarket-arena.css';
 
 export interface PerpetualArenaProps {
@@ -18,10 +17,10 @@ export interface PerpetualArenaProps {
   readonly onUnauthorized: () => void;
 }
 
-function fmtSignedUsd(value: number): string {
-  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
-  return `${sign}$${Math.abs(value).toFixed(2)}`;
-}
+const fmtPrice = (val: number) =>
+  val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const fmtSignedUsd = (val: number) => `${val >= 0 ? '+' : '-'}$${Math.abs(val).toFixed(2)}`;
 
 export function PerpetualArena({
   client,
@@ -35,41 +34,46 @@ export function PerpetualArena({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
-  const [dockTab, setDockTab] = useState<'tape' | 'log'>('tape');
   const [laserShot, setLaserShot] = useState<{ readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null>(null);
-  const [hitCallouts, setHitCallouts] = useState<readonly HitCalloutItem[]>([]);
-  const roundRef = useRef<ArenaRoundSnapshot | null>(null);
-  const prevStatusRef = useRef<string | null>(null);
-  const laserTimerRef = useRef<number | null>(null);
-  const calloutSeqRef = useRef(0);
-  roundRef.current = round;
+  const [hitCallouts, setHitCallouts] = useState<
+    readonly {
+      readonly id: number;
+      readonly text: string;
+      readonly sub: string;
+      readonly tone: 'long' | 'short' | 'combo' | 'flip' | 'close-up' | 'close-down';
+      readonly price: number;
+    }[]
+  >([]);
 
   const pushCallout = useCallback(
     (
       text: string,
       sub: string,
-      tone: HitCalloutItem['tone'],
+      tone: 'long' | 'short' | 'combo' | 'flip' | 'close-up' | 'close-down',
       price: number,
     ) => {
-      const id = ++calloutSeqRef.current;
-      setHitCallouts((prev) => [...prev.slice(-3), { id, text, sub, tone, price }]);
+      const id = Date.now() + Math.random();
+      setHitCallouts((prev) => [...prev.slice(-4), { id, text, sub, tone, price }]);
       window.setTimeout(() => {
         setHitCallouts((prev) => prev.filter((item) => item.id !== id));
       }, 1050);
     },
     [],
   );
+  const laserTimerRef = useRef<number | null>(null);
+  const prevStatusRef = useRef<string | null>(null);
+  const roundRef = useRef<ArenaRoundSnapshot | null>(null);
+  roundRef.current = round;
 
   const triggerLaserFx = useCallback((side: 'LONG' | 'SHORT' | 'FLIP') => {
-    const id = Date.now() + Math.random();
-    setLaserShot({ id, side });
     if (laserTimerRef.current !== null) {
       window.clearTimeout(laserTimerRef.current);
     }
+    setLaserShot({ id: Date.now() + Math.random(), side });
     laserTimerRef.current = window.setTimeout(() => {
       setLaserShot(null);
       laserTimerRef.current = null;
-    }, 340);
+    }, 460);
   }, []);
 
   useEffect(() => {
@@ -81,20 +85,20 @@ export function PerpetualArena({
   }, []);
 
   useEffect(() => {
-    const cur = round?.status ?? null;
-    if (prevStatusRef.current === 'RUNNING' && cur === 'WIN') {
-      arenaSfx.playSettlement(true);
-    } else if (prevStatusRef.current === 'RUNNING' && cur === 'LOSS') {
-      arenaSfx.playSettlement(false);
+    const status = round?.status ?? null;
+    if (prevStatusRef.current === 'RUNNING' && (status === 'WIN' || status === 'LOSS')) {
+      arenaSfx.playSettlement(status === 'WIN');
     }
-    prevStatusRef.current = cur;
+    prevStatusRef.current = status;
   }, [round?.status]);
 
-  const toggleSfx = () => {
-    const next = !sfxMuted;
-    setSfxMuted(next);
-    arenaSfx.setMuted(next);
-  };
+  const toggleSfx = useCallback(() => {
+    setSfxMuted((prev) => {
+      const next = !prev;
+      arenaSfx.setMuted(next);
+      return next;
+    });
+  }, []);
 
   const handleApiError = useCallback(
     (err: unknown) => {
@@ -130,39 +134,45 @@ export function PerpetualArena({
     [accessToken, client, handleApiError, leverageChoice, marginChoice],
   );
 
+  // Auto-launch a round on mount or when symbol changes
   useEffect(() => {
     void startFreshRound(symbol, marginChoice, leverageChoice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
 
+  // 250ms live market & PnL sync loop while RUNNING
   useEffect(() => {
-    if (!round || round.status !== 'RUNNING') return undefined;
+    if (!round || round.status !== 'RUNNING') {
+      return;
+    }
     let cancelled = false;
-    let inFlight = false;
-    const interval = window.setInterval(async () => {
-      if (cancelled || inFlight) return;
-      const active = roundRef.current;
-      if (!active || active.status !== 'RUNNING') return;
-      inFlight = true;
-      try {
-        const next = await client.getRound(active.round_id, accessToken);
-        if (!cancelled) setRound(next);
-      } catch (err) {
-        if (!cancelled) handleApiError(err);
-      } finally {
-        inFlight = false;
-      }
+    const roundId = round.round_id;
+    const timer = window.setInterval(() => {
+      void client
+        .getRound(roundId, accessToken)
+        .then((next) => {
+          if (!cancelled) {
+            setRound(next);
+          }
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) {
+            handleApiError(err);
+          }
+        });
     }, 250);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      window.clearInterval(timer);
     };
   }, [accessToken, client, handleApiError, round?.round_id, round?.status]);
 
   const sendAction = useCallback(
     async (action: ArenaActionType) => {
       const active = roundRef.current;
-      if (!active || active.status !== 'RUNNING') return;
+      if (!active || active.status !== 'RUNNING') {
+        return;
+      }
       if (action === 'LONG' || action === 'SHORT') {
         const isComboAdd = active.position_side === action;
         const nextStacks = isComboAdd ? Math.min(5, (active.position_stacks ?? 1) + 1) : 1;
@@ -190,7 +200,12 @@ export function PerpetualArena({
       } else if (action === 'FLIP') {
         arenaSfx.playSkill('FLIP');
         triggerLaserFx('FLIP');
-        pushCallout(`FLIPPED @ $${fmtPrice(active.mark_price)}`, 'REVERSE · 60s RESET', 'flip', active.mark_price);
+        pushCallout(
+          `FLIPPED @ $${fmtPrice(active.mark_price)}`,
+          'REVERSE · 60s RESET',
+          'flip',
+          active.mark_price,
+        );
       } else if (action === 'CLOSE') {
         const upnl = active.unrealized_pnl ?? 0;
         arenaSfx.playClose(upnl >= 0);
@@ -217,12 +232,16 @@ export function PerpetualArena({
     [accessToken, client, handleApiError, marginChoice, pushCallout, triggerLaserFx],
   );
 
+  // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
+        return;
+      }
       const active = roundRef.current;
       if (!active) return;
+
       if (active.status !== 'RUNNING') {
         if (event.key === 'Enter') {
           event.preventDefault();
@@ -230,33 +249,30 @@ export function PerpetualArena({
         }
         return;
       }
+
       const key = event.key.toLowerCase();
       if (key === 'a' || event.key === 'ArrowUp') {
         event.preventDefault();
         void sendAction('LONG');
-      } else if (key === 's' || event.key === 'ArrowDown') {
+      } else if (key === 's' || key === 'b' || event.key === 'ArrowDown') {
         event.preventDefault();
         void sendAction('SHORT');
       } else if (key === 'x' || key === ' ') {
         event.preventDefault();
         void sendAction('CLOSE');
       } else if (key === '1') {
-        event.preventDefault();
         void sendAction('OVERDRIVE');
       } else if (key === '2') {
-        event.preventDefault();
         void sendAction('AEGIS');
       } else if (key === '3') {
-        event.preventDefault();
         void sendAction('FLIP');
       } else if (key === '4') {
-        event.preventDefault();
         void sendAction('LOCK');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [leverageChoice, marginChoice, sendAction, startFreshRound, symbol]);
+  }, [sendAction, startFreshRound, symbol]);
 
   const isRunning = round?.status === 'RUNNING';
   const margin = round?.initial_margin ?? marginChoice;
@@ -277,6 +293,7 @@ export function PerpetualArena({
         : 'timer-ok';
   const lev = round?.effective_leverage ?? leverageChoice;
   const canConfigure = !isRunning || ((round?.trade_count ?? 0) === 0 && side === 'FLAT');
+  const dims = round?.market_dimensions;
 
   const handleSelectMargin = (nextMargin: 1 | 5 | 10) => {
     setMarginChoice(nextMargin);
@@ -292,108 +309,90 @@ export function PerpetualArena({
     }
   };
 
-  const symbolBase = (round?.symbol ?? symbol).split('-')[0] || 'ETH';
-  const symbolPair = (round?.symbol ?? symbol).replace('-', '');
-
   return (
-    <main className="om-arena-shell" data-testid="perpetual-arena">
-      <header className="om-topbar">
-        <div className="om-topbar-left">
-          <div className="om-brand">
-            <span className="om-brand-dot" aria-hidden="true" />
-            <span>DEEP//LIQUIDITY</span>
-          </div>
-          <div className="om-symbol-pill">
-            <span className="om-coin-icon" aria-hidden="true">{symbolBase.slice(0, 1)}</span>
-            <div>
-              <small>BITGET.PERP</small>
-              <strong>{symbolPair}</strong>
-            </div>
-          </div>
-          <div className="om-tf-pills" aria-label="Timeframe">
-            <span className="om-tf is-active">1s</span>
-            <span className="om-tf">5s</span>
-            <span className="om-tf">15s</span>
-            <span className="om-tf">1m</span>
-          </div>
-          <div className="om-rule-strip">
-            <span>MAX HOLD 60s</span>
-            <span>MARGIN ${margin.toFixed(0)}</span>
-            <span>WIN +${margin.toFixed(0)}</span>
-            <span>LIQ -${margin.toFixed(0)}</span>
-            <span>{lev}x PERP</span>
-          </div>
+    <main className="arena-shell" data-testid="perpetual-arena">
+      <header className="arena-topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true" />
+          <span>DEEP//LIQUIDITY</span>
         </div>
-
-        <div className="om-topbar-right">
+        <div className="arena-rule-strip">
+          <span>MAX HOLD 60s</span>
+          <span>MARGIN ${margin.toFixed(0)}</span>
+          <span>WIN +${margin.toFixed(0)}</span>
+          <span>LIQ -${margin.toFixed(0)}</span>
+          <span>{lev}x PERP</span>
+        </div>
+        <div className="arena-topbar-right">
           <button
             type="button"
-            className={`om-sfx-btn${sfxMuted ? ' is-muted' : ''}`}
+            className={`arena-sfx-btn${sfxMuted ? ' is-muted' : ''}`}
             onClick={toggleSfx}
             title={sfxMuted ? 'Unmute laser SFX' : 'Mute laser SFX'}
           >
             {sfxMuted ? 'SFX OFF' : 'SFX ON'}
           </button>
-          <div className={`om-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : 'pill-loss'}`}>
-            {isRunning
-              ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · ${timerActive ? 'IN POSITION' : 'WAIT ENTRY'}`
-              : round?.status === 'WIN'
-                ? 'ROUND WIN'
-                : round?.status === 'LOSS'
-                  ? 'LIQUIDATED / LOSS'
-                  : 'CONNECTING...'}
+          <div className={`arena-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : 'pill-loss'}`}>
+          {isRunning
+            ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · ${timerActive ? 'IN POSITION' : 'WAIT ENTRY'}`
+            : round?.status === 'WIN'
+              ? 'ROUND WIN'
+              : round?.status === 'LOSS'
+                ? 'LIQUIDATED / LOSS'
+                : 'CONNECTING...'}
           </div>
         </div>
       </header>
 
       {errorText && <p className="transport-error">{errorText}</p>}
 
-      <div className="om-workspace">
-        <section className="om-chart-column">
-          <div className="om-hud-strip">
-            <div className="om-equity-cell">
-              <div className="om-hud-row">
+      <div className="arena-workspace">
+        <section className="arena-left">
+          {/* Core 10 USDT Equity Gauge + 60s Clock + Position Summary */}
+          <div className="arena-hud">
+            <div className="arena-equity-box">
+              <div className="arena-hud-row">
                 <span>MARGIN EQUITY ($0 LIQ → ${winEquity.toFixed(0)} WIN)</span>
-                <strong className={netPnl >= 0 ? 'om-up' : 'om-down'}>
+                <strong className={netPnl >= 0 ? 'txt-up' : 'txt-down'}>
                   ${equity.toFixed(2)} ({fmtSignedUsd(netPnl)})
                 </strong>
               </div>
-              <div className="om-equity-track">
-                <span className="om-equity-mid" />
+              <div className="arena-equity-track">
+                <span className="arena-equity-mid" />
                 <div
-                  className={`om-equity-fill ${netPnl >= 0 ? 'fill-up' : 'fill-down'}`}
+                  className={`arena-equity-fill ${netPnl >= 0 ? 'fill-up' : 'fill-down'}`}
                   style={{ width: `${equityPct}%` }}
                 />
               </div>
-              <div className="om-hud-sub">
+              <div className="arena-hud-sub">
                 <span>LIQ $0.00</span>
                 <span>START ${margin.toFixed(2)}</span>
                 <span>WIN ${winEquity.toFixed(2)}</span>
               </div>
             </div>
 
-            <div className={`om-clock-cell ${timerTone}`}>
+            <div className={`arena-clock ${timerTone}`}>
               <span>{timerActive ? 'HOLD LEFT' : isRunning ? 'WAIT ENTRY' : 'SETTLED'}</span>
               <strong>{remaining.toFixed(1)}s</strong>
             </div>
 
-            <div className="om-pos-cell">
-              <div className="om-hud-row">
+            <div className="arena-position-box">
+              <div className="arena-hud-row">
                 <span>ACTIVE POSITION</span>
-                <strong className={side === 'LONG' ? 'om-up' : side === 'SHORT' ? 'om-down' : ''}>
+                <strong className={side === 'LONG' ? 'txt-up' : side === 'SHORT' ? 'txt-down' : ''}>
                   {side === 'FLAT' ? 'FLAT (CASH)' : `${side} ${lev}x${stacks > 1 ? ` · x${stacks}` : ''}`}
                 </strong>
               </div>
-              <div className="om-pos-metrics">
+              <div className="arena-pos-metrics">
                 <div>
                   <span>{stacks > 1 ? `AVG COST (x${stacks})` : 'ENTRY'}</span>
-                  <strong className={round?.entry_price ? (stacks > 1 ? 'om-entry-val is-cost' : 'om-entry-val') : ''}>
+                  <strong className={round?.entry_price ? (stacks > 1 ? 'arena-entry-val is-cost' : 'arena-entry-val') : ''}>
                     {round?.entry_price ? `$${fmtPrice(round.entry_price)}` : '--'}
                   </strong>
                 </div>
                 <div>
                   <span>UNREALIZED</span>
-                  <strong className={(round?.unrealized_pnl ?? 0) >= 0 ? 'om-up' : 'om-down'}>
+                  <strong className={(round?.unrealized_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
                     {side === 'FLAT' ? '$0.00' : fmtSignedUsd(round?.unrealized_pnl ?? 0)}
                   </strong>
                 </div>
@@ -405,217 +404,262 @@ export function PerpetualArena({
             </div>
           </div>
 
-          <div className={`om-chart-stage${laserShot ? ' is-recoil' : ''}`}>
-            {round && round.history.length > 0 ? (
-              <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} />
-            ) : (
-              <div className="arena-chart-empty">LOADING BITGET PERP 1s STREAM...</div>
-            )}
-
-            {round && round.status !== 'RUNNING' && (
-              <div className={`arena-settlement-overlay ${round.status === 'WIN' ? 'is-win' : 'is-loss'}`}>
-                <p className="arena-settle-kicker">
-                  ROUND #{String(round.round_number).padStart(2, '0')} · {round.end_reason}
-                </p>
-                <h2>
-                  {round.status === 'WIN' ? 'TARGET CAPTURED' : 'ROUND LOST'} · {fmtSignedUsd(round.net_pnl)}
-                </h2>
-                <div className="arena-settle-metrics">
-                  <span>FINAL EQUITY: ${round.equity.toFixed(2)}</span>
-                  <span>PEAK PnL: {fmtSignedUsd(round.peak_pnl)}</span>
-                  <span>TRADES: {round.trade_count}</span>
-                </div>
-                <button
-                  type="button"
-                  className="arena-next-btn"
-                  disabled={busyAction !== null}
-                  onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
-                >
-                  {busyAction === 'START' ? 'LAUNCHING...' : `NEXT ROUND ($${marginChoice} · ${leverageChoice}x) [ENTER]`}
-                </button>
+          {/* Real-time Perpetual Chart with Entry / TP / Liq lines */}
+          <section className="arena-chart-panel">
+            <header className="market-header">
+              <div>
+                <span>PERPETUAL CONTRACT</span>
+                <strong>{round?.symbol ?? symbol} · PERP</strong>
               </div>
-            )}
-          </div>
+              <div>
+                <span>MARK PRICE</span>
+                <strong>{round ? `$${fmtPrice(round.mark_price)}` : '--'}</strong>
+              </div>
+              <div>
+                <span>ORDER FLOW</span>
+                <strong className={(round?.flow ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
+                  {round ? `${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(1)}%` : '--'}
+                </strong>
+                <small>{dims ? `${dims.condition} · ${dims.regime}` : 'HOT PERP STREAM'}</small>
+              </div>
+            </header>
+
+            <div className={`arena-chart-stage${laserShot ? ' is-recoil' : ''}`}>
+              {round && round.history.length > 0 ? (
+                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} />
+              ) : (
+                <div className="arena-chart-empty">LOADING /HOT PERP STREAM...</div>
+              )}
+
+              {round && round.status !== 'RUNNING' && (
+                <div className={`arena-settlement-overlay ${round.status === 'WIN' ? 'is-win' : 'is-loss'}`}>
+                  <p className="arena-settle-kicker">
+                    ROUND #{String(round.round_number).padStart(2, '0')} · {round.end_reason}
+                  </p>
+                  <h2>
+                    {round.status === 'WIN'
+                      ? `VICTORY · ${fmtSignedUsd(round.net_pnl)}`
+                      : `ROUND LOST · ${fmtSignedUsd(round.net_pnl)}`}
+                  </h2>
+                  <div className="arena-settle-metrics">
+                    <span>FINAL EQUITY: ${round.equity.toFixed(2)}</span>
+                    <span>PEAK PnL: {fmtSignedUsd(round.peak_pnl)}</span>
+                    <span>TRADES: {round.trade_count}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="arena-next-btn"
+                    disabled={busyAction !== null}
+                    onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
+                  >
+                    {busyAction === 'START' ? 'LAUNCHING...' : `NEXT ROUND ($${marginChoice} · ${leverageChoice}x) [ENTER]`}
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Execution Tape */}
+          <section className="event-surface arena-tape">
+            <header>
+              <strong>EXECUTION TAPE</strong>
+              <span>SERVER AUTHORITATIVE</span>
+            </header>
+            <ol>
+              {(round?.events ?? []).map((ev) => (
+                <li className={`tone-${ev.tone}`} key={ev.id}>
+                  <time>{ev.timestamp.slice(11, 19)}</time>
+                  <span>{ev.message}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
         </section>
 
-        <aside className="om-right-dock">
-          <section className="om-dock-card om-trade-deck">
-            <div className="om-dock-head">
-              <span>狙击交易台 · TRADE DECK</span>
-              <span className="om-dock-meta">{lev}x · ${margin.toFixed(0)}</span>
-            </div>
+        {/* Right Trading Command Stack */}
+        <aside className="command-rail arena-rail">
+          <header className="command-title">
+            <strong>TRADE<br />DECK</strong>
+            <span>{lev}x PERP<br />${margin.toFixed(0)} MARGIN</span>
+          </header>
 
-            <div className="om-config-row" aria-label="Margin and Leverage Selector">
-              <div className="om-seg-group">
-                <span className="om-seg-label">保证金</span>
-                <div className="om-seg-pills">
-                  {([1, 5, 10] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`om-seg-btn${marginChoice === m ? ' is-active' : ''}`}
-                      disabled={!canConfigure || busyAction !== null}
-                      onClick={() => handleSelectMargin(m)}
-                    >
-                      ${m}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="om-seg-group">
-                <span className="om-seg-label">杠杆</span>
-                <div className="om-seg-pills">
-                  {([100, 200] as const).map((l) => (
-                    <button
-                      key={l}
-                      type="button"
-                      className={`om-seg-btn${leverageChoice === l ? ' is-active' : ''}`}
-                      disabled={!canConfigure || busyAction !== null}
-                      onClick={() => handleSelectLeverage(l)}
-                    >
-                      {l}x
-                    </button>
-                  ))}
-                </div>
+          <div className="arena-config-bar" aria-label="Margin and Leverage Selector">
+            <div className="arena-seg-group">
+              <span className="arena-seg-label">MARGIN</span>
+              <div className="arena-seg-pills">
+                {([1, 5, 10] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`arena-seg-btn${marginChoice === m ? ' is-active' : ''}`}
+                    disabled={!canConfigure || busyAction !== null}
+                    onClick={() => handleSelectMargin(m)}
+                  >
+                    ${m}
+                  </button>
+                ))}
               </div>
             </div>
-
-            <div className="om-action-grid">
-              <button
-                type="button"
-                className={`om-fire-btn om-fire-long${side === 'LONG' ? ' is-pos-active' : ''}`}
-                disabled={!isRunning || busyAction !== null}
-                onClick={() => void sendAction('LONG')}
-              >
-                <span className="om-keycap">A</span>
-                <span>
-                  <strong>{side === 'LONG' ? `COMBO x${Math.min(5, stacks + 1)} // LONG` : `LONG // ${lev}x`}</strong>
-                  <small>{side === 'LONG' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} · RESET 60s`) : 'SNIPE LONG · 60s'}</small>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                className={`om-fire-btn om-fire-short${side === 'SHORT' ? ' is-pos-active' : ''}`}
-                disabled={!isRunning || busyAction !== null}
-                onClick={() => void sendAction('SHORT')}
-              >
-                <span className="om-keycap">S</span>
-                <span>
-                  <strong>{side === 'SHORT' ? `COMBO x${Math.min(5, stacks + 1)} // SHORT` : `SHORT // ${lev}x`}</strong>
-                  <small>{side === 'SHORT' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} · RESET 60s`) : 'SNIPE SHORT · 60s'}</small>
-                </span>
-              </button>
+            <div className="arena-seg-group">
+              <span className="arena-seg-label">LEVERAGE</span>
+              <div className="arena-seg-pills">
+                {([100, 200] as const).map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    className={`arena-seg-btn${leverageChoice === lv ? ' is-active' : ''}`}
+                    disabled={!canConfigure || busyAction !== null}
+                    onClick={() => handleSelectLeverage(lv)}
+                  >
+                    {lv}x
+                  </button>
+                ))}
+              </div>
             </div>
+          </div>
+
+          <div className="primary-command-grid">
+            <button
+              type="button"
+              className={`primary-command command-ascend${side === 'LONG' ? ' is-pos-active' : ''}`}
+              disabled={!isRunning || busyAction !== null}
+              onClick={() => void sendAction('LONG')}
+            >
+              <span className="command-key">A</span>
+              <span>
+                <strong>{side === 'LONG' ? `COMBO x${Math.min(5, stacks + 1)} // LONG` : `LONG // ${lev}x`}</strong>
+                <small>{side === 'LONG' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} MARGIN · ${lev}x · RESET 60s`) : 'SNIPE LONG · START 60s'}</small>
+              </span>
+            </button>
 
             <button
               type="button"
-              className="om-close-btn"
+              className={`primary-command command-descend${side === 'SHORT' ? ' is-pos-active' : ''}`}
+              disabled={!isRunning || busyAction !== null}
+              onClick={() => void sendAction('SHORT')}
+            >
+              <span className="command-key">S</span>
+              <span>
+                <strong>{side === 'SHORT' ? `COMBO x${Math.min(5, stacks + 1)} // SHORT` : `SHORT // ${lev}x`}</strong>
+                <small>{side === 'SHORT' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} MARGIN · ${lev}x · RESET 60s`) : 'SNIPE SHORT · START 60s'}</small>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="primary-command command-exfil"
               disabled={!isRunning || side === 'FLAT' || busyAction !== null}
               onClick={() => void sendAction('CLOSE')}
             >
-              <span className="om-keycap">X</span>
-              <span>CLOSE // FLAT · 锁定当前浮盈浮亏</span>
+              <span className="command-key">X</span>
+              <span>
+                <strong>
+                  {side === 'FLAT'
+                    ? 'CLOSE // FLAT'
+                    : `CLOSE // ${fmtSignedUsd(round?.unrealized_pnl ?? 0)}`}
+                </strong>
+                <small>LOCK UNREALIZED PnL TO MARGIN</small>
+              </span>
             </button>
+          </div>
 
-            <div className="om-skills-grid">
+          <section className="fire-control">
+            <div className="control-heading">
+              <span>RISK TELEMETRY</span>
+              <small>{lev}x PERP MATH</small>
+            </div>
+            <div className="control-grid">
+              <div className="control-readout">
+                <span>LIQ PRICE (-${margin.toFixed(0)})</span>
+                <strong className="txt-down">
+                  {round?.liquidation_price ? `$${fmtPrice(round.liquidation_price)}` : '--'}
+                </strong>
+              </div>
+              <div className="control-readout">
+                <span>TARGET (+${margin.toFixed(0)})</span>
+                <strong className="txt-up">
+                  {round?.target_price ? `$${fmtPrice(round.target_price)}` : '--'}
+                </strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="protocol-panel">
+            <div className="protocol-heading">
+              <strong>TRADING SKILLS</strong>
+              <span>1 USE / ROUND</span>
+            </div>
+            <div className="protocol-grid">
               {(round?.skills ?? []).map((skill) => {
-                const disabled = !isRunning || skill.status !== 'READY' || busyAction !== null;
+                const clickable = isRunning && skill.status === 'READY' && busyAction === null;
+                const statusLabel =
+                  skill.status === 'ACTIVE'
+                    ? skill.remaining_seconds > 0
+                      ? `ACTIVE · ${skill.remaining_seconds.toFixed(1)}s`
+                      : 'ARMED'
+                    : skill.status === 'USED'
+                      ? 'USED'
+                      : skill.description;
                 return (
                   <button
                     key={skill.code}
                     type="button"
-                    className={`om-skill-btn skill-${skill.status.toLowerCase()}`}
-                    disabled={disabled}
-                    onClick={() => void sendAction(skill.code as ArenaActionType)}
+                    className="protocol-button"
+                    data-availability={skill.status}
+                    disabled={!clickable}
+                    onClick={() => void sendAction(skill.code)}
                   >
-                    <div className="om-skill-top">
-                      <strong>{skill.name}</strong>
-                      <span>[{skill.hotkey}]</span>
-                    </div>
-                    <small>
-                      {skill.status === 'ACTIVE' && skill.remaining_seconds > 0
-                        ? `ACTIVE ${skill.remaining_seconds.toFixed(1)}s`
-                        : skill.status === 'USED'
-                          ? 'USED'
-                          : skill.description}
-                    </small>
+                    <strong>{skill.name}</strong>
+                    <span>KEY [{skill.hotkey}]</span>
+                    <small>{statusLabel}</small>
                   </button>
                 );
               })}
             </div>
-
-            {round && round.status !== 'RUNNING' && (
-              <button
-                type="button"
-                className="arena-next-btn om-next-rail"
-                disabled={busyAction !== null}
-                onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
-              >
-                {`NEXT ROUND ($${marginChoice} · ${leverageChoice}x)`}
-              </button>
-            )}
           </section>
 
-          <OpenMarketOrderBook round={round} />
-
-          <section className="om-dock-card om-tape-card">
-            <div className="om-dock-head">
-              <span>{dockTab === 'tape' ? '成交带 · 1s FLOW' : '执行日志 · TAPE'}</span>
-              <div className="om-mini-tabs">
-                <button
-                  type="button"
-                  className={dockTab === 'tape' ? 'is-active' : ''}
-                  onClick={() => setDockTab('tape')}
-                >
-                  成交
-                </button>
-                <button
-                  type="button"
-                  className={dockTab === 'log' ? 'is-active' : ''}
-                  onClick={() => setDockTab('log')}
-                >
-                  日志
-                </button>
-              </div>
-            </div>
-
-            {dockTab === 'tape' ? (
-              <OpenMarketTradeTape round={round} />
-            ) : (
-              <ol className="om-exec-log">
-                {(round?.events ?? []).slice().reverse().slice(0, 12).map((ev) => (
-                  <li key={ev.id} className={`tape-${ev.tone}`}>
-                    <time>{fmtTimeShort(ev.timestamp)}</time>
-                    <span>{ev.message}</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
+          {round && round.status !== 'RUNNING' && (
+            <button
+              type="button"
+              className="arena-next-btn arena-next-rail"
+              disabled={busyAction !== null}
+              onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
+            >
+              {`NEXT ROUND ($${marginChoice} · ${leverageChoice}x)`}
+            </button>
+          )}
         </aside>
       </div>
 
-      <footer className="om-footer">
-        <div className="om-footer-left">
-          <span className="om-footer-label">SESSION NET PnL</span>
-          <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'om-up' : 'om-down'}>
+      {/* Bottom Cumulative Session Bar */}
+      <footer className="score-display arena-footer">
+        <div className="score-total">
+          <span>SESSION NET PnL</span>
+          <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up-dark' : 'txt-down-dark'}>
             {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
           </strong>
-          <span className="om-footer-sep">·</span>
-          <span>ROUNDS <b>{round?.stats.rounds_played ?? 0}</b></span>
-          <span>WINS <b className="om-up">{round?.stats.wins ?? 0}</b></span>
-          <span>LOSSES <b className="om-down">{round?.stats.losses ?? 0}</b></span>
-          <span>STREAK <b>{round?.stats.win_streak ?? 0}</b></span>
+          <small>${margin.toFixed(0)} USDT / {lev}x PERP</small>
         </div>
-        <div className="om-footer-right">
-          <span>LIQ {round?.liquidation_price ? `$${fmtPrice(round.liquidation_price)}` : '--'}</span>
-          <span className="om-footer-sep">·</span>
-          <span>TP {round?.target_price ? `$${fmtPrice(round.target_price)}` : '--'}</span>
-          <span className="om-footer-sep">·</span>
-          <span className="om-latency">● LIVE /HOT BITGET PERP · 250ms</span>
+        <div className="score-metrics">
+          <div className="score-metric">
+            <span>ROUNDS</span>
+            <strong>{round?.stats.rounds_played ?? 0}</strong>
+          </div>
+          <div className="score-metric">
+            <span>WINS</span>
+            <strong>{round?.stats.wins ?? 0}</strong>
+          </div>
+          <div className="score-metric">
+            <span>LOSSES</span>
+            <strong>{round?.stats.losses ?? 0}</strong>
+          </div>
+          <div className="score-metric">
+            <span>WIN STREAK</span>
+            <strong>{round?.stats.win_streak ?? 0}</strong>
+          </div>
         </div>
       </footer>
     </main>
   );
 }
+
