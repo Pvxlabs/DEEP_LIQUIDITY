@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { ArenaApiClient, ArenaRoundSnapshot } from '../api/arena-client.ts';
+import { ArenaApiError, type ArenaApiClient, type ArenaRoundSnapshot } from '../api/arena-client.ts';
 import { PerpetualArena } from '../arena/PerpetualArena.tsx';
 
 function makeSnapshot(overrides: Partial<ArenaRoundSnapshot> = {}): ArenaRoundSnapshot {
@@ -324,5 +324,83 @@ describe('PerpetualArena', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Account/i }));
     fireEvent.click(screen.getByRole('button', { name: /^SIGN OUT$/i }));
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries round bootstrap after 401 token refresh without restarting an already-loaded round', async () => {
+    const snap = makeSnapshot({ round_id: 'round-recovered', round_number: 7 });
+    const policy = {
+      mode: 'MANUAL' as const,
+      paused: false,
+      policy_version: 1,
+      directional_bias: 'NEUTRAL' as const,
+      leverage_cap: 100 as const,
+      min_signal_score: 2,
+      smc_zone_gate: 'OFF' as const,
+      max_vol_bps: 35,
+      combo_max_stacks: 2,
+      tp_roe_pct: 40,
+      sl_roe_pct: -30,
+      aegis_roe_pct: -55,
+      lock_arm_roe_pct: 25,
+      overdrive_on_bos: true,
+      flip_on_choch: false,
+      auto_next_round: true,
+    };
+    const onUnauthorized = vi.fn();
+    const getActiveRound = vi
+      .fn()
+      .mockRejectedValueOnce(new ArenaApiError(401, 'Unauthorized'))
+      .mockResolvedValue({ round: snap, policy });
+    const startRound = vi.fn().mockResolvedValue(snap);
+
+    const client = {
+      baseUrl: '',
+      startRound,
+      getRound: vi.fn().mockResolvedValue(snap),
+      getActiveRound,
+      submitAction: vi.fn().mockResolvedValue(snap),
+    } as unknown as ArenaApiClient;
+
+    const { rerender } = render(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-expired"
+        symbol="ETH-USDT"
+        onUnauthorized={onUnauthorized}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    });
+    expect(startRound).not.toHaveBeenCalled();
+
+    // Token refreshes from expired -> fresh while round is still null: must re-bootstrap
+    rerender(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-fresh"
+        symbol="ETH-USDT"
+        onUnauthorized={onUnauthorized}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(getActiveRound).toHaveBeenCalledWith('tok-fresh', false);
+    });
+    expect(await screen.findByText(/ROUND #1 LIVE/i)).toBeTruthy();
+
+    // Routine token rotation while round is already loaded must not restart the round
+    const callsAfterLoad = getActiveRound.mock.calls.length;
+    rerender(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-fresh-2"
+        symbol="ETH-USDT"
+        onUnauthorized={onUnauthorized}
+      />,
+    );
+    expect(startRound).not.toHaveBeenCalled();
+    expect(getActiveRound.mock.calls.length).toBe(callsAfterLoad);
   });
 });

@@ -258,11 +258,17 @@ export function PerpetualArena({
 
   const isAuthenticated = Boolean(accessToken);
 
-  // Attach to active agent round if running, otherwise start a fresh round
+  // Attach to active agent round if running, otherwise start a fresh round.
+  // Depend on `accessToken` (not just `isAuthenticated`) so that when an
+  // expired JWT fails with 401 and refreshes to a new token while `round === null`,
+  // bootstrap retries automatically without restarting an already-loaded round.
   useEffect(() => {
     if (!isAuthenticated || !accessToken) {
       setRound(null);
       setAgentPolicy(null);
+      return;
+    }
+    if (roundRef.current && roundRef.current.symbol === symbol) {
       return;
     }
     if (typeof client.getActiveRound === 'function') {
@@ -278,10 +284,13 @@ export function PerpetualArena({
             void startFreshRound(symbol, marginChoice, leverageChoice);
           }
         })
-        .catch(() => {
-          if (!cancelled) {
-            void startFreshRound(symbol, marginChoice, leverageChoice);
+        .catch((err) => {
+          if (cancelled) return;
+          if (err instanceof ArenaApiError && err.status === 401) {
+            handleApiError(err);
+            return;
           }
+          void startFreshRound(symbol, marginChoice, leverageChoice);
         });
       return () => {
         cancelled = true;
@@ -289,7 +298,7 @@ export function PerpetualArena({
     }
     void startFreshRound(symbol, marginChoice, leverageChoice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, isAuthenticated]);
+  }, [symbol, isAuthenticated, accessToken]);
 
   // 250ms live market, PnL & external S1/S2 Agent spectator sync loop
   useEffect(() => {
