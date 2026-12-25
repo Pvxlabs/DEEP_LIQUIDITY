@@ -1,6 +1,56 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
+
+
+export interface ChartIndicatorsState {
+  readonly vwap: boolean;
+  readonly cvd: boolean;
+  readonly volume: boolean;
+  readonly fireControl: boolean;
+  readonly heatmap: boolean;
+}
+
+const INDICATORS_STORAGE_KEY = 'deep_liquidity.chart_indicators.v1';
+
+const DEFAULT_INDICATORS: ChartIndicatorsState = {
+  vwap: true,
+  cvd: true,
+  volume: true,
+  fireControl: true,
+  heatmap: false,
+};
+
+const INDICATOR_META: readonly {
+  readonly key: keyof ChartIndicatorsState;
+  readonly label: string;
+  readonly tag: 'REAL' | 'SIM';
+  readonly desc: string;
+}[] = [
+  { key: 'vwap', label: 'VWAP // 60S', tag: 'REAL', desc: '60s volume-weighted fair price' },
+  { key: 'cvd', label: 'CVD // 1S PANE', tag: 'REAL', desc: 'Cumulative delta + EMA & div' },
+  { key: 'volume', label: 'VOL + MA', tag: 'REAL', desc: '1s volume bars & 10-bar MA' },
+  { key: 'fireControl', label: 'FIRE CONTROL', tag: 'REAL', desc: 'Reticle strike & exit alerts' },
+  { key: 'heatmap', label: 'HEATMAP BG', tag: 'SIM', desc: 'Decorative wall grid (non-L2)' },
+];
+
+function readStoredIndicators(): ChartIndicatorsState {
+  try {
+    const raw = window.localStorage.getItem(INDICATORS_STORAGE_KEY);
+    if (!raw) return DEFAULT_INDICATORS;
+    const parsed = JSON.parse(raw) as Partial<ChartIndicatorsState>;
+    return {
+      vwap: typeof parsed.vwap === 'boolean' ? parsed.vwap : DEFAULT_INDICATORS.vwap,
+      cvd: typeof parsed.cvd === 'boolean' ? parsed.cvd : DEFAULT_INDICATORS.cvd,
+      volume: typeof parsed.volume === 'boolean' ? parsed.volume : DEFAULT_INDICATORS.volume,
+      fireControl:
+        typeof parsed.fireControl === 'boolean' ? parsed.fireControl : DEFAULT_INDICATORS.fireControl,
+      heatmap: typeof parsed.heatmap === 'boolean' ? parsed.heatmap : DEFAULT_INDICATORS.heatmap,
+    };
+  } catch {
+    return DEFAULT_INDICATORS;
+  }
+}
 
 export interface HitCalloutItem {
   readonly id: number;
@@ -58,6 +108,42 @@ export function OpenMarketChart({
   readonly hitCallouts: readonly HitCalloutItem[];
   readonly fireControl?: FireControlTelemetry;
 }) {
+  const [indicators, setIndicators] = useState<ChartIndicatorsState>(() => readStoredIndicators());
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleIndicator = (key: keyof ChartIndicatorsState) => {
+    setIndicators((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage.setItem(INDICATORS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const activeIndicatorCount = INDICATOR_META.filter((item) => indicators[item.key]).length;
+
   // Pure plot coordinate space (right price axis & bottom time axis are native HTML so text NEVER distorts)
   const plotW = 900;
   const plotH = 500;
@@ -272,20 +358,21 @@ export function OpenMarketChart({
   const latestXPct = `${Math.max(4, Math.min(94, (latestX / plotW) * 100)).toFixed(2)}%`;
   const latestYPct = yPct(latestY);
 
+  const activeFireControl = indicators.fireControl ? fireControl : undefined;
   const reticleState =
     laserShot !== null
       ? `reticle-fire reticle-${laserShot.side.toLowerCase()}`
       : round.position_side === 'LONG'
-        ? fireControl?.exitAlert?.type === 'CUT_LOSS'
+        ? activeFireControl?.exitAlert?.type === 'CUT_LOSS'
           ? 'reticle-locked-short'
           : 'reticle-locked-long'
         : round.position_side === 'SHORT'
-          ? fireControl?.exitAlert?.type === 'TAKE_PROFIT'
+          ? activeFireControl?.exitAlert?.type === 'TAKE_PROFIT'
             ? 'reticle-locked-long'
             : 'reticle-locked-short'
-          : fireControl?.strikeAction === 'STRIKE_LONG'
+          : activeFireControl?.strikeAction === 'STRIKE_LONG'
             ? 'reticle-strike-long'
-            : fireControl?.strikeAction === 'STRIKE_SHORT'
+            : activeFireControl?.strikeAction === 'STRIKE_SHORT'
               ? 'reticle-strike-short'
               : 'reticle-aiming';
   const beamColor =
@@ -322,7 +409,7 @@ export function OpenMarketChart({
   });
 
   return (
-    <div className="om-chart-grid" data-testid="arena-price-chart">
+    <div className={`om-chart-grid${indicators.cvd ? '' : ' is-no-cvd'}`} data-testid="arena-price-chart">
       {/* Main Plot Area (SVG graphics + crisp HTML overlays) */}
       <div className="om-plot-area">
         <div className="om-chart-legend" aria-hidden="true">
@@ -345,16 +432,81 @@ export function OpenMarketChart({
             </span>
           </div>
           <div className="om-legend-vol">
-            <span>VOL <b>{lastCandle.volume.toFixed(2)}</b></span>
-            <span>MA <b className="om-ma-val">{latestVolMa.toFixed(2)}</b></span>
-            <span>
-              VWAP 60S <b className="om-vwap-val">${fmtPrice(latestVwap)}</b>{' '}
-              <em className={vwapDiffBps >= 0 ? 'om-up' : 'om-down'}>
-                {`${vwapDiffBps >= 0 ? '+' : ''}${vwapDiffBps.toFixed(1)}bp`}
-              </em>
-            </span>
-            <span className="om-heatmap-tag">ORDERBOOK HEATMAP</span>
+            {indicators.volume && (
+              <>
+                <span>VOL <b>{lastCandle.volume.toFixed(2)}</b></span>
+                <span>MA <b className="om-ma-val">{latestVolMa.toFixed(2)}</b></span>
+              </>
+            )}
+            {indicators.vwap && (
+              <span>
+                VWAP 60S <b className="om-vwap-val">${fmtPrice(latestVwap)}</b>{' '}
+                <em className={vwapDiffBps >= 0 ? 'om-up' : 'om-down'}>
+                  {`${vwapDiffBps >= 0 ? '+' : ''}${vwapDiffBps.toFixed(1)}bp`}
+                </em>
+              </span>
+            )}
+            {indicators.heatmap && <span className="om-heatmap-tag">HEATMAP // SIM</span>}
           </div>
+        </div>
+
+        <div className="om-ind-control" ref={menuRef}>
+          <button
+            type="button"
+            className={`om-ind-btn${menuOpen ? ' is-open' : ''}`}
+            data-testid="chart-indicators-btn"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <span>INDICATORS</span>
+            <b>{activeIndicatorCount}/{INDICATOR_META.length}</b>
+          </button>
+          {menuOpen && (
+            <div className="om-ind-popover" role="menu" data-testid="chart-indicators-menu">
+              <div className="om-ind-popover-head">
+                <span>BUILT-IN INDICATORS</span>
+                <button
+                  type="button"
+                  className="om-ind-reset"
+                  onClick={() => {
+                    setIndicators(DEFAULT_INDICATORS);
+                    try {
+                      window.localStorage.setItem(INDICATORS_STORAGE_KEY, JSON.stringify(DEFAULT_INDICATORS));
+                    } catch {
+                      // Ignore storage errors.
+                    }
+                  }}
+                >
+                  RESET
+                </button>
+              </div>
+              {INDICATOR_META.map((item) => {
+                const enabled = indicators[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={enabled}
+                    data-testid={`ind-toggle-${item.key}`}
+                    className={`om-ind-row${enabled ? ' is-on' : ''}`}
+                    onClick={() => toggleIndicator(item.key)}
+                  >
+                    <span className="om-ind-row-text">
+                      <span className="om-ind-row-title">
+                        <strong>{item.label}</strong>
+                        <em className={item.tag === 'SIM' ? 'is-sim' : 'is-real'}>{item.tag}</em>
+                      </span>
+                      <small>{item.desc}</small>
+                    </span>
+                    <span className={`om-ind-switch${enabled ? ' is-on' : ''}`}>
+                      {enabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {entryY !== null && round.entry_price !== null && (
@@ -393,9 +545,9 @@ export function OpenMarketChart({
             {laserShot
               ? 'FIRE!'
               : round.position_side === 'FLAT'
-                ? (fireControl?.reticleLabel ?? 'AIM // READY')
-                : fireControl?.exitAlert
-                  ? fireControl.exitAlert.label
+                ? (activeFireControl?.reticleLabel ?? 'AIM // READY')
+                : activeFireControl?.exitAlert
+                  ? activeFireControl.exitAlert.label
                   : `LOCK // ${round.position_side}`}
           </span>
           {laserShot && <span key={laserShot.id} className="sniper-shockwave" />}
@@ -436,7 +588,7 @@ export function OpenMarketChart({
             />
           ))}
 
-          {heatmapBands.map((band, bIdx) => (
+          {indicators.heatmap && heatmapBands.map((band, bIdx) => (
             <g key={`hm-${bIdx}`}>
               {band.cells.map((cell, cIdx) => (
                 <rect
@@ -453,7 +605,7 @@ export function OpenMarketChart({
             </g>
           ))}
 
-          {candles.map((c, idx) => {
+          {indicators.volume && candles.map((c, idx) => {
             const cx = startOffset + (idx + 0.5) * slotW;
             const vh = Math.max(2, (c.volume / maxVol) * volMaxH);
             const color = c.isBull ? 'rgba(200, 255, 61, 0.26)' : 'rgba(255, 93, 69, 0.28)';
@@ -469,7 +621,7 @@ export function OpenMarketChart({
             );
           })}
 
-          {volMaPath && (
+          {indicators.volume && volMaPath && (
             <path
               d={volMaPath}
               fill="none"
@@ -480,7 +632,7 @@ export function OpenMarketChart({
             />
           )}
 
-          {vwapPath && (
+          {indicators.vwap && vwapPath && (
             <path
               d={vwapPath}
               fill="none"
@@ -615,6 +767,8 @@ export function OpenMarketChart({
       </div>
 
       {/* OpenMarket-Style CVD Sub-Pane (Smooth Dual-Color Area vs EMA Baseline) */}
+      {indicators.cvd && (
+      <>
       <div className="om-cvd-pane" data-testid="arena-cvd-pane">
         <div className="om-cvd-legend" aria-hidden="true">
           <strong>CVD // 1S</strong>
@@ -719,6 +873,9 @@ export function OpenMarketChart({
           {fmtCompactDelta(latestCvdItem.cvd)}
         </span>
       </div>
+
+      </>
+      )}
 
       {/* Crisp Native HTML Bottom Time Axis (Zero Distortion) */}
       <div className="om-time-axis" aria-hidden="true">
