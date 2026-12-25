@@ -308,18 +308,18 @@ export function PerpetualArena({
         ? 'timer-warn'
         : 'timer-ok';
   const lev = round?.effective_leverage ?? leverageChoice;
-  const canConfigure = !isRunning || ((round?.trade_count ?? 0) === 0 && side === 'FLAT');
+  const canConfigure = !isRunning || side === 'FLAT';
 
   const handleSelectMargin = (nextMargin: 1 | 5 | 10) => {
     setMarginChoice(nextMargin);
-    if (isRunning && (round?.trade_count ?? 0) === 0 && side === 'FLAT') {
+    if (isRunning && side === 'FLAT') {
       void startFreshRound(symbol, nextMargin, leverageChoice);
     }
   };
 
   const handleSelectLeverage = (nextLev: 50 | 100 | 200) => {
     setLeverageChoice(nextLev);
-    if (isRunning && (round?.trade_count ?? 0) === 0 && side === 'FLAT') {
+    if (isRunning && side === 'FLAT') {
       void startFreshRound(symbol, marginChoice, nextLev);
     }
   };

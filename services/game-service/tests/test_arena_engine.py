@@ -117,20 +117,25 @@ def test_overdrive_200x_cap_and_combo_margin_scaling() -> None:
     # Exchange max leverage is strictly capped at 200x; 200x + OVERDRIVE grants 1.5x profit crit
     assert r.effective_leverage == 200
 
-    # Hold 20s in profit, then CLOSE -> timer pauses at 40.0s even if 100s pass while FLAT
+    # Hold 20s in profit, then manual CLOSE -> banks PnL into session stats & resets cleanly to 60.0s FLAT
     provider.price = 2001.0
     now[0] += 20.0
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.CLOSE, market_provider=provider
     )
     assert r.position_side is ArenaPositionSide.FLAT
-    assert r.remaining_seconds == 40.0
+    assert r.remaining_seconds == 60.0
     assert r.timer_active is False
+    assert r.trade_count == 0
+    assert r.balance == 1.0
+    assert r.stats.rounds_played == 1
+    assert r.stats.wins == 1
+    assert r.stats.cumulative_pnl > 0.0
 
     now[0] += 100.0
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
     assert r.status is ArenaRoundStatus.RUNNING
-    assert r.remaining_seconds == 40.0
+    assert r.remaining_seconds == 60.0
 
     # Re-enter resets hold timer to 60.0s; same-direction shot pyramids Combo x2 & refreshes 60.0s again
     r = engine.execute_action(
@@ -152,6 +157,7 @@ def test_overdrive_200x_cap_and_combo_margin_scaling() -> None:
     assert r.target_profit == 2.0
     assert r.effective_leverage == 200
 
+    provider.price = 2002.0
     now[0] += 60.0
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
     assert r.status is ArenaRoundStatus.WIN

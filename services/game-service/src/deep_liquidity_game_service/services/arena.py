@@ -352,7 +352,34 @@ class PerpetualArenaEngine:
             elif action_type is ArenaActionType.SHORT:
                 self._enter_direction(record, ArenaPositionSide.SHORT, price, now_mono)
             elif action_type is ArenaActionType.CLOSE:
-                self._close_position(record, price, now_mono, reason="MANUAL CLOSE")
+                if record.position_side is not ArenaPositionSide.FLAT:
+                    self._close_position(record, price, now_mono, reason="MANUAL CLOSE")
+                    realized_net = round(record.balance - record.initial_margin, 4)
+                    stats.rounds_played += 1
+                    stats.cumulative_pnl = round(stats.cumulative_pnl + realized_net, 2)
+                    if realized_net >= 0.0:
+                        stats.wins += 1
+                        stats.win_streak += 1
+                    else:
+                        stats.losses += 1
+                        stats.win_streak = 0
+                    # Reset state cleanly back to ready-to-snipe while keeping chart history & tape intact
+                    record.round_number += 1
+                    record.initial_margin = record.clip_margin
+                    record.target_profit = record.clip_margin
+                    record.balance = record.clip_margin
+                    record.peak_pnl = 0.0
+                    record.trade_count = 0
+                    record.hold_elapsed_seconds = 0.0
+                    record.position_opened_mono = None
+                    record.overdrive_used = False
+                    record.overdrive_until = 0.0
+                    record.aegis_used = False
+                    record.aegis_until = 0.0
+                    record.flip_used = False
+                    record.lock_used = False
+                    record.trailing_lock_armed = False
+                    record.trailing_peak_pnl = None
             elif action_type is ArenaActionType.OVERDRIVE:
                 if not record.overdrive_used:
                     record.overdrive_used = True
