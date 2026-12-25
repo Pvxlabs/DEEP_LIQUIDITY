@@ -12,9 +12,11 @@ import './openmarket-arena.css';
 
 export interface PerpetualArenaProps {
   readonly client: ArenaApiClient;
-  readonly accessToken: string;
+  readonly accessToken: string | null;
   readonly symbol: string;
   readonly onUnauthorized: () => void;
+  readonly onOpenLogin?: () => void;
+  readonly onLogout?: () => void;
 }
 
 const fmtPrice = (val: number) =>
@@ -27,6 +29,8 @@ export function PerpetualArena({
   accessToken,
   symbol,
   onUnauthorized,
+  onOpenLogin,
+  onLogout,
 }: PerpetualArenaProps) {
   const [round, setRound] = useState<ArenaRoundSnapshot | null>(null);
   const [marginChoice, setMarginChoice] = useState<1 | 5 | 10>(10);
@@ -117,6 +121,10 @@ export function PerpetualArena({
       targetMargin: 1 | 5 | 10 = marginChoice,
       targetLeverage: 50 | 100 | 200 = leverageChoice,
     ) => {
+      if (!accessToken) {
+        setRound(null);
+        return;
+      }
       setBusyAction('START');
       setErrorText(null);
       try {
@@ -134,15 +142,19 @@ export function PerpetualArena({
     [accessToken, client, handleApiError, leverageChoice, marginChoice],
   );
 
-  // Auto-launch a round on mount or when symbol changes
+  // Auto-launch a round on mount, login, or when symbol changes
   useEffect(() => {
+    if (!accessToken) {
+      setRound(null);
+      return;
+    }
     void startFreshRound(symbol, marginChoice, leverageChoice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol]);
+  }, [symbol, accessToken]);
 
   // 250ms live market & PnL sync loop while RUNNING
   useEffect(() => {
-    if (!round || round.status !== 'RUNNING') {
+    if (!accessToken || !round || round.status !== 'RUNNING') {
       return;
     }
     let cancelled = false;
@@ -169,6 +181,10 @@ export function PerpetualArena({
 
   const sendAction = useCallback(
     async (action: ArenaActionType) => {
+      if (!accessToken) {
+        onOpenLogin?.();
+        return;
+      }
       const active = roundRef.current;
       if (!active || active.status !== 'RUNNING') {
         return;
@@ -229,7 +245,7 @@ export function PerpetualArena({
         setBusyAction(null);
       }
     },
-    [accessToken, client, handleApiError, marginChoice, pushCallout, triggerLaserFx],
+    [accessToken, client, handleApiError, marginChoice, onOpenLogin, pushCallout, triggerLaserFx],
   );
 
   // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
@@ -331,15 +347,30 @@ export function PerpetualArena({
           >
             {sfxMuted ? 'SFX OFF' : 'SFX ON'}
           </button>
-          <div className={`arena-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : 'pill-loss'}`}>
-          {isRunning
-            ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · ${timerActive ? 'IN POSITION' : 'WAIT ENTRY'}`
-            : round?.status === 'WIN'
-              ? 'ROUND WIN'
-              : round?.status === 'LOSS'
-                ? 'LIQUIDATED / LOSS'
-                : 'CONNECTING...'}
+          <div className={`arena-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : round?.status === 'LOSS' ? 'pill-loss' : 'pill-standby'}`}>
+          {!accessToken
+            ? 'GUEST // STANDBY'
+            : isRunning
+              ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · ${timerActive ? 'IN POSITION' : 'WAIT ENTRY'}`
+              : round?.status === 'WIN'
+                ? 'ROUND WIN'
+                : round?.status === 'LOSS'
+                  ? 'LIQUIDATED / LOSS'
+                  : 'CONNECTING...'}
           </div>
+          {accessToken ? (
+            onLogout && (
+              <button type="button" className="arena-auth-btn is-logout" onClick={onLogout}>
+                LOGOUT
+              </button>
+            )
+          ) : (
+            onOpenLogin && (
+              <button type="button" className="arena-auth-btn is-login" onClick={onOpenLogin}>
+                LOGIN
+              </button>
+            )
+          )}
         </div>
       </header>
 
@@ -438,7 +469,20 @@ export function PerpetualArena({
               {round && round.history.length > 0 ? (
                 <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} />
               ) : (
-                <div className="arena-chart-empty">LOADING /HOT PERP STREAM...</div>
+                <div className="arena-chart-empty">
+                  {accessToken ? (
+                    'LOADING /HOT PERP STREAM...'
+                  ) : (
+                    <div className="arena-guest-prompt">
+                      <span>BITGET PERP // 1S ARENA READY</span>
+                      {onOpenLogin && (
+                        <button type="button" className="arena-next-btn" onClick={onOpenLogin}>
+                          LOGIN TO ENTER ARENA
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               {round && round.status !== 'RUNNING' && (

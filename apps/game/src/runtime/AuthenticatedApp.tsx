@@ -40,6 +40,7 @@ export function AuthenticatedApp() {
   const arenaClient = useMemo(() => createArenaApiClient(apiBaseUrl), [apiBaseUrl]);
 
   const [accessToken, setAccessToken] = useState<string | null>(() => readStoredToken());
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -59,6 +60,7 @@ export function AuthenticatedApp() {
       const response = await authClient.login({ email, password });
       storeToken(response.access_token);
       setAccessToken(response.access_token);
+      setAuthModalOpen(false);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Authentication failed.');
     } finally {
@@ -70,96 +72,128 @@ export function AuthenticatedApp() {
     storeToken(null);
     setAccessToken(null);
     setErrorMessage('Session expired — please sign in again.');
+    setAuthModalOpen(true);
   }, []);
 
-  if (accessToken !== null) {
-    return (
-      <div className="dl-runtime-shell">
-        <PerpetualArena
-          client={arenaClient}
-          accessToken={accessToken}
-          symbol={symbol}
-          onUnauthorized={handleUnauthorized}
-        />
-      </div>
-    );
-  }
+  const handleOpenLogin = useCallback(() => {
+    setErrorMessage(null);
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    storeToken(null);
+    setAccessToken(null);
+    setErrorMessage(null);
+  }, []);
 
   return (
-    <main className="dl-lobby">
-      <section className="dl-lobby-card" aria-label="DEEP LIQUIDITY Access Terminal">
-        <header className="dl-lobby-header">
-          <p className="dl-lobby-eyebrow">60s MAX HOLD · 1–10 USDT · 100x / 200x PERP ARENA</p>
-          <h1>DEEP//LIQUIDITY</h1>
-        </header>
+    <div className="dl-runtime-shell">
+      <PerpetualArena
+        client={arenaClient}
+        accessToken={accessToken}
+        symbol={symbol}
+        onUnauthorized={handleUnauthorized}
+        onOpenLogin={handleOpenLogin}
+        onLogout={handleLogout}
+      />
 
-        <form className="dl-lobby-form" onSubmit={handleAuthSubmit}>
-          <div className="dl-tab-row" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'login'}
-              className={authMode === 'login' ? 'dl-tab active' : 'dl-tab'}
-              onClick={() => setAuthMode('login')}
-            >
-              LOGIN
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === 'register'}
-              className={authMode === 'register' ? 'dl-tab active' : 'dl-tab'}
-              onClick={() => setAuthMode('register')}
-            >
-              REGISTER
-            </button>
-          </div>
+      {authModalOpen && (
+        <div
+          className="dl-auth-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="DEEP LIQUIDITY Sign In"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setAuthModalOpen(false);
+            }
+          }}
+        >
+          <section className="dl-lobby-card">
+            <header className="dl-lobby-header">
+              <div className="dl-lobby-brand">
+                <span className="brand-mark" aria-hidden="true" />
+                <h1>DEEP//LIQUIDITY</h1>
+              </div>
+              <button
+                type="button"
+                className="dl-modal-close"
+                aria-label="Close login modal"
+                onClick={() => setAuthModalOpen(false)}
+              >
+                ✕
+              </button>
+            </header>
 
-          <label className="dl-field">
-            <span>EMAIL</span>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="operator@pvxlabs.io"
-            />
-          </label>
+            <form className="dl-lobby-form" onSubmit={handleAuthSubmit}>
+              <div className="dl-tab-row" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'login'}
+                  className={authMode === 'login' ? 'dl-tab active' : 'dl-tab'}
+                  onClick={() => setAuthMode('login')}
+                >
+                  LOGIN
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={authMode === 'register'}
+                  className={authMode === 'register' ? 'dl-tab active' : 'dl-tab'}
+                  onClick={() => setAuthMode('register')}
+                >
+                  REGISTER
+                </button>
+              </div>
 
-          {authMode === 'register' && (
-            <label className="dl-field">
-              <span>USERNAME</span>
-              <input
-                type="text"
-                required
-                minLength={3}
-                maxLength={32}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="operator_01"
-              />
-            </label>
-          )}
+              <label className="dl-field">
+                <span>EMAIL</span>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="operator@pvxlabs.io"
+                />
+              </label>
 
-          <label className="dl-field">
-            <span>PASSWORD</span>
-            <input
-              type="password"
-              required
-              minLength={12}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 12 characters"
-            />
-          </label>
+              {authMode === 'register' && (
+                <label className="dl-field">
+                  <span>USERNAME</span>
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={32}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="operator_01"
+                  />
+                </label>
+              )}
 
-          {errorMessage !== null && <p className="dl-error">{errorMessage}</p>}
+              <label className="dl-field">
+                <span>PASSWORD</span>
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 12 characters"
+                />
+              </label>
 
-          <button type="submit" className="dl-btn-primary" disabled={busy}>
-            {busy ? 'AUTHENTICATING...' : authMode === 'login' ? 'ENTER ARENA' : 'CREATE & ENTER'}
-          </button>
-        </form>
-      </section>
-    </main>
+              {errorMessage !== null && <p className="dl-error">{errorMessage}</p>}
+
+              <button type="submit" className="dl-btn-primary" disabled={busy}>
+                {busy ? 'AUTHENTICATING...' : authMode === 'login' ? 'ENTER ARENA' : 'CREATE & ENTER'}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
   );
 }
