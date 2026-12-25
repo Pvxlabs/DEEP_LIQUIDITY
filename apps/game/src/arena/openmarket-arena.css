@@ -1696,32 +1696,30 @@
 @keyframes smcCombatFloat {
   0% {
     opacity: 0;
-    transform: translate(-50%, 0);
+    transform: translate(-50%, 2px) scale(0.92);
   }
-  12% {
-    opacity: 0.88;
-    transform: translate(-50%, -6px);
+  15% {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1.04);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -44px);
+    transform: translate(-50%, -54px) scale(0.98);
   }
 }
 
 @keyframes smcZoneShatter {
   0% {
-    fill-opacity: 0.16;
-    stroke-opacity: 0.55;
+    stroke-opacity: 0.72;
   }
   100% {
-    fill-opacity: 0;
     stroke-opacity: 0;
   }
 }
 
 .smc-shatter-rect {
   pointer-events: none;
-  animation: smcZoneShatter 190ms ease-out forwards;
+  animation: smcZoneShatter 180ms ease-out forwards;
 }
 
 .smc-fvg-hp-tag {
@@ -1730,7 +1728,7 @@
   z-index: 9;
   pointer-events: none;
   padding: 0 3px;
-  background: rgba(10, 14, 16, 0.72);
+  background: rgba(10, 14, 16, 0.65);
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -1739,57 +1737,60 @@
 }
 
 .smc-fvg-hp-tag.is-bearish {
-  color: rgba(255, 158, 142, 0.78);
+  color: rgba(255, 158, 142, 0.76);
 }
 
 .smc-fvg-hp-tag.is-bullish {
-  color: rgba(200, 255, 61, 0.78);
+  color: rgba(200, 255, 61, 0.76);
 }
 
 .smc-combat-float {
   position: absolute;
-  z-index: 19;
+  z-index: 20;
   pointer-events: none;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  padding: 1px 4px;
+  padding: 0;
   background: transparent;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  animation: smcCombatFloat 620ms cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+  animation: smcCombatFloat 760ms cubic-bezier(0.16, 0.84, 0.36, 1) forwards;
 }
 
 .smc-combat-float strong {
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 900;
   letter-spacing: 0.03em;
-  line-height: 1.1;
+  line-height: 1.05;
+  color: #f4f4f0;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
 }
 
 .smc-combat-float span {
-  font-size: 7.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  color: rgba(168, 179, 184, 0.72);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
   line-height: 1;
+  color: rgba(233, 231, 222, 0.72);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
 
-.smc-combat-float.is-bullish strong {
-  color: rgba(200, 255, 61, 0.82);
+.smc-combat-float.is-bullish span {
+  color: #c8ff3d;
 }
 
-.smc-combat-float.is-bearish strong {
-  color: rgba(255, 93, 69, 0.84);
+.smc-combat-float.is-bearish span {
+  color: #ff5d45;
 }
 
 .smc-combat-float.is-heavy strong {
-  font-size: 11.5px;
+  font-size: 14px;
 }
 
 .smc-combat-float.is-defend span {
-  color: rgba(255, 215, 74, 0.76);
+  color: #ffd74a;
 }
 
 @media (prefers-reduced-motion: reduce) {

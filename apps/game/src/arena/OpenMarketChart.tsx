@@ -295,7 +295,7 @@ export function OpenMarketChart({
     const popupTimer = window.setTimeout(() => {
       setCombatPopups((prev) => prev.filter((item) => !freshIds.has(item.id)));
       combatTimersRef.current = combatTimersRef.current.filter((id) => id !== popupTimer);
-    }, 640);
+    }, 780);
     combatTimersRef.current.push(popupTimer);
 
     if (shatterFresh.length > 0) {
@@ -992,11 +992,10 @@ export function OpenMarketChart({
                         y={eatenY.toFixed(1)}
                         width={w.toFixed(1)}
                         height={Math.max(1, eatenH).toFixed(1)}
-                        fill={ob.color}
-                        fillOpacity="0.035"
+                        fill="none"
                         stroke={ob.color}
-                        strokeOpacity="0.22"
-                        strokeWidth="0.7"
+                        strokeOpacity="0.16"
+                        strokeWidth="0.6"
                         strokeDasharray="2 2"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -1006,9 +1005,9 @@ export function OpenMarketChart({
                         width={w.toFixed(1)}
                         height={Math.max(1.5, intactH).toFixed(1)}
                         fill={ob.color}
-                        fillOpacity={ob.bordered ? '0.16' : '0.12'}
+                        fillOpacity={ob.bordered ? '0.09' : '0.07'}
                         stroke={ob.bordered ? ob.color : 'none'}
-                        strokeOpacity={ob.bordered ? '0.48' : undefined}
+                        strokeOpacity={ob.bordered ? '0.38' : undefined}
                         strokeWidth={ob.bordered ? '1' : undefined}
                         vectorEffect="non-scaling-stroke"
                       />
@@ -1033,9 +1032,9 @@ export function OpenMarketChart({
                     width={w.toFixed(1)}
                     height={Math.max(2.2, Math.abs(yBot - yTop)).toFixed(1)}
                     fill={ob.color}
-                    fillOpacity={ob.bordered ? '0.22' : '0.18'}
+                    fillOpacity={ob.bordered ? '0.09' : '0.07'}
                     stroke={ob.bordered ? ob.color : 'none'}
-                    strokeOpacity={ob.bordered ? '0.68' : undefined}
+                    strokeOpacity={ob.bordered ? '0.38' : undefined}
                     strokeWidth={ob.bordered ? '1' : undefined}
                     vectorEffect="non-scaling-stroke"
                   />
@@ -1066,11 +1065,10 @@ export function OpenMarketChart({
                         y={eatenY.toFixed(1)}
                         width={w.toFixed(1)}
                         height={Math.max(1, eatenH).toFixed(1)}
-                        fill={fvg.color}
-                        fillOpacity="0.035"
+                        fill="none"
                         stroke={fvg.color}
-                        strokeOpacity="0.22"
-                        strokeWidth="0.7"
+                        strokeOpacity="0.16"
+                        strokeWidth="0.6"
                         strokeDasharray="2 2"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -1080,10 +1078,10 @@ export function OpenMarketChart({
                         width={w.toFixed(1)}
                         height={Math.max(1.5, intactH).toFixed(1)}
                         fill={fvg.color}
-                        fillOpacity="0.15"
+                        fillOpacity="0.09"
                         stroke={fvg.color}
-                        strokeOpacity="0.42"
-                        strokeWidth="0.9"
+                        strokeOpacity="0.36"
+                        strokeWidth="0.8"
                         vectorEffect="non-scaling-stroke"
                       />
                       <line
@@ -1107,9 +1105,9 @@ export function OpenMarketChart({
                       width={w.toFixed(1)}
                       height={Math.max(1, Math.abs(yMid - yTop)).toFixed(1)}
                       fill={fvg.color}
-                      fillOpacity="0.22"
+                      fillOpacity="0.08"
                       stroke={fvg.color}
-                      strokeOpacity="0.45"
+                      strokeOpacity="0.32"
                       strokeWidth="0.8"
                       vectorEffect="non-scaling-stroke"
                     />
@@ -1119,9 +1117,9 @@ export function OpenMarketChart({
                       width={w.toFixed(1)}
                       height={Math.max(1, Math.abs(yBot - yMid)).toFixed(1)}
                       fill={fvg.color}
-                      fillOpacity="0.22"
+                      fillOpacity="0.08"
                       stroke={fvg.color}
-                      strokeOpacity="0.45"
+                      strokeOpacity="0.32"
                       strokeWidth="0.8"
                       vectorEffect="non-scaling-stroke"
                     />
@@ -1144,9 +1142,9 @@ export function OpenMarketChart({
                       y={Math.min(yTop, yBot).toFixed(1)}
                       width={Math.max(4, x2 - x1).toFixed(1)}
                       height={Math.max(2, Math.abs(yBot - yTop)).toFixed(1)}
-                      fill={flashColor}
+                      fill="none"
                       stroke={flashColor}
-                      strokeWidth="1"
+                      strokeWidth="1.2"
                       vectorEffect="non-scaling-stroke"
                     />
                   );
