@@ -262,8 +262,8 @@ describe('PerpetualArena', () => {
     await waitFor(() => {
       expect(issueAgentKey).toHaveBeenCalled();
     });
-    expect((screen.getByLabelText('Minted Arena Agent Key') as HTMLInputElement).value).toBe(
-      'dl_ak_test_token_123',
+    expect((screen.getByLabelText('Remote MCP URL') as HTMLInputElement).value).toContain(
+      '/api/v1/arena/mcp?api_key=dl_ak_test_token_123',
     );
   });
 
