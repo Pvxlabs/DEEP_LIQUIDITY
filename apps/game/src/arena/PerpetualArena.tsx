@@ -479,7 +479,7 @@ export function PerpetualArena({
         {/* Right Trading Command Stack */}
         <aside className="command-rail arena-rail">
           <header className="command-title">
-            <strong>TRADE DECK</strong>
+            <strong>TRADE // LIVE CONTROLLER</strong>
             <span className="command-title-meta">
               <em>{lev}x PERP</em>
               <b>${margin.toFixed(0)} MARGIN</b>

@@ -1446,10 +1446,10 @@ body,
 }
 
 .arena-rail .command-title strong {
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 900;
   line-height: 1;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   white-space: nowrap;
 }
 
