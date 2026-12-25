@@ -1491,11 +1491,67 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   flex: 1 1 auto;
 }
 
-/* Bottom Session Stats Footer */
+/* Bottom Session Stats Footer (Flush Bottom + Obsidian Terminal Theme) */
 .arena-footer {
   flex: 0 0 auto;
-  min-height: 54px;
-  border-top: 1px solid rgba(15, 23, 42, 0.2);
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  min-height: 58px;
+  grid-template-columns: 210px 1fr;
+  background: rgba(13, 17, 19, 0.96);
+  color: #e9e7de;
+  border-top: 1px solid #323b3f;
+}
+
+.arena-footer .score-total {
+  min-height: 58px;
+  padding: 8px 14px;
+  background: #0a0e10;
+  border-right: 1px solid #323b3f;
+}
+
+.arena-footer .score-total > span,
+.arena-footer .score-metric > span {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #899194;
+}
+
+.arena-footer .score-total strong {
+  margin-top: 3px;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-footer .score-total small {
+  margin-top: 3px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #929a9d;
+}
+
+.arena-footer .score-metric {
+  padding: 8px 14px;
+  border-right: 1px solid #323b3f;
+}
+
+.arena-footer .score-metric:last-child {
+  border-right: 0;
+}
+
+.arena-footer .score-metric strong {
+  margin-top: 3px;
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1.05;
+  color: #e9e7de;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 1024px), (max-height: 680px) {

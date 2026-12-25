@@ -686,7 +686,7 @@ export function PerpetualArena({
       <footer className="score-display arena-footer">
         <div className="score-total">
           <span>SESSION NET PnL</span>
-          <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up-dark' : 'txt-down-dark'}>
+          <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
             {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
           </strong>
           <small>${margin.toFixed(0)} USDT / {lev}x PERP</small>
