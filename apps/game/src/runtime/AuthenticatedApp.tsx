@@ -2,12 +2,9 @@ import { type FormEvent, useCallback, useMemo, useState } from 'react';
 
 import { createArenaApiClient } from '../api/arena-client.ts';
 import { createAuthClient } from '../api/auth-client.ts';
-import { createPaperTradingClient } from '../api/paper-trading-client.ts';
 import { PerpetualArena } from '../arena/PerpetualArena.tsx';
-import { PaperTradingPanel } from '../paper-trading/PaperTradingPanel.tsx';
 
 const ACCESS_TOKEN_STORAGE_KEY = 'deep_liquidity.access_token';
-const SUPPORTED_SYMBOLS = ['ETH-USDT', 'BTC-USDT', 'SOL-USDT'] as const;
 
 function resolveApiBaseUrl(): string {
   const env = import.meta.env as Record<string, string | undefined>;
@@ -41,15 +38,13 @@ export function AuthenticatedApp() {
   const apiBaseUrl = useMemo(() => resolveApiBaseUrl(), []);
   const authClient = useMemo(() => createAuthClient(apiBaseUrl), [apiBaseUrl]);
   const arenaClient = useMemo(() => createArenaApiClient(apiBaseUrl), [apiBaseUrl]);
-  const paperTradingClient = useMemo(() => createPaperTradingClient(apiBaseUrl), [apiBaseUrl]);
 
   const [accessToken, setAccessToken] = useState<string | null>(() => readStoredToken());
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [symbol, setSymbol] = useState<string>('ETH-USDT');
-  const [paperTradingOpen, setPaperTradingOpen] = useState(false);
+  const [symbol] = useState<string>('ETH-USDT');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -71,64 +66,15 @@ export function AuthenticatedApp() {
     }
   };
 
-  const handleLogout = useCallback(() => {
-    storeToken(null);
-    setAccessToken(null);
-    setPaperTradingOpen(false);
-    setErrorMessage(null);
-  }, []);
-
   const handleUnauthorized = useCallback(() => {
     storeToken(null);
     setAccessToken(null);
-    setPaperTradingOpen(false);
     setErrorMessage('Session expired — please sign in again.');
   }, []);
 
   if (accessToken !== null) {
     return (
       <div className="dl-runtime-shell">
-        <div className="dl-runtime-bar">
-          <div className="dl-runtime-status-group">
-            <span className="dl-runtime-status">LIVE // BITGET PERP · 100x / 200x</span>
-            <label className="dl-symbol-picker" aria-label="Perpetual Contract Symbol">
-              <select
-                className="dl-symbol-select"
-                value={symbol}
-                onChange={(e) => setSymbol(e.target.value)}
-              >
-                {SUPPORTED_SYMBOLS.map((item) => (
-                  <option key={item} value={item}>
-                    {item} PERP
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="dl-runtime-actions">
-            <button
-              type="button"
-              className={paperTradingOpen ? 'dl-btn-ghost dl-btn-active' : 'dl-btn-ghost'}
-              aria-expanded={paperTradingOpen}
-              onClick={() => setPaperTradingOpen((open) => !open)}
-            >
-              PAPER TRADING
-            </button>
-            <button type="button" className="dl-btn-ghost" onClick={handleLogout}>
-              LOGOUT
-            </button>
-          </div>
-        </div>
-        {paperTradingOpen && (
-          <div className="dl-pt-dock">
-            <PaperTradingPanel
-              client={paperTradingClient}
-              requestContext={{ accessToken }}
-              defaultSymbol={symbol}
-              onClose={() => setPaperTradingOpen(false)}
-            />
-          </div>
-        )}
         <PerpetualArena
           client={arenaClient}
           accessToken={accessToken}
