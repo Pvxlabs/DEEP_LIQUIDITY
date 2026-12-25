@@ -126,12 +126,12 @@ export function OpenMarketChart({
         if (!isStrongWall && wave < -0.15) continue;
         const fill = isStrongWall
           ? wave > 0.35
-            ? '#65f06c'
-            : '#2dd4bf'
+            ? '#c8ff3d'
+            : '#7ea82b'
           : isMidWall
-            ? '#2dd4bf'
-            : '#524b78';
-        const opacity = isStrongWall ? (wave > 0.35 ? 0.62 : 0.38) : isMidWall ? 0.24 : 0.16;
+            ? '#5a7a26'
+            : '#323b3f';
+        const opacity = isStrongWall ? (wave > 0.35 ? 0.42 : 0.24) : isMidWall ? 0.18 : 0.22;
         cells.push({ x: c * colW + 1, fill, opacity });
       }
       if (cells.length > 0) bands.push({ y, cells });
@@ -154,14 +154,14 @@ export function OpenMarketChart({
           : 'reticle-aiming';
   const beamColor =
     laserShot?.side === 'LONG'
-      ? '#2dd4bf'
+      ? '#c8ff3d'
       : laserShot?.side === 'SHORT'
-        ? '#ef5350'
-        : '#38bdf8';
+        ? '#ff5d45'
+        : '#e9e7de';
 
   const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
   const isAvgCost = (round.position_stacks ?? 0) > 1;
-  const costLineColor = isAvgCost ? '#facc15' : '#38bdf8';
+  const costLineColor = isAvgCost ? '#ffd74a' : '#e9e7de';
   const tpY =
     round.target_price !== null && round.target_price >= minP && round.target_price <= maxP
       ? yForPrice(round.target_price)
@@ -283,7 +283,7 @@ export function OpenMarketChart({
               y1={t.y}
               x2={plotW}
               y2={t.y}
-              stroke="rgba(148, 163, 184, 0.06)"
+              stroke="rgba(50, 59, 63, 0.38)"
               strokeWidth="1"
               vectorEffect="non-scaling-stroke"
             />
@@ -309,7 +309,7 @@ export function OpenMarketChart({
           {candles.map((c, idx) => {
             const cx = startOffset + (idx + 0.5) * slotW;
             const vh = Math.max(2, (c.volume / maxVol) * volMaxH);
-            const color = c.isBull ? 'rgba(38, 166, 154, 0.34)' : 'rgba(239, 83, 80, 0.34)';
+            const color = c.isBull ? 'rgba(200, 255, 61, 0.26)' : 'rgba(255, 93, 69, 0.28)';
             return (
               <rect
                 key={`v-${idx}`}
@@ -326,7 +326,7 @@ export function OpenMarketChart({
             <path
               d={volMaPath}
               fill="none"
-              stroke="#eab308"
+              stroke="#ffd74a"
               strokeWidth="1.35"
               strokeOpacity="0.88"
               vectorEffect="non-scaling-stroke"
@@ -360,10 +360,10 @@ export function OpenMarketChart({
             </g>
           )}
           {tpY !== null && (
-            <line x1={0} y1={tpY} x2={plotW} y2={tpY} stroke="#2dd4bf" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+            <line x1={0} y1={tpY} x2={plotW} y2={tpY} stroke="#c8ff3d" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
           )}
           {liqY !== null && (
-            <line x1={0} y1={liqY} x2={plotW} y2={liqY} stroke="#ef5350" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+            <line x1={0} y1={liqY} x2={plotW} y2={liqY} stroke="#ff5d45" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
           )}
 
           <line
@@ -371,7 +371,7 @@ export function OpenMarketChart({
             y1={latestY}
             x2={plotW}
             y2={latestY}
-            stroke={lastCandle.isBull ? 'rgba(45, 212, 191, 0.55)' : 'rgba(239, 83, 80, 0.55)'}
+            stroke={lastCandle.isBull ? 'rgba(200, 255, 61, 0.55)' : 'rgba(255, 93, 69, 0.55)'}
             strokeWidth="1"
             strokeDasharray="2 3"
             vectorEffect="non-scaling-stroke"
@@ -385,7 +385,7 @@ export function OpenMarketChart({
             const yClose = yForPrice(c.close);
             const bodyTop = Math.min(yOpen, yClose);
             const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
-            const color = c.isBull ? '#26a69a' : '#ef5350';
+            const color = c.isBull ? '#c8ff3d' : '#ff5d45';
             return (
               <g key={`k-${idx}`} data-candle={c.isBull ? 'bull' : 'bear'}>
                 <line

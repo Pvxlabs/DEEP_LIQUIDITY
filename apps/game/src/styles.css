@@ -1245,25 +1245,25 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-level-tag.tag-entry {
-  background: rgba(8, 36, 58, 0.94);
-  border: 1.5px solid #38bdf8;
-  color: #f8fafc;
+  background: rgba(13, 17, 19, 0.95);
+  border: 1.5px solid #e9e7de;
+  color: #e9e7de;
   font-size: 0.74rem;
   font-weight: 900;
   letter-spacing: 0.05em;
   padding: 0.2rem 0.56rem;
-  border-radius: 3px;
+  border-radius: 0;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 12px rgba(233, 231, 222, 0.25);
   transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 4;
 }
 
 .arena-level-tag.tag-entry.tag-cost {
-  background: rgba(39, 27, 4, 0.96);
-  border-color: #facc15;
-  color: #fef08a;
-  box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+  background: rgba(28, 22, 6, 0.95);
+  border-color: #ffd74a;
+  color: #ffd74a;
+  box-shadow: 0 0 14px rgba(255, 215, 74, 0.42);
   animation: arenaCostPulse 420ms ease-out;
 }
 
@@ -1284,15 +1284,15 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-level-tag.tag-tp {
-  background: rgba(20, 83, 45, 0.85);
-  border: 1px solid rgba(183, 255, 60, 0.65);
-  color: #b7ff3c;
+  background: rgba(13, 24, 10, 0.92);
+  border: 1px solid rgba(200, 255, 61, 0.65);
+  color: #c8ff3d;
 }
 
 .arena-level-tag.tag-liq {
-  background: rgba(127, 29, 29, 0.85);
-  border: 1px solid rgba(251, 113, 133, 0.65);
-  color: #fecaca;
+  background: rgba(34, 12, 10, 0.92);
+  border: 1px solid rgba(255, 93, 69, 0.65);
+  color: #ff5d45;
 }
 
 /* Settlement Overlay on Chart */
@@ -1306,7 +1306,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   justify-content: center;
   gap: 0.55rem;
   padding: 1.25rem;
-  background: rgba(6, 9, 17, 0.84);
+  background: rgba(10, 14, 16, 0.86);
   backdrop-filter: blur(4px);
   text-align: center;
 }
@@ -1836,7 +1836,7 @@ body,
 
 /* Sniper Reticle anchored on latest live candle price (true circle via HTML overlay) */
 .sniper-reticle {
-  --reticle-color: #38bdf8;
+  --reticle-color: #ffffff;
   position: absolute;
   width: 52px;
   height: 52px;
@@ -1848,16 +1848,16 @@ body,
 
 .sniper-reticle.reticle-locked-long,
 .sniper-reticle.reticle-long {
-  --reticle-color: #b7ff3c;
+  --reticle-color: #c8ff3d;
 }
 
 .sniper-reticle.reticle-locked-short,
 .sniper-reticle.reticle-short {
-  --reticle-color: #fb7185;
+  --reticle-color: #ff5d45;
 }
 
 .sniper-reticle.reticle-flip {
-  --reticle-color: #38bdf8;
+  --reticle-color: #ffd74a;
 }
 
 .sniper-ring-outer {
@@ -1931,10 +1931,10 @@ body,
   font-weight: 900;
   letter-spacing: 0.1em;
   color: var(--reticle-color);
-  background: rgba(6, 9, 17, 0.86);
+  background: rgba(10, 14, 16, 0.92);
   border: 1px solid color-mix(in srgb, var(--reticle-color) 55%, transparent);
   padding: 0.08rem 0.34rem;
-  border-radius: 2px;
+  border-radius: 0;
 }
 
 .sniper-reticle.reticle-fire .sniper-ring-inner {
@@ -2016,8 +2016,8 @@ body,
   gap: 0.08rem;
   white-space: nowrap;
   padding: 0.24rem 0.58rem;
-  border-radius: 3px;
-  background: rgba(6, 9, 17, 0.9);
+  border-radius: 0;
+  background: rgba(10, 14, 16, 0.94);
   border: 1.5px solid currentColor;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   text-shadow: 0 0 10px currentColor;
@@ -2040,21 +2040,21 @@ body,
 
 .sniper-callout.callout-long,
 .sniper-callout.callout-close-up {
-  color: #b7ff3c;
+  color: #c8ff3d;
 }
 
 .sniper-callout.callout-short,
 .sniper-callout.callout-close-down {
-  color: #fb7185;
+  color: #ff5d45;
 }
 
 .sniper-callout.callout-combo {
-  color: #fbbf24;
-  box-shadow: 0 0 22px rgba(251, 191, 36, 0.35);
+  color: #ffd74a;
+  box-shadow: 0 0 22px rgba(255, 215, 74, 0.35);
 }
 
 .sniper-callout.callout-flip {
-  color: #38bdf8;
+  color: #e9e7de;
 }
 
 @keyframes sniperCalloutFloat {
