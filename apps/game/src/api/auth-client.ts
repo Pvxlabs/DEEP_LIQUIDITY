@@ -14,6 +14,7 @@ export interface AuthClient {
     readonly email: string;
     readonly password: string;
   }): Promise<AuthSessionTokens>;
+  refresh(refreshToken: string): Promise<AuthSessionTokens>;
   logout(accessToken: string): Promise<void>;
 }
 
@@ -54,6 +55,17 @@ export function createAuthClient(
       });
       if (!response.ok) {
         throw new Error(await parseError(response, 'Login failed'));
+      }
+      return (await response.json()) as AuthSessionTokens;
+    },
+    async refresh(refreshToken) {
+      const response = await fetchImplementation(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!response.ok) {
+        throw new Error(await parseError(response, 'Session refresh failed'));
       }
       return (await response.json()) as AuthSessionTokens;
     },

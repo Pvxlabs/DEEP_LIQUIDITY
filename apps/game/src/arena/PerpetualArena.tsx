@@ -143,15 +143,17 @@ export function PerpetualArena({
     [accessToken, client, handleApiError, leverageChoice, marginChoice],
   );
 
-  // Auto-launch a round on mount, login, or when symbol changes
+  const isAuthenticated = Boolean(accessToken);
+
+  // Auto-launch a round on mount, login, or when symbol changes (NOT on silent token refresh)
   useEffect(() => {
-    if (!accessToken) {
+    if (!isAuthenticated) {
       setRound(null);
       return;
     }
     void startFreshRound(symbol, marginChoice, leverageChoice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, accessToken]);
+  }, [symbol, isAuthenticated]);
 
   // 250ms live market & PnL sync loop while RUNNING
   useEffect(() => {

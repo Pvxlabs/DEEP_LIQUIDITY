@@ -1,10 +1,19 @@
-import { type FormEvent, useCallback, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createArenaApiClient } from '../api/arena-client.ts';
 import { createAuthClient } from '../api/auth-client.ts';
 import { PerpetualArena } from '../arena/PerpetualArena.tsx';
 
 const ACCESS_TOKEN_STORAGE_KEY = 'deep_liquidity.access_token';
+const REFRESH_TOKEN_STORAGE_KEY = 'deep_liquidity.refresh_token';
+const ACCESS_EXPIRES_AT_STORAGE_KEY = 'deep_liquidity.access_expires_at';
+const PROACTIVE_REFRESH_LEAD_MS = 90_000;
+
+interface StoredSession {
+  readonly accessToken: string | null;
+  readonly refreshToken: string | null;
+  readonly expiresAtMs: number | null;
+}
 
 function resolveApiBaseUrl(): string {
   const env = import.meta.env as Record<string, string | undefined>;
@@ -14,20 +23,43 @@ function resolveApiBaseUrl(): string {
   return (env.VITE_GAME_API_BASE_URL?.trim() || `${httpScheme}://${host}:8000`).replace(/\/$/, '');
 }
 
-function readStoredToken(): string | null {
+function readStoredSession(): StoredSession {
   try {
-    return window.sessionStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+    const accessToken =
+      window.localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY) ??
+      window.sessionStorage.getItem(ACCESS_TOKEN_STORAGE_KEY);
+    const refreshToken = window.localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY);
+    const rawExp = window.localStorage.getItem(ACCESS_EXPIRES_AT_STORAGE_KEY);
+    const parsedExp = rawExp ? Number(rawExp) : NaN;
+    const expiresAtMs = Number.isFinite(parsedExp) ? parsedExp : null;
+    return { accessToken, refreshToken, expiresAtMs };
   } catch {
-    return null;
+    return { accessToken: null, refreshToken: null, expiresAtMs: null };
   }
 }
 
-function storeToken(token: string | null): void {
+function persistSession(
+  accessToken: string | null,
+  refreshToken: string | null,
+  expiresAtMs: number | null,
+): void {
   try {
-    if (token === null) {
+    if (accessToken === null) {
+      window.localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
       window.sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
     } else {
-      window.sessionStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+      window.localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, accessToken);
+      window.sessionStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+    }
+    if (refreshToken === null) {
+      window.localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken);
+    }
+    if (expiresAtMs === null) {
+      window.localStorage.removeItem(ACCESS_EXPIRES_AT_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(ACCESS_EXPIRES_AT_STORAGE_KEY, String(expiresAtMs));
     }
   } catch {
     // Ignore storage failures in restricted browser modes.
@@ -39,7 +71,10 @@ export function AuthenticatedApp() {
   const authClient = useMemo(() => createAuthClient(apiBaseUrl), [apiBaseUrl]);
   const arenaClient = useMemo(() => createArenaApiClient(apiBaseUrl), [apiBaseUrl]);
 
-  const [accessToken, setAccessToken] = useState<string | null>(() => readStoredToken());
+  const initialSession = useMemo(() => readStoredSession(), []);
+  const [accessToken, setAccessToken] = useState<string | null>(initialSession.accessToken);
+  const [refreshToken, setRefreshToken] = useState<string | null>(initialSession.refreshToken);
+  const [expiresAtMs, setExpiresAtMs] = useState<number | null>(initialSession.expiresAtMs);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -48,6 +83,65 @@ export function AuthenticatedApp() {
   const [symbol] = useState<string>('ETH-USDT');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const refreshTokenRef = useRef<string | null>(refreshToken);
+  refreshTokenRef.current = refreshToken;
+  const refreshInFlightRef = useRef<Promise<boolean> | null>(null);
+
+  const applySessionTokens = useCallback(
+    (tokens: { readonly access_token: string; readonly refresh_token: string; readonly expires_in: number }) => {
+      const nextExpiresAt = Date.now() + Math.max(60, tokens.expires_in) * 1000;
+      persistSession(tokens.access_token, tokens.refresh_token, nextExpiresAt);
+      setAccessToken(tokens.access_token);
+      setRefreshToken(tokens.refresh_token);
+      setExpiresAtMs(nextExpiresAt);
+    },
+    [],
+  );
+
+  const clearSession = useCallback(() => {
+    persistSession(null, null, null);
+    setAccessToken(null);
+    setRefreshToken(null);
+    setExpiresAtMs(null);
+  }, []);
+
+  const attemptSilentRefresh = useCallback(async (): Promise<boolean> => {
+    const activeRefresh = refreshTokenRef.current;
+    if (!activeRefresh) {
+      return false;
+    }
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
+    const task = authClient
+      .refresh(activeRefresh)
+      .then((rotated) => {
+        applySessionTokens(rotated);
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => {
+        refreshInFlightRef.current = null;
+      });
+    refreshInFlightRef.current = task;
+    return task;
+  }, [applySessionTokens, authClient]);
+
+  // Proactively rotate access token 90s before expiry so play sessions never drop
+  useEffect(() => {
+    if (!accessToken || !refreshToken) {
+      return;
+    }
+    const targetMs = expiresAtMs ?? Date.now() + 10 * 60 * 1000;
+    const delayMs = Math.max(1_000, targetMs - Date.now() - PROACTIVE_REFRESH_LEAD_MS);
+    const timer = window.setTimeout(() => {
+      void attemptSilentRefresh();
+    }, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [accessToken, refreshToken, expiresAtMs, attemptSilentRefresh]);
 
   const handleAuthSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -58,8 +152,7 @@ export function AuthenticatedApp() {
         await authClient.register({ email, username, password });
       }
       const response = await authClient.login({ email, password });
-      storeToken(response.access_token);
-      setAccessToken(response.access_token);
+      applySessionTokens(response);
       setAuthModalOpen(false);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Authentication failed.');
@@ -69,11 +162,15 @@ export function AuthenticatedApp() {
   };
 
   const handleUnauthorized = useCallback(() => {
-    storeToken(null);
-    setAccessToken(null);
-    setErrorMessage('Session expired — please sign in again.');
-    setAuthModalOpen(true);
-  }, []);
+    void attemptSilentRefresh().then((ok) => {
+      if (ok) {
+        return;
+      }
+      clearSession();
+      setErrorMessage('Session expired — please sign in again.');
+      setAuthModalOpen(true);
+    });
+  }, [attemptSilentRefresh, clearSession]);
 
   const handleOpenLogin = useCallback(() => {
     setErrorMessage(null);
@@ -81,10 +178,9 @@ export function AuthenticatedApp() {
   }, []);
 
   const handleLogout = useCallback(() => {
-    storeToken(null);
-    setAccessToken(null);
+    clearSession();
     setErrorMessage(null);
-  }, []);
+  }, [clearSession]);
 
   return (
     <div className="dl-runtime-shell">
