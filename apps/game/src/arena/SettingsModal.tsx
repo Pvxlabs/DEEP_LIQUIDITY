@@ -71,6 +71,7 @@ export interface SettingsModalProps {
   readonly onToggleSfx: () => void;
   readonly onPolicyUpdated: (next: ArenaAgentPolicy) => void;
   readonly onExchangeConfigChange?: (next: StoredExchangeConfig) => void;
+  readonly onTabChange?: (tab: SettingsTab) => void;
   readonly onOpenLogin?: () => void;
   readonly onLogout?: () => void;
   readonly onClose: () => void;
@@ -105,6 +106,7 @@ export function SettingsModal({
   onToggleSfx,
   onPolicyUpdated,
   onExchangeConfigChange,
+  onTabChange,
   onOpenLogin,
   onLogout,
   onClose,
@@ -295,7 +297,10 @@ export function SettingsModal({
                 role="tab"
                 aria-selected={activeTab === item.id}
                 className={`sniped-nav-btn${activeTab === item.id ? ' is-active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  onTabChange?.(item.id);
+                }}
               >
                 {item.label}
               </button>

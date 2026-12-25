@@ -8,11 +8,8 @@ import {
   type ArenaRoundSnapshot,
 } from '../api/arena-client.ts';
 import {
-  formatExchangeSummary,
-  readStoredExchangeConfig,
   SettingsModal,
   type SettingsTab,
-  type StoredExchangeConfig,
 } from './SettingsModal.tsx';
 import { TopbarMenu } from './TopbarMenu.tsx';
 import { arenaSfx } from './arena-sfx.ts';
@@ -133,9 +130,7 @@ export function PerpetualArena({
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
   const [agentPolicy, setAgentPolicy] = useState<ArenaAgentPolicy | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
-  const [exchangeCfg, setExchangeCfg] = useState<StoredExchangeConfig>(() =>
-    readStoredExchangeConfig(),
-  );
+  const [lastSettingsTab, setLastSettingsTab] = useState<SettingsTab>('account');
   const busyActionRef = useRef<string | null>(null);
   busyActionRef.current = busyAction;
   const [laserShot, setLaserShot] = useState<{ readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null>(null);
@@ -527,7 +522,10 @@ export function PerpetualArena({
             <button
               type="button"
               className={`arena-agent-btn${agentPolicy?.paused ? ' is-paused' : ''}${settingsTab === 'ai-mcp' ? ' is-open' : ''}`}
-              onClick={() => setSettingsTab('ai-mcp')}
+              onClick={() => {
+                setLastSettingsTab('ai-mcp');
+                setSettingsTab('ai-mcp');
+              }}
               title="Open AI Agent & MCP Settings"
             >
               <i className="arena-agent-dot" aria-hidden="true" />
@@ -545,15 +543,10 @@ export function PerpetualArena({
             </button>
           )}
           <TopbarMenu
-            accessToken={accessToken}
-            userEmail={userEmail}
-            agentPolicy={agentPolicy}
-            exchangeSummary={formatExchangeSummary(exchangeCfg)}
-            sfxMuted={sfxMuted}
-            onToggleSfx={toggleSfx}
-            onOpenSettings={setSettingsTab}
-            onOpenLogin={onOpenLogin}
-            onLogout={onLogout}
+            isOpen={settingsTab !== null}
+            onToggle={() =>
+              setSettingsTab((prev) => (prev !== null ? null : lastSettingsTab))
+            }
           />
         </div>
       </header>
@@ -997,7 +990,7 @@ export function PerpetualArena({
           sfxMuted={sfxMuted}
           onToggleSfx={toggleSfx}
           onPolicyUpdated={setAgentPolicy}
-          onExchangeConfigChange={setExchangeCfg}
+          onTabChange={setLastSettingsTab}
           onOpenLogin={onOpenLogin}
           onLogout={onLogout}
           onClose={() => setSettingsTab(null)}

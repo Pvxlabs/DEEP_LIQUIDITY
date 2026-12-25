@@ -261,7 +261,7 @@ describe('PerpetualArena', () => {
     );
   });
 
-  it('opens topbar dropdown menu, configures Exchange API locally, and triggers Sign Out', async () => {
+  it('opens fixed-frame Settings modal directly from topbar hamburger MENU button, configures tabs without intermediate dropdown, and triggers Sign Out', async () => {
     window.localStorage.removeItem('sniped_exchange_api_v1');
     const snap = makeSnapshot();
     const onLogout = vi.fn();
@@ -283,26 +283,34 @@ describe('PerpetualArena', () => {
       />,
     );
 
-    const menuTrigger = await screen.findByRole('button', { name: /Account and settings menu/i });
-    expect(menuTrigger.textContent).toContain('TINZLIVE');
+    const menuTrigger = await screen.findByRole('button', { name: /Open settings menu/i });
+    expect(menuTrigger.textContent).toBe('MENU');
+    expect(menuTrigger.querySelector('.sniped-hamburger-icon')).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    // Clicking hamburger MENU directly opens full Settings dialog
     fireEvent.click(menuTrigger);
+    const dialog = await screen.findByRole('dialog', { name: /SNIPED Settings/i });
+    const shell = dialog.querySelector('.sniped-settings-shell');
+    expect(shell).toBeTruthy();
 
-    // Dropdown exposes core product entries
-    expect(screen.getByRole('menuitem', { name: /Account & Session/i })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: /AI Agent & MCP/i })).toBeTruthy();
-    expect(screen.getByRole('menuitemcheckbox', { name: /Audio SFX/i })).toBeTruthy();
-
-    // Open Exchange API tab via dropdown
-    fireEvent.click(screen.getByRole('menuitem', { name: /Exchange API/i }));
+    // Switch across all 4 tabs inside the same persistent fixed-size shell
+    fireEvent.click(screen.getByRole('tab', { name: /Exchange API/i }));
+    expect(dialog.querySelector('.sniped-settings-shell')).toBe(shell);
     const apiKeyInput = await screen.findByPlaceholderText(/bg_\.\.\. \(BITGET\)/i);
     fireEvent.change(apiKeyInput, { target: { value: 'bg_local_test_key' } });
     fireEvent.click(screen.getByRole('button', { name: /SAVE LOCAL CONFIG/i }));
     expect(window.localStorage.getItem('sniped_exchange_api_v1')).toContain('bg_local_test_key');
 
-    // Close modal and trigger Sign Out from dropdown
-    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
-    fireEvent.click(menuTrigger);
-    fireEvent.click(screen.getByRole('menuitem', { name: /Sign Out/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /AI Agent & MCP/i }));
+    expect(dialog.querySelector('.sniped-settings-shell')).toBe(shell);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Preferences/i }));
+    expect(dialog.querySelector('.sniped-settings-shell')).toBe(shell);
+
+    // Return to Account tab and trigger Sign Out
+    fireEvent.click(screen.getByRole('tab', { name: /Account/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^SIGN OUT$/i }));
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 });

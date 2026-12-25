@@ -998,7 +998,7 @@
   color: #cfd4d6;
 }
 
-/* Topbar Account Dropdown & Unified Product Settings Modal */
+/* Topbar Hamburger MENU Button & Unified Fixed-Frame Settings Modal */
 .sniped-menu-anchor {
   position: relative;
   display: inline-flex;
@@ -1010,26 +1010,37 @@
   align-items: center;
   gap: 7px;
   height: 28px;
-  padding: 0 9px 0 5px;
+  padding: 0 10px;
   border: 1px solid #323b3f;
   background: #0a0e10;
   color: #e9e7de;
   font-family: inherit;
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   cursor: pointer;
   transition: border-color 110ms ease, background-color 110ms ease, color 110ms ease;
+}
+
+.sniped-hamburger-icon {
+  color: #8f9ba0;
+  flex-shrink: 0;
+  transition: color 110ms ease;
 }
 
 .sniped-menu-trigger:hover,
 .sniped-menu-trigger.is-open {
   border-color: #c8ff3d;
   background: rgba(20, 26, 29, 0.98);
+  color: #e9e7de;
+}
+
+.sniped-menu-trigger:hover .sniped-hamburger-icon,
+.sniped-menu-trigger.is-open .sniped-hamburger-icon {
+  color: #c8ff3d;
 }
 
 .sniped-menu-trigger:focus-visible,
-.sniped-dd-item:focus-visible,
 .sniped-nav-btn:focus-visible,
 .sniped-btn:focus-visible,
 .sniped-close-btn:focus-visible {
@@ -1058,21 +1069,8 @@
 }
 
 .sniped-trigger-label {
-  max-width: 110px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1;
   white-space: nowrap;
-}
-
-.sniped-caret {
-  font-size: 9px;
-  color: #8f9ba0;
-  transition: transform 110ms ease;
-}
-
-.sniped-caret.is-open {
-  transform: rotate(180deg);
-  color: #c8ff3d;
 }
 
 @keyframes snipedDropIn {
@@ -1086,150 +1084,7 @@
   }
 }
 
-.sniped-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 248px;
-  z-index: 120;
-  border: 1px solid #323b3f;
-  background: rgba(13, 17, 19, 0.98);
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  animation: snipedDropIn 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.sniped-dd-header {
-  padding: 7px 8px 8px;
-  border-bottom: 1px solid rgba(50, 59, 63, 0.72);
-  margin-bottom: 3px;
-}
-
-.sniped-dd-ident {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.sniped-dd-ident strong {
-  font-size: 11px;
-  font-weight: 800;
-  color: #e9e7de;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sniped-dd-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.07em;
-  color: #8f9ba0;
-}
-
-.sniped-dd-status.is-live {
-  color: #c8ff3d;
-}
-
-.sniped-status-dot {
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-  display: inline-block;
-}
-
-.sniped-dd-group {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.sniped-dd-divider {
-  height: 1px;
-  background: rgba(50, 59, 63, 0.72);
-  margin: 4px 2px;
-}
-
-.sniped-dd-item {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: #cfd4d6;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 90ms ease, color 90ms ease, border-color 90ms ease;
-}
-
-.sniped-dd-item:hover {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(50, 59, 63, 0.9);
-  color: #e9e7de;
-}
-
-.sniped-dd-item.is-danger {
-  color: #ff5d45;
-}
-
-.sniped-dd-item.is-danger:hover {
-  background: rgba(255, 93, 69, 0.1);
-  border-color: rgba(255, 93, 69, 0.45);
-  color: #ff5d45;
-}
-
-.sniped-dd-item.is-primary {
-  color: #c8ff3d;
-}
-
-.sniped-dd-item.is-primary:hover {
-  background: rgba(200, 255, 61, 0.1);
-  border-color: rgba(200, 255, 61, 0.45);
-}
-
-.sniped-dd-meta {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #8f9ba0;
-  font-variant-numeric: tabular-nums;
-}
-
-.sniped-dd-meta.is-accent {
-  color: #c8ff3d;
-}
-
-.sniped-dd-meta.is-warn {
-  color: #ffd74a;
-}
-
-.sniped-dd-pill {
-  padding: 1px 6px;
-  border: 1px solid #323b3f;
-  background: #0a0e10;
-  font-size: 9px;
-  font-weight: 900;
-  letter-spacing: 0.06em;
-  color: #8f9ba0;
-}
-
-.sniped-dd-pill.is-on {
-  border-color: rgba(200, 255, 61, 0.55);
-  color: #c8ff3d;
-}
-
-/* Unified Settings Modal */
+/* Unified Settings Modal — Fixed Dimensions Anchored to AI AGENT & MCP */
 .sniped-settings-backdrop {
   position: fixed;
   inset: 0;
@@ -1242,15 +1097,19 @@
 }
 
 .sniped-settings-shell {
-  width: min(760px, 100%);
-  max-height: min(620px, calc(100dvh - 40px));
+  box-sizing: border-box;
+  width: 780px;
+  max-width: calc(100vw - 40px);
+  height: 620px;
+  max-height: calc(100dvh - 40px);
   display: grid;
   grid-template-columns: 196px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   border: 1px solid #323b3f;
   background: #0d1113;
   color: #e9e7de;
   overflow: hidden;
-  animation: snipedDropIn 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: snipedDropIn 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .sniped-settings-nav {
@@ -1358,7 +1217,9 @@
 .sniped-settings-scroll {
   padding: 14px 16px 16px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   flex: 1;
+  min-height: 0;
 }
 
 .sniped-pane {
@@ -1619,7 +1480,7 @@
   font-size: 10px;
   line-height: 1.4;
   overflow-x: auto;
-  max-height: 148px;
+  max-height: 204px;
 }
 
 .sniped-pref-row {
@@ -1663,6 +1524,7 @@
 @media (max-width: 680px) {
   .sniped-settings-shell {
     grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
   }
   .sniped-settings-nav {
     border-right: 0;
@@ -1684,9 +1546,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sniped-dropdown,
   .sniped-settings-shell,
-  .sniped-caret {
+  .sniped-menu-trigger,
+  .sniped-hamburger-icon {
     animation: none;
     transition: none;
   }
