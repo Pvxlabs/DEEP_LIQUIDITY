@@ -1401,45 +1401,104 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   height: 108px;
   min-height: 92px;
   max-height: 120px;
+  padding: 0;
+  background: rgba(13, 17, 19, 0.96);
+  border: 1px solid #323b3f;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
+.arena-tape::before {
+  display: none;
+}
+
+.arena-tape header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-bottom: 1px solid #323b3f;
+  background: rgba(13, 17, 19, 0.96);
+}
+
+.arena-tape header strong {
+  color: #e9e7de;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.arena-tape header span {
+  color: #899194;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
 .arena-tape ol {
+  flex: 1 1 auto;
   margin: 0;
-  padding: 0.35rem 0.65rem;
+  padding: 6px 12px;
+  background: #0a0e10;
   list-style: none;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 0.22rem;
-  font-size: 0.72rem;
+  gap: 4px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .arena-tape li {
   display: flex;
   align-items: baseline;
-  gap: 0.55rem;
-  color: #cbd5e1;
+  gap: 10px;
+  line-height: 1.35;
+}
+
+.arena-tape li time {
+  flex: 0 0 auto;
+  min-width: 54px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #636d71;
+  letter-spacing: 0.04em;
 }
 
 .arena-tape li span {
-  font-size: 0.66rem;
-  color: #64748b;
-  min-width: 2.8rem;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #aeb6ba;
 }
 
+.arena-tape li.tone-long span,
+.arena-tape li.tone-up span,
 .arena-tape li.tone-up strong {
-  color: #b7ff3c;
+  color: #c8ff3d;
 }
 
+.arena-tape li.tone-short span,
+.arena-tape li.tone-down span,
 .arena-tape li.tone-down strong {
-  color: #fb7185;
+  color: #ff5d45;
 }
 
+.arena-tape li.tone-warning span,
+.arena-tape li.tone-skill span,
 .arena-tape li.tone-skill strong {
-  color: #38bdf8;
+  color: #ffd74a;
+}
+
+.arena-tape li.tone-cyan span {
+  color: #e9e7de;
+}
+
+.arena-tape li.tone-protocol span {
+  color: #9ba5a9;
 }
 
 /* Right Command Rail */
