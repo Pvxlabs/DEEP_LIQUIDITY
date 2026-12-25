@@ -954,16 +954,6 @@ export function PerpetualArena({
             </div>
           </section>
 
-          {round && round.status !== 'RUNNING' && (
-            <button
-              type="button"
-              className="arena-next-btn arena-next-rail"
-              disabled={busyAction !== null}
-              onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
-            >
-              {busyAction === 'START' ? 'LAUNCHING...' : 'NEXT ROUND'}
-            </button>
-          )}
         </aside>
       </div>
 
