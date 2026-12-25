@@ -7,12 +7,14 @@ import { PerpetualArena } from '../arena/PerpetualArena.tsx';
 const ACCESS_TOKEN_STORAGE_KEY = 'deep_liquidity.access_token';
 const REFRESH_TOKEN_STORAGE_KEY = 'deep_liquidity.refresh_token';
 const ACCESS_EXPIRES_AT_STORAGE_KEY = 'deep_liquidity.access_expires_at';
+const USER_EMAIL_STORAGE_KEY = 'sniped.user_email';
 const PROACTIVE_REFRESH_LEAD_MS = 90_000;
 
 interface StoredSession {
   readonly accessToken: string | null;
   readonly refreshToken: string | null;
   readonly expiresAtMs: number | null;
+  readonly userEmail: string | null;
 }
 
 function resolveApiBaseUrl(): string {
@@ -32,9 +34,10 @@ function readStoredSession(): StoredSession {
     const rawExp = window.localStorage.getItem(ACCESS_EXPIRES_AT_STORAGE_KEY);
     const parsedExp = rawExp ? Number(rawExp) : NaN;
     const expiresAtMs = Number.isFinite(parsedExp) ? parsedExp : null;
-    return { accessToken, refreshToken, expiresAtMs };
+    const userEmail = window.localStorage.getItem(USER_EMAIL_STORAGE_KEY);
+    return { accessToken, refreshToken, expiresAtMs, userEmail };
   } catch {
-    return { accessToken: null, refreshToken: null, expiresAtMs: null };
+    return { accessToken: null, refreshToken: null, expiresAtMs: null, userEmail: null };
   }
 }
 
@@ -75,6 +78,7 @@ export function AuthenticatedApp() {
   const [accessToken, setAccessToken] = useState<string | null>(initialSession.accessToken);
   const [refreshToken, setRefreshToken] = useState<string | null>(initialSession.refreshToken);
   const [expiresAtMs, setExpiresAtMs] = useState<number | null>(initialSession.expiresAtMs);
+  const [userEmail, setUserEmail] = useState<string | null>(initialSession.userEmail);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -101,9 +105,15 @@ export function AuthenticatedApp() {
 
   const clearSession = useCallback(() => {
     persistSession(null, null, null);
+    try {
+      window.localStorage.removeItem(USER_EMAIL_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
     setAccessToken(null);
     setRefreshToken(null);
     setExpiresAtMs(null);
+    setUserEmail(null);
   }, []);
 
   const attemptSilentRefresh = useCallback(async (): Promise<boolean> => {
@@ -153,6 +163,15 @@ export function AuthenticatedApp() {
       }
       const response = await authClient.login({ email, password });
       applySessionTokens(response);
+      const normalizedEmail = email.trim();
+      setUserEmail(normalizedEmail || null);
+      try {
+        if (normalizedEmail) {
+          window.localStorage.setItem(USER_EMAIL_STORAGE_KEY, normalizedEmail);
+        }
+      } catch {
+        // ignore storage errors
+      }
       setAuthModalOpen(false);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Authentication failed.');
@@ -187,6 +206,7 @@ export function AuthenticatedApp() {
       <PerpetualArena
         client={arenaClient}
         accessToken={accessToken}
+        userEmail={userEmail}
         symbol={symbol}
         onUnauthorized={handleUnauthorized}
         onOpenLogin={handleOpenLogin}

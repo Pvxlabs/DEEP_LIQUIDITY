@@ -258,4 +258,49 @@ describe('PerpetualArena', () => {
       'dl_ak_test_token_123',
     );
   });
+
+  it('opens topbar dropdown menu, configures Exchange API locally, and triggers Sign Out', async () => {
+    window.localStorage.removeItem('sniped_exchange_api_v1');
+    const snap = makeSnapshot();
+    const onLogout = vi.fn();
+    const client = {
+      baseUrl: '',
+      startRound: vi.fn().mockResolvedValue(snap),
+      getRound: vi.fn().mockResolvedValue(snap),
+      submitAction: vi.fn().mockResolvedValue(snap),
+    } as unknown as ArenaApiClient;
+
+    render(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-test"
+        userEmail="tinzlive@gmail.com"
+        symbol="ETH-USDT"
+        onUnauthorized={vi.fn()}
+        onLogout={onLogout}
+      />,
+    );
+
+    const menuTrigger = await screen.findByRole('button', { name: /Account and settings menu/i });
+    expect(menuTrigger.textContent).toContain('TINZLIVE');
+    fireEvent.click(menuTrigger);
+
+    // Dropdown exposes core product entries
+    expect(screen.getByRole('menuitem', { name: /Account & Session/i })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /AI Agent & MCP/i })).toBeTruthy();
+    expect(screen.getByRole('menuitemcheckbox', { name: /Audio SFX/i })).toBeTruthy();
+
+    // Open Exchange API tab via dropdown
+    fireEvent.click(screen.getByRole('menuitem', { name: /Exchange API/i }));
+    const apiKeyInput = await screen.findByPlaceholderText(/bg_\.\.\. \(BITGET\)/i);
+    fireEvent.change(apiKeyInput, { target: { value: 'bg_local_test_key' } });
+    fireEvent.click(screen.getByRole('button', { name: /SAVE LOCAL CONFIG/i }));
+    expect(window.localStorage.getItem('sniped_exchange_api_v1')).toContain('bg_local_test_key');
+
+    // Close modal and trigger Sign Out from dropdown
+    fireEvent.click(screen.getByRole('button', { name: /Close settings/i }));
+    fireEvent.click(menuTrigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Sign Out/i }));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
 });

@@ -7,7 +7,14 @@ import {
   type ArenaAgentPolicy,
   type ArenaRoundSnapshot,
 } from '../api/arena-client.ts';
-import { AgentControlPopover } from './AgentControlPopover.tsx';
+import {
+  formatExchangeSummary,
+  readStoredExchangeConfig,
+  SettingsModal,
+  type SettingsTab,
+  type StoredExchangeConfig,
+} from './SettingsModal.tsx';
+import { TopbarMenu } from './TopbarMenu.tsx';
 import { arenaSfx } from './arena-sfx.ts';
 import { computeFireControl } from './fire-control.ts';
 import { OpenMarketChart } from './OpenMarketChart.tsx';
@@ -16,6 +23,7 @@ import './openmarket-arena.css';
 export interface PerpetualArenaProps {
   readonly client: ArenaApiClient;
   readonly accessToken: string | null;
+  readonly userEmail?: string | null;
   readonly symbol: string;
   readonly onUnauthorized: () => void;
   readonly onOpenLogin?: () => void;
@@ -49,6 +57,7 @@ function splitActorPrefix(msg: string): { actor: string | null; kind: 's1' | 's2
 export function PerpetualArena({
   client,
   accessToken,
+  userEmail,
   symbol,
   onUnauthorized,
   onOpenLogin,
@@ -61,7 +70,10 @@ export function PerpetualArena({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
   const [agentPolicy, setAgentPolicy] = useState<ArenaAgentPolicy | null>(null);
-  const [showAgentPanel, setShowAgentPanel] = useState<boolean>(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const [exchangeCfg, setExchangeCfg] = useState<StoredExchangeConfig>(() =>
+    readStoredExchangeConfig(),
+  );
   const busyActionRef = useRef<string | null>(null);
   busyActionRef.current = busyAction;
   const [laserShot, setLaserShot] = useState<{ readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null>(null);
@@ -342,6 +354,9 @@ export function PerpetualArena({
   // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (settingsTab !== null) {
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) {
         return;
@@ -379,7 +394,7 @@ export function PerpetualArena({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sendAction, startFreshRound, symbol]);
+  }, [sendAction, settingsTab, startFreshRound, symbol]);
 
   const isRunning = round?.status === 'RUNNING';
 
@@ -429,58 +444,37 @@ export function PerpetualArena({
         </div>
         <div className="arena-topbar-right">
           {accessToken && (
-            <div className="om-agent-anchor">
-              <button
-                type="button"
-                className={`arena-agent-btn${agentPolicy?.paused ? ' is-paused' : ''}${showAgentPanel ? ' is-open' : ''}`}
-                onClick={() => setShowAgentPanel((v) => !v)}
-                title="Open Dual-Speed AI Agent Console (MCP + MicroFM)"
-              >
-                <i className="arena-agent-dot" aria-hidden="true" />
-                {agentPolicy
-                  ? agentPolicy.paused
-                    ? `AGENT // PAUSED`
-                    : `AGENT // v${agentPolicy.policy_version} · ${
-                        agentPolicy.directional_bias === 'BOTH'
-                          ? 'DUAL'
-                          : agentPolicy.directional_bias === 'LONG_ONLY'
-                            ? 'LONG'
-                            : 'SHORT'
-                      }`
-                  : 'AGENT // API'}
-              </button>
-              {showAgentPanel && (
-                <AgentControlPopover
-                  client={client}
-                  accessToken={accessToken}
-                  policy={agentPolicy}
-                  onPolicyUpdated={setAgentPolicy}
-                  onClose={() => setShowAgentPanel(false)}
-                />
-              )}
-            </div>
+            <button
+              type="button"
+              className={`arena-agent-btn${agentPolicy?.paused ? ' is-paused' : ''}${settingsTab === 'ai-mcp' ? ' is-open' : ''}`}
+              onClick={() => setSettingsTab('ai-mcp')}
+              title="Open AI Agent & MCP Settings"
+            >
+              <i className="arena-agent-dot" aria-hidden="true" />
+              {agentPolicy
+                ? agentPolicy.paused
+                  ? 'AGENT // PAUSED'
+                  : `AGENT // v${agentPolicy.policy_version} · ${
+                      agentPolicy.directional_bias === 'BOTH'
+                        ? 'DUAL'
+                        : agentPolicy.directional_bias === 'LONG_ONLY'
+                          ? 'LONG'
+                          : 'SHORT'
+                    }`
+                : 'AGENT // API'}
+            </button>
           )}
-          <button
-            type="button"
-            className={`arena-sfx-btn${sfxMuted ? ' is-muted' : ''}`}
-            onClick={toggleSfx}
-            title={sfxMuted ? 'Unmute laser SFX' : 'Mute laser SFX'}
-          >
-            {sfxMuted ? 'SFX OFF' : 'SFX ON'}
-          </button>
-          {accessToken ? (
-            onLogout && (
-              <button type="button" className="arena-auth-btn is-logout" onClick={onLogout}>
-                LOGOUT
-              </button>
-            )
-          ) : (
-            onOpenLogin && (
-              <button type="button" className="arena-auth-btn is-login" onClick={onOpenLogin}>
-                LOGIN
-              </button>
-            )
-          )}
+          <TopbarMenu
+            accessToken={accessToken}
+            userEmail={userEmail}
+            agentPolicy={agentPolicy}
+            exchangeSummary={formatExchangeSummary(exchangeCfg)}
+            sfxMuted={sfxMuted}
+            onToggleSfx={toggleSfx}
+            onOpenSettings={setSettingsTab}
+            onOpenLogin={onOpenLogin}
+            onLogout={onLogout}
+          />
         </div>
       </header>
 
@@ -916,6 +910,24 @@ export function PerpetualArena({
           </div>
         </div>
       </footer>
+
+      {settingsTab !== null && (
+        <SettingsModal
+          initialTab={settingsTab}
+          client={client}
+          accessToken={accessToken}
+          userEmail={userEmail}
+          stats={round?.stats ?? null}
+          policy={agentPolicy}
+          sfxMuted={sfxMuted}
+          onToggleSfx={toggleSfx}
+          onPolicyUpdated={setAgentPolicy}
+          onExchangeConfigChange={setExchangeCfg}
+          onOpenLogin={onOpenLogin}
+          onLogout={onLogout}
+          onClose={() => setSettingsTab(null)}
+        />
+      )}
     </main>
   );
 }
