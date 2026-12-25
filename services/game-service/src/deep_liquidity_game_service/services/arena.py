@@ -94,6 +94,22 @@ class ArenaMarketDimensions(BaseModel):
     pressure: str
 
 
+class ArenaAgentIndicatorPoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    timestamp: str
+    value: float
+
+
+class ArenaAgentIndicatorSeries(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    actor: str
+    color: str
+    overlay: bool = True
+    latest: float
+    points: list[ArenaAgentIndicatorPoint]
+
+
 class ArenaRoundSnapshot(BaseModel):
     model_config = ConfigDict(extra="forbid")
     round_id: UUID
@@ -130,6 +146,7 @@ class ArenaRoundSnapshot(BaseModel):
     history: list[ArenaTickPoint]
     events: list[ArenaEventItem]
     stats: ArenaPlayerStats
+    agent_indicators: list[ArenaAgentIndicatorSeries] = Field(default_factory=list)
 
 
 class ArenaRoundNotFoundError(LookupError):
@@ -307,6 +324,31 @@ class _ArenaRoundRecord:
     settled_in_stats: bool = False
 
 
+AGENT_INDICATOR_PALETTE = (
+    "#38bdf8",
+    "#f472b6",
+    "#a78bfa",
+    "#f5b942",
+    "#2dd4bf",
+    "#fb7185",
+    "#c6ff2e",
+    "#fb923c",
+)
+AGENT_INDICATOR_MAX_SERIES = 12
+AGENT_INDICATOR_MAX_POINTS = 120
+AGENT_INDICATOR_TTL_SECONDS = 60.0
+
+
+@dataclass
+class _AgentIndicatorBuffer:
+    name: str
+    actor: str
+    color: str
+    overlay: bool
+    updated_mono: float
+    points: list[ArenaAgentIndicatorPoint] = field(default_factory=list)
+
+
 class PerpetualArenaEngine:
     """Server-authoritative 1-minute · 10 USDT · 50x perpetual trading round engine."""
 
@@ -318,6 +360,7 @@ class PerpetualArenaEngine:
         self._policy_by_user: dict[UUID, ArenaAgentPolicy] = {}
         self._attribution_by_user: dict[UUID, list[ArenaRoundAttribution]] = {}
         self._stats_by_user: dict[UUID, _PlayerStatsRecord] = {}
+        self._agent_indicators_by_user: dict[UUID, dict[str, _AgentIndicatorBuffer]] = {}
 
     def get_stats(self, user_id: UUID) -> ArenaPlayerStats:
         with self._lock:
@@ -522,6 +565,122 @@ class PerpetualArenaEngine:
         with self._lock:
             items = self._attribution_by_user.get(user_id, [])
             return list(items[: max(1, limit)])
+
+    def publish_agent_indicators(
+        self,
+        *,
+        user_id: UUID,
+        values: dict[str, float],
+        actor: str = "CUSTOM AGENT",
+        meta: dict[str, dict[str, Any]] | None = None,
+        timestamp: str | None = None,
+    ) -> list[ArenaAgentIndicatorSeries]:
+        import math
+
+        now_mono = self._mono()
+        ts_iso = timestamp or datetime.now(UTC).isoformat()
+        clean_actor = str(actor or "CUSTOM AGENT").strip()[:40] or "CUSTOM AGENT"
+        meta_map = meta if isinstance(meta, dict) else {}
+
+        with self._lock:
+            bucket = self._agent_indicators_by_user.setdefault(user_id, {})
+            expired = [
+                k
+                for k, buf in bucket.items()
+                if (now_mono - buf.updated_mono) > AGENT_INDICATOR_TTL_SECONDS
+            ]
+            for k in expired:
+                bucket.pop(k, None)
+
+            ref_price = 0.0
+            active_id = self._active_round_by_user.get(user_id)
+            if active_id is not None and active_id in self._rounds:
+                ref_price = self._rounds[active_id].last_price
+
+            for raw_name, raw_val in list(values.items())[:AGENT_INDICATOR_MAX_SERIES]:
+                name = str(raw_name).strip()[:32]
+                if not name:
+                    continue
+                try:
+                    val = float(raw_val)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(val):
+                    continue
+
+                m = meta_map.get(raw_name) or meta_map.get(name) or {}
+                explicit_color = str(m.get("color", "")).strip() if isinstance(m, dict) else ""
+                explicit_overlay = m.get("overlay") if isinstance(m, dict) else None
+
+                if isinstance(explicit_overlay, bool):
+                    is_overlay = explicit_overlay
+                elif ref_price > 0:
+                    is_overlay = (ref_price * 0.5) <= val <= (ref_price * 1.5)
+                else:
+                    is_overlay = abs(val) > 100.0
+
+                buf = bucket.get(name)
+                if buf is None:
+                    if len(bucket) >= AGENT_INDICATOR_MAX_SERIES:
+                        oldest_key = min(bucket, key=lambda k: bucket[k].updated_mono)
+                        bucket.pop(oldest_key, None)
+                    color = (
+                        explicit_color
+                        if explicit_color.startswith("#") and len(explicit_color) in (4, 7)
+                        else AGENT_INDICATOR_PALETTE[len(bucket) % len(AGENT_INDICATOR_PALETTE)]
+                    )
+                    buf = _AgentIndicatorBuffer(
+                        name=name,
+                        actor=clean_actor,
+                        color=color,
+                        overlay=is_overlay,
+                        updated_mono=now_mono,
+                    )
+                    bucket[name] = buf
+                else:
+                    buf.actor = clean_actor
+                    buf.updated_mono = now_mono
+                    buf.overlay = is_overlay
+                    if explicit_color.startswith("#") and len(explicit_color) in (4, 7):
+                        buf.color = explicit_color
+
+                pt = ArenaAgentIndicatorPoint(timestamp=ts_iso, value=round(val, 6))
+                if buf.points and buf.points[-1].timestamp == ts_iso:
+                    buf.points[-1] = pt
+                else:
+                    buf.points.append(pt)
+                if len(buf.points) > AGENT_INDICATOR_MAX_POINTS:
+                    buf.points = buf.points[-AGENT_INDICATOR_MAX_POINTS:]
+
+            return self._build_agent_indicators_locked(user_id, now_mono)
+
+    def _build_agent_indicators_locked(
+        self,
+        user_id: UUID,
+        now_mono: float,
+    ) -> list[ArenaAgentIndicatorSeries]:
+        bucket = self._agent_indicators_by_user.get(user_id)
+        if not bucket:
+            return []
+        out: list[ArenaAgentIndicatorSeries] = []
+        expired: list[str] = []
+        for k, buf in bucket.items():
+            if (now_mono - buf.updated_mono) > AGENT_INDICATOR_TTL_SECONDS or not buf.points:
+                expired.append(k)
+                continue
+            out.append(
+                ArenaAgentIndicatorSeries(
+                    name=buf.name,
+                    actor=buf.actor,
+                    color=buf.color,
+                    overlay=buf.overlay,
+                    latest=buf.points[-1].value,
+                    points=list(buf.points),
+                )
+            )
+        for k in expired:
+            bucket.pop(k, None)
+        return out
 
     def execute_action(
         self,
@@ -1171,4 +1330,5 @@ class PerpetualArenaEngine:
             history=list(record.history),
             events=list(reversed(record.events)),
             stats=self._to_stats(stats),
+            agent_indicators=self._build_agent_indicators_locked(record.user_id, now_mono),
         )

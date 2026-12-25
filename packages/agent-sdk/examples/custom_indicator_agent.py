@@ -34,10 +34,10 @@ class CustomIndicatorStrategy(SnipedStrategy):
     def __init__(self) -> None:
         super().__init__()
         # Register any custom indicators computed automatically on every 1s tick
-        self.register_indicator("ema_9", lambda bars: ema([b.close for b in bars], 9))
-        self.register_indicator("ema_21", lambda bars: ema([b.close for b in bars], 21))
-        self.register_indicator("rsi_14", lambda bars: rsi([b.close for b in bars], 14))
-        self.register_indicator("vwap_z", lambda bars: vwap_zscore(bars, 60))
+        self.register_indicator("ema_9", lambda bars: ema([b.close for b in bars], 9), color="#38bdf8", overlay=True)
+        self.register_indicator("ema_21", lambda bars: ema([b.close for b in bars], 21), color="#f472b6", overlay=True)
+        self.register_indicator("rsi_14", lambda bars: rsi([b.close for b in bars], 14), color="#f5b942", overlay=False)
+        self.register_indicator("vwap_z", lambda bars: vwap_zscore(bars, 60), color="#a78bfa", overlay=False)
 
     def on_tick(self, ctx: TickContext) -> ActionDecision | None:
         if ctx.status != "RUNNING":

@@ -15,6 +15,7 @@ from ..context import (
 )
 from ..services.arena import (
     ArenaActionType,
+    ArenaAgentIndicatorSeries,
     ArenaAgentMode,
     ArenaAgentPausedError,
     ArenaAgentPolicy,
@@ -125,6 +126,21 @@ class ArenaAgentActResponse(BaseModel):
     accepted: bool
     applied_action: str
     observation: ArenaAgentObservation
+
+
+class ArenaPublishIndicatorsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: str = Field(default="CUSTOM AGENT", min_length=1, max_length=40)
+    values: dict[str, float] = Field(default_factory=dict)
+    meta: dict[str, dict[str, Any]] | None = None
+    timestamp: str | None = None
+
+
+class ArenaPublishIndicatorsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    accepted: bool = True
+    count: int
+    series: list[ArenaAgentIndicatorSeries]
 
 
 def get_or_create_arena_engine(app_state: Any) -> PerpetualArenaEngine:
@@ -409,6 +425,23 @@ def submit_agent_action(
     )
 
 
+@agent_router.post("/indicators", response_model=ArenaPublishIndicatorsResponse)
+def publish_agent_indicators(
+    payload: ArenaPublishIndicatorsRequest,
+    request: Request,
+    user_context: Annotated[TrustedUserContext, Depends(require_trusted_user_context)],
+) -> ArenaPublishIndicatorsResponse:
+    engine = get_or_create_arena_engine(request.app.state)
+    series = engine.publish_agent_indicators(
+        user_id=user_context.user_id,
+        values=payload.values,
+        actor=payload.actor,
+        meta=payload.meta,
+        timestamp=payload.timestamp,
+    )
+    return ArenaPublishIndicatorsResponse(accepted=True, count=len(series), series=series)
+
+
 async def stream_arena_agent(websocket: WebSocket) -> None:
     """Bidirectional <2ms hot-path WebSocket stream for System 1 (MicroFM) & live spectators."""
 
@@ -579,5 +612,35 @@ async def stream_arena_agent(websocket: WebSocket) -> None:
                             "error": str(exc),
                         }
                     )
+            elif msg_type == "indicators":
+                try:
+                    raw_vals = incoming.get("values")
+                    if isinstance(raw_vals, dict) and raw_vals:
+                        series = engine.publish_agent_indicators(
+                            user_id=user_id,
+                            values=raw_vals,
+                            actor=str(incoming.get("actor") or "CUSTOM AGENT")[:40],
+                            meta=incoming.get("meta") if isinstance(incoming.get("meta"), dict) else None,
+                            timestamp=str(incoming.get("timestamp")) if incoming.get("timestamp") else None,
+                        )
+                        if incoming.get("ack", True):
+                            await websocket.send_json(
+                                {
+                                    "type": "indicators_ack",
+                                    "req_id": req_id,
+                                    "ok": True,
+                                    "count": len(series),
+                                }
+                            )
+                except Exception as exc:
+                    if incoming.get("ack", True):
+                        await websocket.send_json(
+                            {
+                                "type": "indicators_ack",
+                                "req_id": req_id,
+                                "ok": False,
+                                "error": str(exc),
+                            }
+                        )
     except WebSocketDisconnect:
         return

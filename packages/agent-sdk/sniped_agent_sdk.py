@@ -209,9 +209,28 @@ class SnipedStrategy:
 
     def __init__(self) -> None:
         self._indicator_fns: dict[str, Callable[[list[Bar]], float | None]] = {}
+        self._indicator_meta: dict[str, dict[str, Any]] = {}
 
-    def register_indicator(self, name: str, fn: Callable[[list[Bar]], float | None]) -> None:
+    def register_indicator(
+        self,
+        name: str,
+        fn: Callable[[list[Bar]], float | None],
+        *,
+        color: str | None = None,
+        overlay: bool | None = None,
+    ) -> None:
+        """Register a custom indicator computed on every bar and synced live to the SNIPED chart."""
         self._indicator_fns[name] = fn
+        meta: dict[str, Any] = {}
+        if color:
+            meta["color"] = color
+        if overlay is not None:
+            meta["overlay"] = bool(overlay)
+        if meta:
+            self._indicator_meta[name] = meta
+
+    def indicator_meta(self) -> dict[str, dict[str, Any]]:
+        return dict(self._indicator_meta)
 
     def compute_indicators(self, bars: list[Bar]) -> dict[str, float]:
         out: dict[str, float] = {}
@@ -254,7 +273,11 @@ def load_credentials(
 
 
 class SnipedAgentClient:
-    """Async WebSocket runner connecting any SnipedStrategy to SNIPED Arena."""
+    """Async WebSocket runner connecting any SnipedStrategy to SNIPED Arena.
+
+    Speaks the live `/api/v1/arena/agent/stream` protocol (`init` / `tick` / `act_result`),
+    maintains a rolling 1s bar buffer, and streams custom indicators to the frontend chart.
+    """
 
     def __init__(
         self,
@@ -263,17 +286,21 @@ class SnipedAgentClient:
         api_key: str | None = None,
         ws_url: str | None = None,
         action_cooldown_sec: float = 0.6,
+        indicator_sync_interval_sec: float = 0.35,
         reconnect_delay_sec: float = 1.5,
     ) -> None:
         self.strategy = strategy
         self.api_key, self.ws_url = load_credentials(api_key=api_key, ws_url=ws_url)
         self.action_cooldown_sec = action_cooldown_sec
+        self.indicator_sync_interval_sec = indicator_sync_interval_sec
         self.reconnect_delay_sec = reconnect_delay_sec
         self._policy: dict[str, Any] = {}
+        self._bars: list[Bar] = []
         self._peak_roe: float | None = None
         self._prev_side: str = "FLAT"
         self._last_close_mono: float = 0.0
         self._last_action_mono: float = 0.0
+        self._last_ind_sync_mono: float = 0.0
 
     @staticmethod
     def _parse_bars(raw_bars: list[dict[str, Any]]) -> list[Bar]:
@@ -289,6 +316,20 @@ class SnipedAgentClient:
             )
             for b in raw_bars
         ]
+
+    def _merge_recent_bars(self, recent: list[Bar]) -> None:
+        if not recent:
+            return
+        if not self._bars:
+            self._bars = list(recent[-300:])
+            return
+        for b in recent:
+            if self._bars and self._bars[-1].timestamp == b.timestamp:
+                self._bars[-1] = b
+            else:
+                self._bars.append(b)
+        if len(self._bars) > 300:
+            self._bars = self._bars[-300:]
 
     async def run_forever(self) -> None:
         headers = {"Authorization": f"Bearer {self.api_key}"}
@@ -316,45 +357,75 @@ class SnipedAgentClient:
                 await asyncio.sleep(self.reconnect_delay_sec)
 
     async def _handle_message(self, ws: Any, msg: dict[str, Any]) -> None:
-        mtype = msg.get("type")
-        if mtype == "POLICY":
-            self._policy = msg.get("policy") or {}
-            self.strategy.on_policy(self._policy)
-            print(
-                f"[{self.strategy.actor_name}] POLICY v{self._policy.get('policy_version')} "
-                f"mode={self._policy.get('mode')} paused={self._policy.get('paused')}",
-                flush=True,
-            )
+        mtype = str(msg.get("type") or "").lower()
+        if mtype == "policy_updated":
+            if msg.get("policy"):
+                self._policy = msg["policy"]
+                self.strategy.on_policy(self._policy)
             return
 
-        if mtype == "ACK":
-            print(
-                f"[{self.strategy.actor_name}] ACK action={msg.get('action')} "
-                f"side={msg.get('position_side')} mark={msg.get('mark_price')}",
-                flush=True,
-            )
+        if mtype == "act_result":
+            if msg.get("ok"):
+                rs = msg.get("round_summary") or {}
+                print(
+                    f"[{self.strategy.actor_name}] ACK action={msg.get('action')} "
+                    f"side={rs.get('position_side')} mark={rs.get('mark_price')}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[{self.strategy.actor_name}] REJECTED action={msg.get('action')}: {msg.get('error')}",
+                    flush=True,
+                )
             return
 
-        if mtype == "ERROR":
-            print(f"[{self.strategy.actor_name}] ERROR: {msg.get('detail')}", flush=True)
-            return
-
-        if mtype != "STATE":
+        if mtype not in ("init", "tick", "state"):
             return
 
         if msg.get("policy"):
+            prev_ver = self._policy.get("policy_version")
             self._policy = msg["policy"]
+            if self._policy.get("policy_version") != prev_ver:
+                self.strategy.on_policy(self._policy)
+
+        if mtype == "init":
+            rnd = msg.get("round") or {}
+            self._bars = self._parse_bars(rnd.get("history") or [])
+        elif mtype == "tick":
+            rnd = msg.get("round_summary") or {}
+            self._merge_recent_bars(self._parse_bars(msg.get("recent_bars") or []))
+        else:
+            rnd = msg.get("round") or {}
+            self._bars = self._parse_bars(msg.get("bars") or [])
+
+        features = msg.get("features") or {}
+        now = time.monotonic()
+
+        # Always compute & sync custom indicators to the live chart (even in MANUAL mode!)
+        custom_ind = self.strategy.compute_indicators(self._bars)
+        if custom_ind and (now - self._last_ind_sync_mono) >= self.indicator_sync_interval_sec:
+            self._last_ind_sync_mono = now
+            last_ts = self._bars[-1].timestamp if self._bars else None
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "indicators",
+                        "actor": self.strategy.actor_name,
+                        "values": custom_ind,
+                        "meta": self.strategy.indicator_meta(),
+                        "timestamp": last_ts,
+                        "ack": False,
+                    }
+                )
+            )
 
         # Respect operator MANUAL mode or paused state so manual trading is never interrupted
         if self._policy.get("paused") or str(self._policy.get("mode", "DUAL")) == "MANUAL":
             return
 
-        now = time.monotonic()
         if (now - self._last_action_mono) < self.action_cooldown_sec:
             return
 
-        rnd = msg.get("round") or {}
-        features = msg.get("features") or {}
         side = str(rnd.get("position_side", "FLAT"))
         roe = float(features.get("unrealized_roe_pct", 0.0))
 
@@ -366,13 +437,11 @@ class SnipedAgentClient:
             self._peak_roe = None
         self._prev_side = side
 
-        bars = self._parse_bars(msg.get("bars") or [])
-        custom_ind = self.strategy.compute_indicators(bars)
         ctx = TickContext(
             round_summary=rnd,
             features=features,
             policy=self._policy,
-            bars=bars,
+            bars=list(self._bars),
             custom_indicators=custom_ind,
             peak_roe_pct=self._peak_roe,
             seconds_since_last_close=(now - self._last_close_mono) if self._last_close_mono > 0 else 999.0,
@@ -382,20 +451,16 @@ class SnipedAgentClient:
             return
 
         self._last_action_mono = now
-        if decision.action == "NEXT_ROUND":
-            await ws.send(json.dumps({"type": "NEXT_ROUND", "actor": self.strategy.actor_name}))
-            return
-
         await ws.send(
             json.dumps(
                 {
-                    "type": "ACT",
+                    "type": "act",
                     "action": decision.action,
                     "actor": self.strategy.actor_name,
                     "confidence": round(decision.confidence, 3),
                     "reason": decision.reason[:110],
-                    "ref_price": ctx.mark_price,
-                    "max_slippage_bps": decision.max_slippage_bps,
+                    "ref_price": ctx.mark_price if decision.action in ("LONG", "SHORT") else None,
+                    "max_slippage_bps": decision.max_slippage_bps if decision.action in ("LONG", "SHORT") else None,
                 }
             )
         )

@@ -69,3 +69,22 @@ class MySniperBot(SnipedStrategy):
 ## 5. Connecting LLM Agents via MCP
 
 SNIPED also ships a native MCP server (`tools/arena-mcp/server.py`) exposing `arena_observe`, `arena_get_digest`, `arena_act`, `arena_tune_policy`, and `arena_control` for Gemini, Claude, or any MCP-compatible agent.
+
+## Live Chart Indicator Sync (Agent -> Frontend)
+
+Any indicator registered via `self.register_indicator(name, fn, color="#38bdf8", overlay=True)` is automatically streamed over WebSocket (`type: "indicators"`) to the live SNIPED chart — **even when the player is in `MANUAL` mode**:
+
+- `overlay=True`: drawn directly on the main candlestick SVG chart (dashed neon curve + live dot) and shown in the HUD pill bar.
+- `overlay=False`: displayed in the live `AGENT` HUD telemetry bar (ideal for RSI, Z-score, alpha scores, or ML probabilities).
+- REST / MCP agents can also push indicators directly via `POST /api/v1/arena/agent/indicators`.
+
+## In-Chart Formula Expression Editor
+
+Players can also write custom indicator formulas directly inside **`INDICATORS -> CUSTOM INDICATORS -> FORMULA`** (sandboxed zero-`eval` parser):
+
+- **Variables**: `close` (`c`), `open` (`o`), `high` (`h`), `low` (`l`), `volume` (`v`), `flow`, `hl2`, `hlc3`, `ohlc4`, `vwap`
+- **Functions**: `ema(x, n)`, `sma(x, n)`, `rsi(x, n)`, `stdev(x, n)`, `highest(x, n)`, `lowest(x, n)`, `shift(x, n)`, `abs(x)`, `min(a, b)`, `max(a, b)`, `clamp(x, lo, hi)`
+- **Examples**:
+  - `(ema(close, 9) + ema(close, 21)) / 2` (auto-plotted on main chart)
+  - `ema(hlc3, 14) + 1.5 * stdev(close, 20)` (custom Keltner upper band)
+  - `(ema(close, 9) - ema(close, 21)) / close * 10000` (auto-routed to HUD oscillator pill)

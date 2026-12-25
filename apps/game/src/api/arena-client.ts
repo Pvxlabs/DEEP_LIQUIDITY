@@ -59,6 +59,20 @@ export interface ArenaMarketDimensions {
   readonly pressure: string;
 }
 
+export interface ArenaAgentIndicatorPoint {
+  readonly timestamp: string;
+  readonly value: number;
+}
+
+export interface ArenaAgentIndicatorSeries {
+  readonly name: string;
+  readonly actor: string;
+  readonly color: string;
+  readonly overlay: boolean;
+  readonly latest: number;
+  readonly points: readonly ArenaAgentIndicatorPoint[];
+}
+
 export interface ArenaRoundSnapshot {
   readonly round_id: string;
   readonly round_number: number;
@@ -94,6 +108,7 @@ export interface ArenaRoundSnapshot {
   readonly history: readonly ArenaTickPoint[];
   readonly events: readonly ArenaEventItem[];
   readonly stats: ArenaPlayerStats;
+  readonly agent_indicators?: readonly ArenaAgentIndicatorSeries[];
 }
 
 export interface ArenaAgentPolicy {

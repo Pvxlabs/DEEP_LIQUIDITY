@@ -174,3 +174,43 @@ def test_custom_indicator_agent_registers_player_indicators():
     assert "rsi_14" in computed
     assert "vwap_z" in computed
     assert computed["ema_9"] > computed["ema_21"]
+
+
+def test_custom_indicator_agent_exports_color_and_overlay_meta():
+    agent = CustomIndicatorStrategy()
+    meta = agent.indicator_meta()
+    assert meta["ema_9"]["overlay"] is True
+    assert meta["ema_9"]["color"] == "#38bdf8"
+    assert meta["rsi_14"]["overlay"] is False
+
+
+def test_engine_publish_agent_indicators_syncs_to_snapshot():
+    from uuid import uuid4
+    from deep_liquidity_game_service.services.arena import PerpetualArenaEngine
+
+    clock = [100.0]
+    engine = PerpetualArenaEngine(monotonic_clock=lambda: clock[0])
+    uid = uuid4()
+    rnd = engine.start_round(user_id=uid, symbol="ETH-USDT", market_provider=None)
+    ts = rnd.history[-1].timestamp
+
+    series = engine.publish_agent_indicators(
+        user_id=uid,
+        actor="SDK · CUSTOM",
+        values={"ema_9": 1500.5, "rsi_14": 64.2},
+        meta={"ema_9": {"color": "#38bdf8", "overlay": True}, "rsi_14": {"color": "#f5b942", "overlay": False}},
+        timestamp=ts,
+    )
+    assert len(series) == 2
+
+    snap = engine.get_round(user_id=uid, round_id=rnd.round_id, market_provider=None)
+    by_name = {s.name: s for s in snap.agent_indicators}
+    assert by_name["ema_9"].overlay is True
+    assert by_name["ema_9"].latest == 1500.5
+    assert by_name["rsi_14"].overlay is False
+    assert by_name["rsi_14"].latest == 64.2
+
+    # Advance past 60s TTL -> stale agent indicators expire cleanly
+    clock[0] = 170.0
+    snap_after = engine.get_round(user_id=uid, round_id=rnd.round_id, market_provider=None)
+    assert snap_after.agent_indicators == []

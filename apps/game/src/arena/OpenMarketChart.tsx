@@ -12,10 +12,12 @@ import {
 import {
   CUSTOM_INDICATOR_COLORS,
   DEFAULT_CUSTOM_INDICATORS,
+  FORMULA_PRESETS,
   evaluateCustomIndicator,
   formatCustomIndicatorLabel,
   loadCustomIndicators,
   saveCustomIndicators,
+  validateFormula,
   type CustomIndicatorKind,
   type CustomIndicatorSpec,
 } from './custom-indicators.ts';
@@ -303,7 +305,10 @@ export function OpenMarketChart({
   );
   const [newIndKind, setNewIndKind] = useState<CustomIndicatorKind>('EMA');
   const [newIndPeriod, setNewIndPeriod] = useState<string>('14');
+  const [newIndFormula, setNewIndFormula] = useState<string>('(ema(close, 9) + ema(close, 21)) / 2');
+  const [newIndName, setNewIndName] = useState<string>('');
   const [newIndColor, setNewIndColor] = useState<string>(CUSTOM_INDICATOR_COLORS[0]);
+  const [showAgentIndicators, setShowAgentIndicators] = useState<boolean>(true);
   const [fallbackSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
   const smcConfig = externalSmcConfig ?? fallbackSmcConfig;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -347,22 +352,46 @@ export function OpenMarketChart({
     });
   };
 
+  const formulaCheck = useMemo(
+    () => (newIndKind === 'FORMULA' ? validateFormula(newIndFormula) : ({ ok: true } as const)),
+    [newIndKind, newIndFormula],
+  );
+
   const addCustomIndicator = () => {
-    const parsed = Number.parseInt(newIndPeriod, 10);
-    const period = Number.isFinite(parsed) ? Math.max(2, Math.min(200, parsed)) : 14;
-    const spec: CustomIndicatorSpec = {
-      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      kind: newIndKind,
-      period,
-      mult: newIndKind === 'BBANDS' ? 2.0 : undefined,
-      color: newIndColor,
-      enabled: true,
-    };
-    setCustomIndicators((prev) => {
-      const next = [...prev, spec];
-      saveCustomIndicators(next);
-      return next;
-    });
+    if (newIndKind === 'FORMULA') {
+      if (!formulaCheck.ok) return;
+      const spec: CustomIndicatorSpec = {
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'FORMULA',
+        period: 14,
+        formula: newIndFormula.trim(),
+        name: newIndName.trim() || undefined,
+        color: newIndColor,
+        enabled: true,
+      };
+      setCustomIndicators((prev) => {
+        const next = [...prev, spec];
+        saveCustomIndicators(next);
+        return next;
+      });
+      setNewIndName('');
+    } else {
+      const parsed = Number.parseInt(newIndPeriod, 10);
+      const period = Number.isFinite(parsed) ? Math.max(2, Math.min(200, parsed)) : 14;
+      const spec: CustomIndicatorSpec = {
+        id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: newIndKind,
+        period,
+        mult: newIndKind === 'BBANDS' ? 2.0 : undefined,
+        color: newIndColor,
+        enabled: true,
+      };
+      setCustomIndicators((prev) => {
+        const next = [...prev, spec];
+        saveCustomIndicators(next);
+        return next;
+      });
+    }
     const nextColorIdx =
       (CUSTOM_INDICATOR_COLORS.indexOf(newIndColor as (typeof CUSTOM_INDICATOR_COLORS)[number]) + 1) %
       CUSTOM_INDICATOR_COLORS.length;
@@ -645,13 +674,53 @@ export function OpenMarketChart({
     return d.trim();
   };
   const customIndicatorOverlays = evaluatedCustomIndicators
-    .filter((ev) => ev.spec.enabled)
+    .filter((ev) => ev.spec.enabled && ev.isPriceScale && !ev.error)
     .map((ev) => ({
       ev,
       midPath: buildSeriesPath(ev.mid),
       upperPath: buildSeriesPath(ev.upper),
       lowerPath: buildSeriesPath(ev.lower),
     }));
+  const customOscillatorReadouts = evaluatedCustomIndicators.filter(
+    (ev) => ev.spec.enabled && !ev.isPriceScale && ev.latestMid !== null && !ev.error,
+  );
+
+  // Agent live-synced custom indicators (from /api/v1/arena/agent/stream or POST /agent/indicators)
+  const agentIndicatorSeries = round.agent_indicators ?? [];
+  const candleTsIndexMap = new Map<string, number>();
+  for (let i = 0; i < candles.length; i++) {
+    candleTsIndexMap.set(candles[i].timestamp, i);
+  }
+  const agentOverlayPaths = showAgentIndicators
+    ? agentIndicatorSeries
+        .filter((s) => s.overlay && s.points.length > 0)
+        .map((s) => {
+          const pts: { x: number; y: number }[] = [];
+          let matchedAny = false;
+          for (const pt of s.points) {
+            const idx = candleTsIndexMap.get(pt.timestamp);
+            if (idx !== undefined && Number.isFinite(pt.value)) {
+              matchedAny = true;
+              pts.push({ x: startOffset + (idx + 0.5) * slotW, y: yForPrice(pt.value) });
+            }
+          }
+          if (!matchedAny) {
+            const tail = s.points.slice(-candles.length);
+            const offset = Math.max(0, candles.length - tail.length);
+            for (let i = 0; i < tail.length; i++) {
+              const v = tail[i].value;
+              if (!Number.isFinite(v)) continue;
+              pts.push({ x: startOffset + (offset + i + 0.5) * slotW, y: yForPrice(v) });
+            }
+          }
+          const d = pts
+            .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+            .join(' ');
+          const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
+          return { series: s, path: d, lastPt };
+        })
+        .filter((item) => item.path.length > 0)
+    : [];
 
   // Cumulative Volume Delta (CVD) + 14-bar EMA Baseline for OpenMarket-style sub-pane
   const cvdH = 120;
@@ -875,6 +944,31 @@ export function OpenMarketChart({
             )}
             {indicators.heatmap && <span className="om-heatmap-tag">HEATMAP // SIM</span>}
           </div>
+          {((showAgentIndicators && agentIndicatorSeries.length > 0) || customOscillatorReadouts.length > 0) && (
+            <div className="om-signal-pills-row" data-testid="agent-formula-pills">
+              {showAgentIndicators &&
+                agentIndicatorSeries.map((s) => (
+                  <span key={`ag-pill-${s.name}`} className="om-signal-pill is-agent">
+                    <i className="om-signal-dot" style={{ backgroundColor: s.color }} />
+                    <em>AGENT</em>
+                    <strong>{s.name}</strong>
+                    <b>
+                      {s.overlay
+                        ? `$${s.latest.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                        : s.latest.toFixed(2)}
+                    </b>
+                  </span>
+                ))}
+              {customOscillatorReadouts.map((ev) => (
+                <span key={`fx-pill-${ev.spec.id}`} className="om-signal-pill is-formula">
+                  <i className="om-signal-dot" style={{ backgroundColor: ev.spec.color }} />
+                  <em>FX</em>
+                  <strong>{ev.label}</strong>
+                  <b>{ev.latestMid !== null ? ev.latestMid.toFixed(2) : '--'}</b>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="om-ind-control" ref={menuRef}>
@@ -963,26 +1057,79 @@ export function OpenMarketChart({
                     <option value="SMA">SMA</option>
                     <option value="BBANDS">BBANDS</option>
                     <option value="DONCHIAN">DONCHIAN</option>
+                    <option value="FORMULA">FORMULA</option>
                   </select>
-                  <input
-                    aria-label="Indicator Period"
-                    type="number"
-                    min={2}
-                    max={200}
-                    className="om-ind-custom-period"
-                    data-testid="custom-ind-period"
-                    value={newIndPeriod}
-                    onChange={(e) => setNewIndPeriod(e.target.value)}
-                  />
+                  {newIndKind === 'FORMULA' ? (
+                    <input
+                      aria-label="Formula Label"
+                      type="text"
+                      maxLength={24}
+                      placeholder="Label"
+                      className="om-ind-custom-period"
+                      data-testid="custom-ind-name"
+                      value={newIndName}
+                      onChange={(e) => setNewIndName(e.target.value)}
+                    />
+                  ) : (
+                    <input
+                      aria-label="Indicator Period"
+                      type="number"
+                      min={2}
+                      max={200}
+                      className="om-ind-custom-period"
+                      data-testid="custom-ind-period"
+                      value={newIndPeriod}
+                      onChange={(e) => setNewIndPeriod(e.target.value)}
+                    />
+                  )}
                   <button
                     type="button"
                     className="om-ind-custom-add"
                     data-testid="custom-ind-add"
+                    disabled={newIndKind === 'FORMULA' && !formulaCheck.ok}
                     onClick={addCustomIndicator}
                   >
                     + ADD
                   </button>
                 </div>
+
+                {newIndKind === 'FORMULA' && (
+                  <div className="om-ind-formula-box" data-testid="custom-formula-editor">
+                    <input
+                      aria-label="Formula Expression"
+                      type="text"
+                      maxLength={160}
+                      spellCheck={false}
+                      placeholder="ema(hlc3, 14) + 1.5 * stdev(close, 20)"
+                      className={`om-ind-formula-input${formulaCheck.ok ? '' : ' is-invalid'}`}
+                      data-testid="custom-ind-formula"
+                      value={newIndFormula}
+                      onChange={(e) => setNewIndFormula(e.target.value)}
+                    />
+                    <div className="om-ind-formula-status">
+                      {formulaCheck.ok ? (
+                        <span className="is-ok">✓ vars: close/hlc3/vwap/flow · fn: ema/sma/rsi/stdev/highest/lowest/shift</span>
+                      ) : (
+                        <span className="is-err">✕ {formulaCheck.error}</span>
+                      )}
+                    </div>
+                    <div className="om-ind-preset-row">
+                      {FORMULA_PRESETS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          className="om-ind-preset-chip"
+                          onClick={() => {
+                            setNewIndName(preset.name);
+                            setNewIndFormula(preset.formula);
+                          }}
+                        >
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="om-ind-custom-colors" role="radiogroup" aria-label="Indicator Color">
                   {CUSTOM_INDICATOR_COLORS.map((hex) => (
@@ -1016,7 +1163,11 @@ export function OpenMarketChart({
                           <span className="om-ind-custom-label">
                             <strong>{label}</strong>
                             {spec.enabled && latestMid !== null && (
-                              <small>${latestMid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</small>
+                              <small>
+                                {ev.isPriceScale
+                                  ? `$${latestMid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                  : latestMid.toFixed(2)}
+                              </small>
                             )}
                           </span>
                           <span className={`om-ind-switch${spec.enabled ? ' is-on' : ''}`}>
@@ -1035,6 +1186,42 @@ export function OpenMarketChart({
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="om-ind-agent-section" data-testid="agent-indicators-section">
+                <div className="om-ind-popover-head om-ind-custom-head">
+                  <span>AGENT LIVE STREAM ({agentIndicatorSeries.length})</span>
+                  <button
+                    type="button"
+                    className={`om-ind-switch${showAgentIndicators ? ' is-on' : ''}`}
+                    data-testid="agent-ind-toggle"
+                    onClick={() => setShowAgentIndicators((prev) => !prev)}
+                  >
+                    {showAgentIndicators ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+                {agentIndicatorSeries.length === 0 ? (
+                  <div className="om-ind-agent-empty">
+                    No Agent indicators yet — push via SDK <code>register_indicator()</code> or WS <code>indicators</code>.
+                  </div>
+                ) : (
+                  <div className="om-ind-custom-list">
+                    {agentIndicatorSeries.map((s) => (
+                      <div key={`ag-row-${s.name}`} className="om-ind-agent-row">
+                        <span className="om-ind-custom-swatch" style={{ backgroundColor: s.color }} />
+                        <span className="om-ind-custom-label">
+                          <strong>{s.name}</strong>
+                          <small>
+                            {s.overlay
+                              ? `$${s.latest.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : s.latest.toFixed(2)}
+                          </small>
+                        </span>
+                        <span className="om-ind-agent-badge">{s.overlay ? 'CHART' : 'HUD'}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1734,6 +1921,34 @@ export function OpenMarketChart({
                       strokeWidth={ev.spec.kind === 'BBANDS' || ev.spec.kind === 'DONCHIAN' ? '1.2' : '1.45'}
                       strokeOpacity="0.9"
                       vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                </g>
+              ))}
+            </g>
+          )}
+
+          {agentOverlayPaths.length > 0 && (
+            <g className="om-agent-indicators-layer" data-testid="agent-indicators-svg">
+              {agentOverlayPaths.map(({ series, path, lastPt }) => (
+                <g key={`ag-svg-${series.name}`}>
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke={series.color}
+                    strokeWidth="1.65"
+                    strokeOpacity="0.95"
+                    strokeDasharray="6 2"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  {lastPt && (
+                    <circle
+                      cx={lastPt.x.toFixed(1)}
+                      cy={lastPt.y.toFixed(1)}
+                      r="3"
+                      fill={series.color}
+                      stroke="#090d12"
+                      strokeWidth="1"
                     />
                   )}
                 </g>
