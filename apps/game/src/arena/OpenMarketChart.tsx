@@ -31,14 +31,12 @@ export function OpenMarketChart({
   readonly laserShot: { readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null;
   readonly hitCallouts: readonly HitCalloutItem[];
 }) {
-  const width = 960;
-  const height = 520;
+  // Pure plot coordinate space (right price axis & bottom time axis are native HTML so text NEVER distorts)
+  const plotW = 900;
+  const plotH = 500;
   const padTop = 18;
-  const padBottom = 26;
-  const padLeft = 8;
-  const axisW = 72;
-  const plotW = width - padLeft - axisW;
-  const plotH = height - padTop - padBottom;
+  const padBottom = 8;
+  const innerH = plotH - padTop - padBottom;
 
   const history = round.history;
   const candles = history.map((pt, idx) => {
@@ -71,8 +69,8 @@ export function OpenMarketChart({
   const maxP = sMax + padPrice;
   const rangeP = Math.max(1e-9, maxP - minP);
 
-  const yForPrice = (p: number) => padTop + (1 - (p - minP) / rangeP) * plotH;
-  const clampPct = (y: number) => `${Math.max(4, Math.min(93, (y / height) * 100)).toFixed(2)}%`;
+  const yForPrice = (p: number) => padTop + (1 - (p - minP) / rangeP) * innerH;
+  const yPct = (y: number) => `${Math.max(3, Math.min(97, (y / plotH) * 100)).toFixed(2)}%`;
 
   const changeVal = lastCandle.close - lastCandle.open;
   const changePct = lastCandle.open > 0 ? (changeVal / lastCandle.open) * 100 : 0;
@@ -84,7 +82,7 @@ export function OpenMarketChart({
   const startOffset = (slotCount - 6 - candles.length) * slotW;
 
   const maxVol = Math.max(1e-6, ...candles.map((c) => c.volume));
-  const volBaseY = padTop + plotH;
+  const volBaseY = plotH;
   const volMaxH = Math.min(96, plotH * 0.22);
 
   const volMaPoints = candles.map((_, idx) => {
@@ -92,7 +90,7 @@ export function OpenMarketChart({
     let sum = 0;
     for (let j = from; j <= idx; j++) sum += candles[j].volume;
     const avg = sum / (idx - from + 1);
-    const cx = padLeft + startOffset + (idx + 0.5) * slotW;
+    const cx = startOffset + (idx + 0.5) * slotW;
     const y = volBaseY - Math.max(2, (avg / maxVol) * volMaxH);
     return { x: cx, y, avg };
   });
@@ -105,7 +103,8 @@ export function OpenMarketChart({
   const priceTicks = Array.from({ length: tickCount }, (_, i) => {
     const frac = i / (tickCount - 1);
     const p = maxP - frac * rangeP;
-    return { price: p, y: yForPrice(p), isMajor: i % 2 === 1 };
+    const y = yForPrice(p);
+    return { price: p, y, topPct: yPct(y), isMajor: i % 2 === 1 };
   });
 
   const heatmapBands = useMemo(() => {
@@ -133,17 +132,17 @@ export function OpenMarketChart({
             ? '#2dd4bf'
             : '#524b78';
         const opacity = isStrongWall ? (wave > 0.35 ? 0.62 : 0.38) : isMidWall ? 0.24 : 0.16;
-        cells.push({ x: padLeft + c * colW + 1, fill, opacity });
+        cells.push({ x: c * colW + 1, fill, opacity });
       }
       if (cells.length > 0) bands.push({ y, cells });
     }
     return bands;
   }, [maxP, plotW, rangeP, slotCount]);
 
-  const latestX = padLeft + startOffset + (candles.length - 0.5) * slotW;
+  const latestX = startOffset + (candles.length - 0.5) * slotW;
   const latestY = yForPrice(lastPrice);
-  const latestXPct = `${Math.max(4, Math.min(89, (latestX / width) * 100)).toFixed(2)}%`;
-  const latestYPct = `${Math.max(8, Math.min(88, (latestY / height) * 100)).toFixed(2)}%`;
+  const latestXPct = `${Math.max(4, Math.min(94, (latestX / plotW) * 100)).toFixed(2)}%`;
+  const latestYPct = yPct(latestY);
 
   const reticleState =
     laserShot !== null
@@ -174,323 +173,307 @@ export function OpenMarketChart({
       ? yForPrice(round.liquidation_price)
       : null;
 
-  const timeTickIndices = [0.12, 0.34, 0.56, 0.78, 0.96].map((f) =>
-    Math.min(candles.length - 1, Math.max(0, Math.floor(f * (candles.length - 1)))),
-  );
+  const timeTicks = [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => {
+    const cIdx = Math.min(candles.length - 1, Math.max(0, Math.floor(f * (candles.length - 1))));
+    const cx = startOffset + (cIdx + 0.5) * slotW;
+    return {
+      leftPct: `${Math.max(5, Math.min(95, (cx / plotW) * 100)).toFixed(2)}%`,
+      label: fmtTimeShort(candles[cIdx].timestamp),
+    };
+  });
 
   return (
-    <div className="om-chart-wrap" data-testid="arena-price-chart">
-      <div className="om-chart-legend" aria-hidden="true">
-        <div className="om-legend-title">
-          <strong>{round.symbol.replace('-', ' ')}</strong>
-          <span>Bitget Perp · 1s</span>
-          {round.position_side !== 'FLAT' && (
-            <em className={round.position_side === 'LONG' ? 'om-up' : 'om-down'}>
-              {round.position_side} {round.effective_leverage}x{isAvgCost ? ` · x${round.position_stacks}` : ''}
-            </em>
-          )}
+    <div className="om-chart-grid" data-testid="arena-price-chart">
+      {/* Main Plot Area (SVG graphics + crisp HTML overlays) */}
+      <div className="om-plot-area">
+        <div className="om-chart-legend" aria-hidden="true">
+          <div className="om-legend-title">
+            <strong>{round.symbol.replace('-', ' ')}</strong>
+            <span>Bitget Perp · 1s</span>
+            {round.position_side !== 'FLAT' && (
+              <em className={round.position_side === 'LONG' ? 'om-up' : 'om-down'}>
+                {round.position_side} {round.effective_leverage}x{isAvgCost ? ` · x${round.position_stacks}` : ''}
+              </em>
+            )}
+          </div>
+          <div className="om-legend-ohlc">
+            <span>开 <b>{fmtPrice(lastCandle.open)}</b></span>
+            <span>高 <b>{fmtPrice(lastCandle.high)}</b></span>
+            <span>低 <b>{fmtPrice(lastCandle.low)}</b></span>
+            <span>收 <b>{fmtPrice(lastCandle.close)}</b></span>
+            <span className={isBarUp ? 'om-up' : 'om-down'}>
+              {`${isBarUp ? '+' : ''}${changeVal.toFixed(2)} (${isBarUp ? '+' : ''}${changePct.toFixed(2)}%)`}
+            </span>
+          </div>
+          <div className="om-legend-vol">
+            <span>成交量 <b>{lastCandle.volume.toFixed(2)}</b></span>
+            <span>MA <b className="om-ma-val">{latestVolMa.toFixed(2)}</b></span>
+            <span className="om-heatmap-tag">订单簿热力图</span>
+          </div>
         </div>
-        <div className="om-legend-ohlc">
-          <span>开 <b>{fmtPrice(lastCandle.open)}</b></span>
-          <span>高 <b>{fmtPrice(lastCandle.high)}</b></span>
-          <span>低 <b>{fmtPrice(lastCandle.low)}</b></span>
-          <span>收 <b>{fmtPrice(lastCandle.close)}</b></span>
-          <span className={isBarUp ? 'om-up' : 'om-down'}>
-            {`${isBarUp ? '+' : ''}${changeVal.toFixed(2)} (${isBarUp ? '+' : ''}${changePct.toFixed(2)}%)`}
+
+        {entryY !== null && round.entry_price !== null && (
+          <span
+            key={`cost-${round.position_stacks ?? 1}`}
+            className={`arena-level-tag tag-entry${isAvgCost ? ' tag-cost' : ''}`}
+            style={{ top: yPct(entryY) }}
+          >
+            {isAvgCost
+              ? `AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
+              : `ENTRY $${fmtPrice(round.entry_price)}`}
           </span>
-        </div>
-        <div className="om-legend-vol">
-          <span>成交量 <b>{lastCandle.volume.toFixed(2)}</b></span>
-          <span>MA <b className="om-ma-val">{latestVolMa.toFixed(2)}</b></span>
-          <span className="om-heatmap-tag">订单簿热力图</span>
-        </div>
-      </div>
+        )}
+        {tpY !== null && round.target_price !== null && (
+          <span className="arena-level-tag tag-tp" style={{ top: yPct(tpY) }}>
+            TP {fmtPrice(round.target_price)}
+          </span>
+        )}
+        {liqY !== null && round.liquidation_price !== null && (
+          <span className="arena-level-tag tag-liq" style={{ top: yPct(liqY) }}>
+            LIQ {fmtPrice(round.liquidation_price)}
+          </span>
+        )}
 
-      {entryY !== null && round.entry_price !== null && (
-        <span
-          key={`cost-${round.position_stacks ?? 1}`}
-          className={`arena-level-tag tag-entry${isAvgCost ? ' tag-cost' : ''}`}
-          style={{ top: clampPct(entryY) }}
-        >
-          {isAvgCost
-            ? `AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
-            : `ENTRY $${fmtPrice(round.entry_price)}`}
-        </span>
-      )}
-      {tpY !== null && round.target_price !== null && (
-        <span className="arena-level-tag tag-tp" style={{ top: clampPct(tpY) }}>
-          TP {fmtPrice(round.target_price)}
-        </span>
-      )}
-      {liqY !== null && round.liquidation_price !== null && (
-        <span className="arena-level-tag tag-liq" style={{ top: clampPct(liqY) }}>
-          LIQ {fmtPrice(round.liquidation_price)}
-        </span>
-      )}
-
-      <div
-        className={`sniper-reticle ${reticleState}`}
-        style={{ left: latestXPct, top: latestYPct }}
-        aria-hidden="true"
-      >
-        <span className="sniper-ring-outer" />
-        <span className="sniper-ring-inner" />
-        <span className="sniper-cross-h" />
-        <span className="sniper-cross-v" />
-        <span className="sniper-core" />
-        <span className="sniper-tag">
-          {laserShot
-            ? 'FIRE!'
-            : round.position_side === 'FLAT'
-              ? 'AIM // READY'
-              : `LOCK // ${round.position_side}`}
-        </span>
-        {laserShot && <span key={laserShot.id} className="sniper-shockwave" />}
-      </div>
-
-      {hitCallouts.map((callout, idx) => (
         <div
-          key={callout.id}
-          className={`sniper-callout callout-${callout.tone}`}
-          style={{
-            left: latestXPct,
-            top: clampPct(yForPrice(callout.price) - idx * 20),
-          }}
+          className={`sniper-reticle ${reticleState}`}
+          style={{ left: latestXPct, top: latestYPct }}
           aria-hidden="true"
         >
-          <strong>{callout.text}</strong>
-          <span>{callout.sub}</span>
+          <span className="sniper-ring-outer" />
+          <span className="sniper-ring-inner" />
+          <span className="sniper-cross-h" />
+          <span className="sniper-cross-v" />
+          <span className="sniper-core" />
+          <span className="sniper-tag">
+            {laserShot
+              ? 'FIRE!'
+              : round.position_side === 'FLAT'
+                ? 'AIM // READY'
+                : `LOCK // ${round.position_side}`}
+          </span>
+          {laserShot && <span key={laserShot.id} className="sniper-shockwave" />}
         </div>
-      ))}
 
-      <svg
-        className="om-chart-svg"
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={`${round.symbol} perpetual 1s live candlestick chart`}
-      >
-        <rect x={padLeft + plotW} y={0} width={axisW} height={height} fill="#0e1118" />
-        <line x1={padLeft + plotW} y1={0} x2={padLeft + plotW} y2={height} stroke="#1e222d" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-        <line x1={0} y1={padTop + plotH} x2={width} y2={padTop + plotH} stroke="#1e222d" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+        {hitCallouts.map((callout, idx) => (
+          <div
+            key={callout.id}
+            className={`sniper-callout callout-${callout.tone}`}
+            style={{
+              left: latestXPct,
+              top: yPct(yForPrice(callout.price) - idx * 20),
+            }}
+            aria-hidden="true"
+          >
+            <strong>{callout.text}</strong>
+            <span>{callout.sub}</span>
+          </div>
+        ))}
 
-        {priceTicks.map((t, idx) => (
-          <g key={`pt-${idx}`}>
+        <svg
+          className="om-chart-svg"
+          viewBox={`0 0 ${plotW} ${plotH}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`${round.symbol} perpetual 1s live candlestick chart`}
+        >
+          {priceTicks.map((t, idx) => (
             <line
-              x1={padLeft}
+              key={`pt-${idx}`}
+              x1={0}
               y1={t.y}
-              x2={padLeft + plotW}
+              x2={plotW}
               y2={t.y}
               stroke="rgba(148, 163, 184, 0.06)"
               strokeWidth="1"
               vectorEffect="non-scaling-stroke"
             />
-            <text
-              x={padLeft + plotW + 8}
-              y={t.y + 3.5}
-              fill={t.isMajor ? '#9ca3af' : '#525866'}
-              fontSize="10.5"
-              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-              fontWeight={t.isMajor ? '700' : '500'}
-            >
-              {fmtPrice(t.price)}
-            </text>
-          </g>
-        ))}
+          ))}
 
-        {heatmapBands.map((band, bIdx) => (
-          <g key={`hm-${bIdx}`}>
-            {band.cells.map((cell, cIdx) => (
+          {heatmapBands.map((band, bIdx) => (
+            <g key={`hm-${bIdx}`}>
+              {band.cells.map((cell, cIdx) => (
+                <rect
+                  key={`hmc-${bIdx}-${cIdx}`}
+                  x={cell.x.toFixed(1)}
+                  y={(band.y - 2.2).toFixed(1)}
+                  width={Math.max(3.5, (plotW / 72) * 0.62).toFixed(1)}
+                  height="4.4"
+                  rx="2"
+                  fill={cell.fill}
+                  fillOpacity={cell.opacity}
+                />
+              ))}
+            </g>
+          ))}
+
+          {candles.map((c, idx) => {
+            const cx = startOffset + (idx + 0.5) * slotW;
+            const vh = Math.max(2, (c.volume / maxVol) * volMaxH);
+            const color = c.isBull ? 'rgba(38, 166, 154, 0.34)' : 'rgba(239, 83, 80, 0.34)';
+            return (
               <rect
-                key={`hmc-${bIdx}-${cIdx}`}
-                x={cell.x.toFixed(1)}
-                y={(band.y - 2.2).toFixed(1)}
-                width={Math.max(3.5, (plotW / 72) * 0.62).toFixed(1)}
-                height="4.4"
-                rx="2"
-                fill={cell.fill}
-                fillOpacity={cell.opacity}
+                key={`v-${idx}`}
+                x={(cx - candleW / 2).toFixed(1)}
+                y={(volBaseY - vh).toFixed(1)}
+                width={candleW.toFixed(1)}
+                height={vh.toFixed(1)}
+                fill={color}
               />
-            ))}
-          </g>
-        ))}
+            );
+          })}
 
-        {candles.map((c, idx) => {
-          const cx = padLeft + startOffset + (idx + 0.5) * slotW;
-          const vh = Math.max(2, (c.volume / maxVol) * volMaxH);
-          const color = c.isBull ? 'rgba(38, 166, 154, 0.34)' : 'rgba(239, 83, 80, 0.34)';
-          return (
-            <rect
-              key={`v-${idx}`}
-              x={(cx - candleW / 2).toFixed(1)}
-              y={(volBaseY - vh).toFixed(1)}
-              width={candleW.toFixed(1)}
-              height={vh.toFixed(1)}
-              fill={color}
-            />
-          );
-        })}
-
-        {volMaPath && (
-          <path
-            d={volMaPath}
-            fill="none"
-            stroke="#eab308"
-            strokeWidth="1.35"
-            strokeOpacity="0.88"
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
-
-        {entryY !== null && (
-          <g className="arena-cost-line-group">
-            <line
-              className="arena-cost-line-glow"
-              x1={padLeft}
-              y1={entryY}
-              x2={padLeft + plotW}
-              y2={entryY}
-              stroke={costLineColor}
-              strokeWidth={isAvgCost ? '6.5' : '5'}
-              strokeOpacity={isAvgCost ? '0.26' : '0.18'}
+          {volMaPath && (
+            <path
+              d={volMaPath}
+              fill="none"
+              stroke="#eab308"
+              strokeWidth="1.35"
+              strokeOpacity="0.88"
               vectorEffect="non-scaling-stroke"
             />
-            <line
-              className="arena-cost-line-core"
-              x1={padLeft}
-              y1={entryY}
-              x2={padLeft + plotW}
-              y2={entryY}
-              stroke={costLineColor}
-              strokeWidth={isAvgCost ? '2.4' : '2'}
-              strokeDasharray={isAvgCost ? '8 3' : '6 4'}
-              vectorEffect="non-scaling-stroke"
-            />
-          </g>
-        )}
-        {tpY !== null && (
-          <line x1={padLeft} y1={tpY} x2={padLeft + plotW} y2={tpY} stroke="#2dd4bf" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
-        )}
-        {liqY !== null && (
-          <line x1={padLeft} y1={liqY} x2={padLeft + plotW} y2={liqY} stroke="#ef5350" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
-        )}
+          )}
 
-        <line
-          x1={padLeft}
-          y1={latestY}
-          x2={padLeft + plotW}
-          y2={latestY}
-          stroke={lastCandle.isBull ? 'rgba(45, 212, 191, 0.55)' : 'rgba(239, 83, 80, 0.55)'}
-          strokeWidth="1"
-          strokeDasharray="2 3"
-          vectorEffect="non-scaling-stroke"
-        />
-        <g>
-          <rect
-            x={padLeft + plotW + 3}
-            y={latestY - 9.5}
-            width={axisW - 6}
-            height="19"
-            rx="3"
-            fill={lastCandle.isBull ? '#14b8a6' : '#ef5350'}
-          />
-          <text
-            x={padLeft + plotW + axisW / 2}
-            y={latestY + 3.5}
-            textAnchor="middle"
-            fill="#071013"
-            fontSize="10.5"
-            fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-            fontWeight="800"
-          >
-            {fmtPrice(lastPrice)}
-          </text>
-        </g>
-
-        {candles.map((c, idx) => {
-          const cx = padLeft + startOffset + (idx + 0.5) * slotW;
-          const yHigh = yForPrice(c.high);
-          const yLow = yForPrice(c.low);
-          const yOpen = yForPrice(c.open);
-          const yClose = yForPrice(c.close);
-          const bodyTop = Math.min(yOpen, yClose);
-          const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
-          const color = c.isBull ? '#26a69a' : '#ef5350';
-          return (
-            <g key={`k-${idx}`} data-candle={c.isBull ? 'bull' : 'bear'}>
+          {entryY !== null && (
+            <g className="arena-cost-line-group">
               <line
-                x1={cx.toFixed(1)}
-                y1={yHigh.toFixed(1)}
-                x2={cx.toFixed(1)}
-                y2={yLow.toFixed(1)}
-                stroke={color}
-                strokeWidth="1.2"
+                className="arena-cost-line-glow"
+                x1={0}
+                y1={entryY}
+                x2={plotW}
+                y2={entryY}
+                stroke={costLineColor}
+                strokeWidth={isAvgCost ? '6.5' : '5'}
+                strokeOpacity={isAvgCost ? '0.26' : '0.18'}
                 vectorEffect="non-scaling-stroke"
               />
-              <rect
-                x={(cx - candleW / 2).toFixed(1)}
-                y={bodyTop.toFixed(1)}
-                width={candleW.toFixed(1)}
-                height={bodyH.toFixed(1)}
-                fill={color}
-                rx="0.5"
+              <line
+                className="arena-cost-line-core"
+                x1={0}
+                y1={entryY}
+                x2={plotW}
+                y2={entryY}
+                stroke={costLineColor}
+                strokeWidth={isAvgCost ? '2.4' : '2'}
+                strokeDasharray={isAvgCost ? '8 3' : '6 4'}
+                vectorEffect="non-scaling-stroke"
               />
             </g>
-          );
-        })}
+          )}
+          {tpY !== null && (
+            <line x1={0} y1={tpY} x2={plotW} y2={tpY} stroke="#2dd4bf" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+          )}
+          {liqY !== null && (
+            <line x1={0} y1={liqY} x2={plotW} y2={liqY} stroke="#ef5350" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+          )}
 
-        {timeTickIndices.map((cIdx, idx) => {
-          const cx = padLeft + startOffset + (cIdx + 0.5) * slotW;
-          return (
-            <text
-              key={`tm-${idx}`}
-              x={cx.toFixed(1)}
-              y={height - 8}
-              textAnchor="middle"
-              fill="#64748b"
-              fontSize="10"
-              fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-            >
-              {fmtTimeShort(candles[cIdx].timestamp)}
-            </text>
-          );
-        })}
+          <line
+            x1={0}
+            y1={latestY}
+            x2={plotW}
+            y2={latestY}
+            stroke={lastCandle.isBull ? 'rgba(45, 212, 191, 0.55)' : 'rgba(239, 83, 80, 0.55)'}
+            strokeWidth="1"
+            strokeDasharray="2 3"
+            vectorEffect="non-scaling-stroke"
+          />
 
-        {laserShot && (
-          <g key={laserShot.id} className="arena-laser-group">
-            <line
-              className="arena-laser-aura"
-              x1={padLeft + plotW}
-              y1={height * 0.44}
-              x2={latestX.toFixed(1)}
-              y2={latestY.toFixed(1)}
-              stroke={beamColor}
-              strokeWidth="10"
-              strokeLinecap="round"
-            />
-            <line
-              className="arena-laser-core"
-              x1={padLeft + plotW}
-              y1={height * 0.44}
-              x2={latestX.toFixed(1)}
-              y2={latestY.toFixed(1)}
-              stroke="#ffffff"
-              strokeWidth="2.8"
-              strokeLinecap="round"
-            />
-            <circle
-              className="arena-laser-impact"
-              cx={latestX.toFixed(1)}
-              cy={latestY.toFixed(1)}
-              r="14"
-              fill={beamColor}
-              fillOpacity="0.45"
-              stroke="#ffffff"
-              strokeWidth="2"
-            />
-          </g>
-        )}
-      </svg>
+          {candles.map((c, idx) => {
+            const cx = startOffset + (idx + 0.5) * slotW;
+            const yHigh = yForPrice(c.high);
+            const yLow = yForPrice(c.low);
+            const yOpen = yForPrice(c.open);
+            const yClose = yForPrice(c.close);
+            const bodyTop = Math.min(yOpen, yClose);
+            const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
+            const color = c.isBull ? '#26a69a' : '#ef5350';
+            return (
+              <g key={`k-${idx}`} data-candle={c.isBull ? 'bull' : 'bear'}>
+                <line
+                  x1={cx.toFixed(1)}
+                  y1={yHigh.toFixed(1)}
+                  x2={cx.toFixed(1)}
+                  y2={yLow.toFixed(1)}
+                  stroke={color}
+                  strokeWidth="1.2"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <rect
+                  x={(cx - candleW / 2).toFixed(1)}
+                  y={bodyTop.toFixed(1)}
+                  width={candleW.toFixed(1)}
+                  height={bodyH.toFixed(1)}
+                  fill={color}
+                  rx="0.5"
+                />
+              </g>
+            );
+          })}
+
+          {laserShot && (
+            <g key={laserShot.id} className="arena-laser-group">
+              <line
+                className="arena-laser-aura"
+                x1={plotW}
+                y1={plotH * 0.44}
+                x2={latestX.toFixed(1)}
+                y2={latestY.toFixed(1)}
+                stroke={beamColor}
+                strokeWidth="10"
+                strokeLinecap="round"
+              />
+              <line
+                className="arena-laser-core"
+                x1={plotW}
+                y1={plotH * 0.44}
+                x2={latestX.toFixed(1)}
+                y2={latestY.toFixed(1)}
+                stroke="#ffffff"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+              <circle
+                className="arena-laser-impact"
+                cx={latestX.toFixed(1)}
+                cy={latestY.toFixed(1)}
+                r="14"
+                fill={beamColor}
+                fillOpacity="0.45"
+                stroke="#ffffff"
+                strokeWidth="2"
+              />
+            </g>
+          )}
+        </svg>
+      </div>
+
+      {/* Crisp Native HTML Right Price Axis (Zero Distortion) */}
+      <div className="om-price-axis" aria-hidden="true">
+        {priceTicks.map((t, idx) => (
+          <span
+            key={`pa-${idx}`}
+            className={`om-price-tick${t.isMajor ? ' is-major' : ''}`}
+            style={{ top: t.topPct }}
+          >
+            {fmtPrice(t.price)}
+          </span>
+        ))}
+        <span
+          className={`om-axis-live-pill ${lastCandle.isBull ? 'is-bull' : 'is-bear'}`}
+          style={{ top: latestYPct }}
+        >
+          {fmtPrice(lastPrice)}
+        </span>
+      </div>
+
+      {/* Crisp Native HTML Bottom Time Axis (Zero Distortion) */}
+      <div className="om-time-axis" aria-hidden="true">
+        {timeTicks.map((t, idx) => (
+          <span key={`ta-${idx}`} className="om-time-tick" style={{ left: t.leftPct }}>
+            {t.label}
+          </span>
+        ))}
+      </div>
+      <div className="om-axis-corner" aria-hidden="true">1s</div>
     </div>
   );
 }
