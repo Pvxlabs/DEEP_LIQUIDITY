@@ -384,7 +384,6 @@ export function PerpetualArena({
             </div>
 
             <div className={`arena-clock ${timerTone}`}>
-              <span>{timerActive ? 'HOLD LEFT' : isRunning ? 'WAIT ENTRY' : 'SETTLED'}</span>
               <strong>{remaining.toFixed(1)}s</strong>
             </div>
 
