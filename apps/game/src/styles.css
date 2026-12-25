@@ -1247,6 +1247,49 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   box-shadow: inset 0 0 0 2px #f8fafc, 0 0 18px rgba(183, 255, 60, 0.25);
 }
 
+.arena-rail .primary-command.command-ascend,
+.arena-rail .primary-command.command-descend {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 86px;
+  padding: 12px;
+}
+
+.arena-rail .primary-command.command-ascend .command-key,
+.arena-rail .primary-command.command-descend .command-key {
+  flex: none;
+}
+
+.arena-rail .command-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.arena-rail .command-copy strong,
+.arena-rail .command-copy .command-lev {
+  display: block;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-rail .command-copy .command-combo-meta {
+  display: block;
+  margin-top: 2px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .arena-rail .protocol-panel {
   flex: 1 1 auto;
   min-height: 0;

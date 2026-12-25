@@ -581,9 +581,15 @@ export function PerpetualArena({
               onClick={() => void sendAction('LONG')}
             >
               <span className="command-key">A</span>
-              <span>
-                <strong>{side === 'LONG' ? `COMBO x${Math.min(5, stacks + 1)} // LONG` : `LONG // ${lev}x`}</strong>
-                <small>{side === 'LONG' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} MARGIN · ${lev}x · RESET 60s`) : 'SNIPE LONG · START 60s'}</small>
+              <span className="command-copy">
+                <strong>{side === 'LONG' ? `COMBO x${Math.min(5, stacks + 1)}` : 'LONG //'}</strong>
+                {side === 'LONG' ? (
+                  <span className="command-combo-meta">
+                    {stacks >= 5 ? 'MAX x5 · 60s' : `+$${marginChoice} · ${lev}x`}
+                  </span>
+                ) : (
+                  <span className="command-lev">{lev}x</span>
+                )}
               </span>
             </button>
 
@@ -594,9 +600,15 @@ export function PerpetualArena({
               onClick={() => void sendAction('SHORT')}
             >
               <span className="command-key">S</span>
-              <span>
-                <strong>{side === 'SHORT' ? `COMBO x${Math.min(5, stacks + 1)} // SHORT` : `SHORT // ${lev}x`}</strong>
-                <small>{side === 'SHORT' ? (stacks >= 5 ? 'MAX x5 · RESET 60s' : `+$${marginChoice} MARGIN · ${lev}x · RESET 60s`) : 'SNIPE SHORT · START 60s'}</small>
+              <span className="command-copy">
+                <strong>{side === 'SHORT' ? `COMBO x${Math.min(5, stacks + 1)}` : 'SHORT //'}</strong>
+                {side === 'SHORT' ? (
+                  <span className="command-combo-meta">
+                    {stacks >= 5 ? 'MAX x5 · 60s' : `+$${marginChoice} · ${lev}x`}
+                  </span>
+                ) : (
+                  <span className="command-lev">{lev}x</span>
+                )}
               </span>
             </button>
 
