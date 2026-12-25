@@ -402,7 +402,7 @@ def compute_arena_features(snapshot: ArenaRoundSnapshot) -> ArenaFeatureVector:
         strike_action = "WAIT"
 
     roe_pct = (
-        ((snapshot.unrealized_pnl / snapshot.initial_margin) * 100.0)
+        ((snapshot.net_pnl / snapshot.initial_margin) * 100.0)
         if (snapshot.position_side is not ArenaPositionSide.FLAT and snapshot.initial_margin > 0)
         else 0.0
     )

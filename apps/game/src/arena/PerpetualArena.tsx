@@ -817,7 +817,7 @@ export function PerpetualArena({
                 <strong>
                   {side === 'FLAT'
                     ? 'CLOSE // FLAT'
-                    : `CLOSE // ${fmtSignedUsd(round?.unrealized_pnl ?? 0)}`}
+                    : `CLOSE // ${fmtSignedUsd(round?.net_pnl ?? 0)}`}
                 </strong>
                 <small>
                   {fireControl.exitAlert
@@ -972,13 +972,19 @@ export function PerpetualArena({
           <section className="arena-session-panel" aria-label="Session Net PnL">
             <div className="session-panel-head">
               <strong>SESSION NET PnL</strong>
-              <span>${margin.toFixed(0)} · {lev}x PERP</span>
+              <span>{((round?.taker_fee_rate ?? 0.0006) * 100).toFixed(2)}% TAKER · {lev}x</span>
             </div>
             <div className="session-panel-rows">
               <div className="session-stat-row is-hero">
                 <span>NET PnL</span>
                 <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
                   {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
+                </strong>
+              </div>
+              <div className="session-stat-row">
+                <span>TAKER FEES</span>
+                <strong className="txt-amber">
+                  -${Math.abs(round?.stats.cumulative_fees ?? 0).toFixed(2)}
                 </strong>
               </div>
               <div className="session-stat-row">

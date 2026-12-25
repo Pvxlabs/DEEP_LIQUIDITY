@@ -67,15 +67,18 @@ def test_wait_entry_100x_and_200x_win_loss_settlement() -> None:
     )
     assert r1.position_side is ArenaPositionSide.LONG
     assert r1.timer_active is True
-    assert r1.liquidation_price == 990.0
-    assert r1.target_price == 1010.0
+    # $10 @ 100x ($1,000 notional) -> 0.06% open taker fee = $0.60 -> balance $9.40
+    assert r1.liquidation_price == 990.6
+    assert r1.target_price == 1010.6
+    assert r1.fees_paid == 0.6
 
-    provider.price = 1010.0
+    provider.price = 1010.6
     now[0] += 5.0
     r1 = engine.get_round(user_id=user_id, round_id=r1.round_id, market_provider=provider)
     assert r1.status is ArenaRoundStatus.WIN
     assert r1.end_reason is ArenaEndReason.TARGET_HIT
-    assert r1.equity == 20.0
+    assert r1.equity < 20.0 and r1.equity > 19.0  # close 0.06% taker fee deducted from $20 target
+    assert r1.fees_paid > 1.2
     assert r1.stats.wins == 1
 
     # Round 2: $5 margin @ 200x -> -0.5% liquidates immediately
@@ -88,8 +91,9 @@ def test_wait_entry_100x_and_200x_win_loss_settlement() -> None:
     r2 = engine.execute_action(
         user_id=user_id, round_id=r2.round_id, action_type=ArenaActionType.LONG, market_provider=provider
     )
-    assert r2.liquidation_price == 995.0
-    assert r2.target_price == 1005.0
+    # $5 @ 200x ($1,000 notional) -> 0.06% open taker fee = $0.60 -> balance $4.40
+    assert r2.liquidation_price == 995.6
+    assert r2.target_price == 1005.6
     provider.price = 995.0
     now[0] += 3.0
     r2 = engine.get_round(user_id=user_id, round_id=r2.round_id, market_provider=provider)
@@ -117,8 +121,8 @@ def test_overdrive_200x_cap_and_combo_margin_scaling() -> None:
     # Exchange max leverage is strictly capped at 200x; 200x + OVERDRIVE grants 1.5x profit crit
     assert r.effective_leverage == 200
 
-    # Hold 20s in profit, then manual CLOSE -> banks PnL into session stats & resets cleanly to 60.0s FLAT
-    provider.price = 2001.0
+    # Hold 20s in profit, then manual CLOSE -> banks net PnL (after 0.06% open+close taker fees) & resets to 60.0s FLAT
+    provider.price = 2005.0
     now[0] += 20.0
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.CLOSE, market_provider=provider
@@ -157,7 +161,7 @@ def test_overdrive_200x_cap_and_combo_margin_scaling() -> None:
     assert r.target_profit == 2.0
     assert r.effective_leverage == 200
 
-    provider.price = 2002.0
+    provider.price = 2010.0
     now[0] += 60.0
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
     assert r.status is ArenaRoundStatus.WIN
@@ -283,17 +287,50 @@ def test_v1_skills_asymmetric_overdrive_bunker_flip_and_ratchet() -> None:
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.FLIP, market_provider=provider
     )
     assert r.position_side is ArenaPositionSide.SHORT
-    provider.price = 998.0  # ~0.1001% favorable drop on 1.2x * $9.65 * 100x (~$1,158) + active OVERDRIVE 2x -> > +$2.2
+    provider.price = 995.0  # favorable drop clears 4-leg 0.06% taker fees with active OVERDRIVE 2x
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
-    assert r.unrealized_pnl > 2.0
+    assert r.unrealized_pnl > 5.0
 
     # 4. LOCK Ratchet arms hard 45% floor & tight 25% pullback -> closes cleanly in profit on slight bounce
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LOCK, market_provider=provider
     )
     assert r.trailing_lock_armed is True
-    provider.price = 998.6  # slight counter-bounce triggers RATCHET LOCK while banking profit
+    provider.price = 996.8  # counter-bounce triggers RATCHET LOCK while banking net profit after all fees
     now[0] += 1.0
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
     assert r.position_side is ArenaPositionSide.FLAT
     assert r.balance > 10.0
+
+
+def test_taker_fee_006_pct_exact_accounting() -> None:
+    now = [2000.0]
+    engine = PerpetualArenaEngine(monotonic_clock=lambda: now[0])
+    user_id = uuid4()
+    provider = _StubPerpProvider(1000.0)
+
+    r = engine.start_round(
+        user_id=user_id, symbol="ETH-USDT", initial_margin=10.0, base_leverage=100, market_provider=provider
+    )
+    assert r.taker_fee_rate == 0.0006
+    assert r.fees_paid == 0.0
+    assert r.stats.cumulative_fees == 0.0
+
+    # Open LONG $10 @ 100x -> $1,000 notional -> open fee = $0.60
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LONG, market_provider=provider
+    )
+    assert r.fees_paid == 0.6
+    assert r.balance == 9.4
+    assert r.net_pnl == -0.6
+    assert r.stats.cumulative_fees == 0.6
+
+    # Flat close at entry price ($1,000) -> close fee = $0.60 -> total round-trip fee = $1.20
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.CLOSE, market_provider=provider
+    )
+    assert r.stats.rounds_played == 1
+    assert r.stats.losses == 1
+    assert r.stats.cumulative_pnl == -1.2
+    assert r.stats.cumulative_fees == 1.2
+    assert r.fees_paid == 0.0  # reset cleanly for next round

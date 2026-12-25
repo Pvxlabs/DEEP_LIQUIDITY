@@ -2668,3 +2668,7 @@ body,
 .protocol-button.is-lock-rec small {
   color: #c8ff3d !important;
 }
+
+.txt-amber {
+  color: #f5b942;
+}

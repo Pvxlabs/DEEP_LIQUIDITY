@@ -48,6 +48,7 @@ export interface ArenaPlayerStats {
   readonly losses: number;
   readonly win_streak: number;
   readonly cumulative_pnl: number;
+  readonly cumulative_fees?: number;
 }
 
 export interface ArenaMarketDimensions {
@@ -76,6 +77,8 @@ export interface ArenaRoundSnapshot {
   readonly equity: number;
   readonly net_pnl: number;
   readonly peak_pnl: number;
+  readonly taker_fee_rate?: number;
+  readonly fees_paid?: number;
   readonly trade_count: number;
   readonly position_side: ArenaPositionSide;
   readonly position_stacks?: number;

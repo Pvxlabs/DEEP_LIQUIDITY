@@ -133,10 +133,18 @@ def test_vol_adaptive_reverse_sweep_and_tight_peak_ratchet_and_choch_flip() -> N
     )
     assert hold_dec is None
 
-    # 2. Once ROE clears the 9.5% adaptive floor (+10.4%), reverse sweep banks profit cleanly
-    bank_dec = decide_hot_path_action(
-        round_summary={"status": "RUNNING", "position_side": "LONG", "position_stacks": 1, "skills": []},
+    # 2. At 100x with 0.06% close fee (6.0% ROE), 14 bps wave floor = 6.0 + 0.45*14 = 12.3%.
+    # +10.4% ROE stays open to avoid clipping near fee floor; +13.0% ROE banks profit cleanly.
+    mid_dec = decide_hot_path_action(
+        round_summary={"status": "RUNNING", "position_side": "LONG", "position_stacks": 1, "base_leverage": 100, "taker_fee_rate": 0.0006, "skills": []},
         features={"unrealized_roe_pct": 10.4, "vol_15s_bps": 14.0, "delta_1s": -0.25, "smc": {}},
+        policy=base_policy,
+        pred=rev_pred,
+    )
+    assert mid_dec is None
+    bank_dec = decide_hot_path_action(
+        round_summary={"status": "RUNNING", "position_side": "LONG", "position_stacks": 1, "base_leverage": 100, "taker_fee_rate": 0.0006, "skills": []},
+        features={"unrealized_roe_pct": 13.0, "vol_15s_bps": 14.0, "delta_1s": -0.25, "smc": {}},
         policy=base_policy,
         pred=rev_pred,
     )

@@ -272,18 +272,25 @@ def decide_hot_path_action(
         if roe <= float(policy.get("sl_roe_pct", -35.0)):
             return ("CLOSE", pred.confidence, f"SL guard {roe:.1f}% <= {policy.get('sl_roe_pct')}%")
 
-        # S1 tight local peak-ROE ratchet: lock MFE peaks (>= +10% ROE) before round pullbacks erase gains
+        # Pure Taker close-fee ROE cushion (0.06% per side: 3% @ 50x, 6% @ 100x, 12% @ 200x).
+        # Note: `roe` already reflects the entry taker fee, so closing at roe > close_fee_roe guarantees net profit.
+        eff_lev = int(round_summary.get("effective_leverage") or round_summary.get("base_leverage") or policy.get("base_leverage", 100))
+        fee_rate = float(round_summary.get("taker_fee_rate") or 0.0006)
+        close_fee_roe = eff_lev * fee_rate * 100.0
+
+        # S1 fee-aware peak-ROE ratchet: arm only after clearing close fee + margin, never exit into net fee burn
         eff_peak = max(roe, float(peak_roe_pct)) if peak_roe_pct is not None else roe
-        if eff_peak >= 10.0:
-            pullback_allow = max(2.6, min(4.5, eff_peak * 0.24))
-            hard_floor = max(4.0, eff_peak * 0.50)
+        ratchet_arm = max(10.0, close_fee_roe + 6.0)
+        if eff_peak >= ratchet_arm:
+            pullback_allow = max(2.6, min(5.0, eff_peak * 0.24))
+            hard_floor = max(close_fee_roe + 1.5, eff_peak * 0.50)
             ratchet_stop = max(hard_floor, eff_peak - pullback_allow)
             if roe <= ratchet_stop:
-                return ("CLOSE", pred.confidence, f"S1 ratchet +{roe:.1f}% (peak +{eff_peak:.1f}%)")
+                return ("CLOSE", pred.confidence, f"S1 ratchet +{roe:.1f}% (peak +{eff_peak:.1f}% · fee {close_fee_roe:.0f}%)")
 
-        # Vol-adaptive reverse-sweep early exit: let active 11+ bps waves run while banking reversal pulses
+        # Vol-adaptive & fee-aware reverse-sweep early exit: bank reversal pulses strictly above close fee
         vol_bps = float(features.get("vol_15s_bps", 0.0))
-        rev_profit_floor = max(4.5, min(11.0, 3.2 + 0.45 * vol_bps))
+        rev_profit_floor = max(close_fee_roe + 2.0, min(18.0, close_fee_roe + 0.45 * vol_bps))
         opp_prob = pred.p_down if side == "LONG" else pred.p_up
         delta_1s = float(features.get("delta_1s", 0.0))
         adverse_flow = (side == "LONG" and delta_1s <= -0.15) or (side == "SHORT" and delta_1s >= 0.15)

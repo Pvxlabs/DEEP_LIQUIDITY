@@ -82,6 +82,7 @@ class ArenaPlayerStats(BaseModel):
     losses: int
     win_streak: int
     cumulative_pnl: float
+    cumulative_fees: float = 0.0
 
 
 class ArenaMarketDimensions(BaseModel):
@@ -112,6 +113,8 @@ class ArenaRoundSnapshot(BaseModel):
     equity: float
     net_pnl: float
     peak_pnl: float
+    taker_fee_rate: float = 0.0006
+    fees_paid: float = 0.0
     trade_count: int
     position_side: ArenaPositionSide
     position_stacks: int = 0
@@ -227,6 +230,7 @@ DEFAULT_LEVERAGE = 100
 MAX_HOLD_SECONDS = 60.0
 MAX_COMBO_STACKS = 5
 MAX_EXCHANGE_LEVERAGE = 200
+TAKER_FEE_RATE = 0.0006  # 0.06% (6 bps) regular VIP0 perpetual taker fee per side
 OVERDRIVE_200X_GAIN_MULT = 1.5
 OVERDRIVE_DURATION_SECONDS = 10.0
 OVERDRIVE_HOLD_EXTENSION_SECONDS = 12.0
@@ -249,6 +253,7 @@ class _PlayerStatsRecord:
     losses: int = 0
     win_streak: int = 0
     cumulative_pnl: float = 0.0
+    cumulative_fees: float = 0.0
 
 
 @dataclass
@@ -273,6 +278,7 @@ class _ArenaRoundRecord:
     entry_price: float | None = None
     entry_notional: float = 0.0
     peak_pnl: float = 0.0
+    fees_paid: float = 0.0
     trade_count: int = 0
     last_price: float = 0.0
     last_flow: float = 0.0
@@ -618,6 +624,7 @@ class PerpetualArenaEngine:
                     record.peak_pnl = 0.0
                     record.mfe_roe_pct = 0.0
                     record.mae_roe_pct = 0.0
+                    record.fees_paid = 0.0
                     record.trade_count = 0
                     record.hold_elapsed_seconds = 0.0
                     record.position_opened_mono = None
@@ -783,16 +790,17 @@ class PerpetualArenaEngine:
                 add_qty = add_notional / price
                 new_notional = record.entry_notional + add_notional
                 new_entry = new_notional / (old_qty + add_qty)
+                add_fee = self._charge_taker_fee(record, add_notional)
                 record.initial_margin = round(record.initial_margin + add_margin, 2)
                 record.target_profit = round(record.target_profit + add_margin, 2)
-                record.balance = round(record.balance + add_margin, 4)
+                record.balance = max(0.0, round(record.balance + add_margin - add_fee, 4))
                 record.entry_notional = new_notional
                 record.entry_price = new_entry
                 record.position_stacks += 1
                 record.trade_count += 1
                 self._append_event(
                     record,
-                    f"{prefix}COMBO x{record.position_stacks} · +${add_margin:.0f} {side.value} {lev}x @ ${price:,.2f} (TOTAL ${record.initial_margin:.0f} · AVG ${new_entry:,.2f} · 60s RESET){suffix}",
+                    f"{prefix}COMBO x{record.position_stacks} · +${add_margin:.0f} {side.value} {lev}x @ ${price:,.2f} (TOTAL ${record.initial_margin:.0f} · AVG ${new_entry:,.2f} · FEE -${add_fee:.2f}){suffix}",
                     tone,
                 )
             else:
@@ -805,16 +813,19 @@ class PerpetualArenaEngine:
 
         if record.position_side is not ArenaPositionSide.FLAT:
             self._close_position(record, price, now_mono, reason="REVERSE")
+        open_notional = max(0.01, record.balance) * lev * max(0.1, notional_mult)
+        open_fee = self._charge_taker_fee(record, open_notional)
+        record.balance = max(0.0, round(record.balance - open_fee, 4))
         record.position_side = side
         record.position_stacks = 1
         record.entry_price = price
-        record.entry_notional = max(0.01, record.balance) * lev * max(0.1, notional_mult)
+        record.entry_notional = open_notional
         record.hold_elapsed_seconds = 0.0
         record.position_opened_mono = now_mono
         record.trade_count += 1
         if record.trailing_lock_armed:
             record.trailing_peak_pnl = 0.0
-        self._append_event(record, f"{prefix}SNIPED {side.value} {disp_lev}x @ ${price:,.2f} (${record.entry_notional:,.0f}){suffix}", tone)
+        self._append_event(record, f"{prefix}SNIPED {side.value} {disp_lev}x @ ${price:,.2f} (${record.entry_notional:,.0f} · FEE -${open_fee:.2f}){suffix}", tone)
 
     def _reanchor_notional(self, record: _ArenaRoundRecord, price: float, now_mono: float) -> None:
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
@@ -822,12 +833,26 @@ class PerpetualArenaEngine:
         record.entry_price = price
         record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono)
 
+    def _charge_taker_fee(self, record: _ArenaRoundRecord, notional: float) -> float:
+        fee = round(max(0.0, notional) * TAKER_FEE_RATE, 4)
+        record.fees_paid = round(record.fees_paid + fee, 4)
+        stats = self._stats_by_user.setdefault(record.user_id, _PlayerStatsRecord())
+        stats.cumulative_fees = round(stats.cumulative_fees + fee, 4)
+        return fee
+
     def _close_position(self, record: _ArenaRoundRecord, price: float, now_mono: float, *, reason: str, suffix: str = "") -> None:
         if record.position_side is ArenaPositionSide.FLAT:
             return
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
         old_side = record.position_side.value
-        record.balance = max(0.0, record.balance + upnl)
+        exit_notional = (
+            record.entry_notional * (price / record.entry_price)
+            if record.entry_price is not None and record.entry_price > 0
+            else record.entry_notional
+        )
+        close_fee = self._charge_taker_fee(record, exit_notional)
+        net_close = upnl - close_fee
+        record.balance = max(0.0, round(record.balance + net_close, 4))
         if record.position_opened_mono is not None:
             record.hold_elapsed_seconds += max(0.0, now_mono - record.position_opened_mono)
             record.position_opened_mono = None
@@ -838,8 +863,8 @@ class PerpetualArenaEngine:
         record.trailing_lock_armed = False
         record.trailing_peak_pnl = None
         record.trailing_floor_pnl = None
-        sign = "+" if upnl >= 0 else ""
-        self._append_event(record, f"{reason} {old_side} @ ${price:,.2f} · LOCKED {sign}${upnl:.2f}{suffix}", "long" if upnl >= 0 else "short")
+        sign = "+" if net_close >= 0 else ""
+        self._append_event(record, f"{reason} {old_side} @ ${price:,.2f} · LOCKED {sign}${net_close:.2f} (FEE -${close_fee:.2f}){suffix}", "long" if net_close >= 0 else "short")
 
     def _tick_locked(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, market_provider: Any, now_mono: float) -> None:
         price, flow, dims = self._sample_market(market_provider, record.symbol)
@@ -945,7 +970,6 @@ class PerpetualArenaEngine:
         if equity >= target_equity:
             if record.position_side is not ArenaPositionSide.FLAT:
                 self._close_position(record, record.last_price, now_mono, reason="TARGET HIT")
-            record.balance = max(record.balance, target_equity)
             self._finalize(record, stats, ArenaRoundStatus.WIN, ArenaEndReason.TARGET_HIT, remaining)
             return
 
@@ -1103,7 +1127,7 @@ class PerpetualArenaEngine:
         ]
 
     def _to_stats(self, rec: _PlayerStatsRecord) -> ArenaPlayerStats:
-        return ArenaPlayerStats(rounds_played=rec.rounds_played, wins=rec.wins, losses=rec.losses, win_streak=rec.win_streak, cumulative_pnl=round(rec.cumulative_pnl, 2))
+        return ArenaPlayerStats(rounds_played=rec.rounds_played, wins=rec.wins, losses=rec.losses, win_streak=rec.win_streak, cumulative_pnl=round(rec.cumulative_pnl, 2), cumulative_fees=round(rec.cumulative_fees, 2))
 
     def _snapshot(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, now_mono: float) -> ArenaRoundSnapshot:
         upnl = self._compute_unrealized_pnl(record, record.last_price, now_mono) if record.status is ArenaRoundStatus.RUNNING else 0.0
@@ -1130,6 +1154,8 @@ class PerpetualArenaEngine:
             equity=round(equity, 2),
             net_pnl=round(net_pnl, 2),
             peak_pnl=round(record.peak_pnl, 2),
+            taker_fee_rate=TAKER_FEE_RATE,
+            fees_paid=round(record.fees_paid, 2),
             trade_count=record.trade_count,
             position_side=record.position_side,
             position_stacks=record.position_stacks,
