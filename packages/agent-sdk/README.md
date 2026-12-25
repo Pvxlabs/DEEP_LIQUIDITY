@@ -1,38 +1,33 @@
-# SNIPED — Dual-Speed AI Agent Stack (`S2 MCP` + `S1 MicroFM`)
+# SNIPED — Dual-Speed AI Agent Stack (`S2 MCP` + `S1 Orion-MicroFM v0.4`)
 
-Architecture for running **Gemini / Claude / Loop** as the macro **System 2 Strategic Commander** alongside **Orion-MicroFM** as the millisecond **System 1 Hot-Path Executor**, while watching or co-piloting live in the Web Terminal.
+Architecture for running **Gemini Desktop / Claude / Loop** as the macro **System 2 Strategic Commander** alongside **Orion-MicroFM v0.4 (`best_hotpath_v04.omfm`, AVX2 8-channel readout)** as the sub-millisecond **System 1 Hot-Path Executor** on P620, while monitoring or co-piloting live in the Web Terminal from iMac or MacBook Air.
 
 ## 1. Mint Your 30-Day Arena Agent Key (`dl_ak_...`)
-1. Open the Arena Web Terminal (`http://100.77.218.95:5173`) and log in.
-2. Click **`AGENT // v1 · DUAL`** in the top-right header -> click **`MINT 30D KEY`**.
-3. Copy `dl_ak_...` (stateless HS256 Bearer token scoped strictly to `/api/v1/arena/*` & `WS /api/v1/arena/agent/stream`).
+1. Open the SNIPED Web Terminal (`http://100.77.218.95:5173`) and log in.
+2. Click **`MENU`** (top-right hamburger) -> **`AI Agent & MCP`** -> **`MINT 30D KEY`**.
+3. Copy `dl_ak_...` (or store in `~/.config/sniped/agent.json` with `chmod 600`; both `server.py` and `arena_microfm_runner.py` auto-discover `~/.config/sniped/agent.json`, `ARENA_*`, and `SNIPED_*` env vars).
 
-## 2. Launch System 1 (`MicroFM` Hot-Path WebSocket Runner)
+## 2. Build & Launch System 1 (`Orion-MicroFM v0.4` Hot-Path Runner on P620)
+1. Compile the zero-unsafe Rust AVX2 bridge (`sniped-microfm-bridge`, linking `hft-microfm` + `hft-backtest` over `/hot/orion-data/canonical`):
 ```bash
-ARENA_WS_URL="ws://100.77.218.95:8000/api/v1/arena/agent/stream" \
-ARENA_API_KEY="dl_ak_..." \
-uv run --directory services/api-gateway python ../../packages/agent-sdk/arena_microfm_runner.py
+cd /home/pvxlabs/dev/SNIPED/tools/microfm-bridge
+CARGO_TARGET_DIR=/lab/cache/sniped-microfm-target RUSTC_WRAPPER="" cargo build --release
 ```
-
-### Plugging Custom `Orion-MicroFM` Weights (`.omfm` / PyTorch Readout)
-Implement `predict(bars_1s, features) -> MicroFMPrediction` and pass `--custom-model my_microfm_adapter:OrionMicroFMModel`:
-```python
-from arena_microfm_runner import MicroFMPrediction
-
-class OrionMicroFMModel:
-    def predict(self, bars_1s: list[dict], features: dict) -> MicroFMPrediction:
-        # bars_1s: up to 300 continuous 1s candles (open, high, low, close, flow, volume, timestamp)
-        # features: precomputed VWAP, 15s Delta, 15s Vol, CVD, 4-Lamp Fire-Control, and LuxAlgo SMC
-        ...
-        return MicroFMPrediction(p_up=0.74, p_down=0.26, expected_move_bps=6.5, confidence=0.74, rationale="omfm_v04 h2")
+2. Start the System 1 WebSocket executor directly on P620 (`<0.4ms` incremental 1s AVX2 inference):
+```bash
+cd /home/pvxlabs/dev/SNIPED
+ARENA_WS_URL="ws://127.0.0.1:8000/api/v1/arena/agent/stream" \
+ARENA_API_KEY="dl_ak_..." \
+uv run --directory services/api-gateway python ../../packages/agent-sdk/arena_microfm_runner.py \
+  --custom-model orion_microfm_adapter:OrionMicroFMHotPathModel
 ```
 
 ## 3. Connect System 2 (`Gemini Desktop` / `Claude` / `Loop` MCP Server)
-Add `tools/arena-mcp/server.py` (zero external pip dependencies, Python 3.10+ stdlib) to your MCP config:
+Add `tools/arena-mcp/server.py` (zero external pip dependencies, Python 3.10+ stdlib; accepts `ARENA_API_URL` / `SNIPED_API_BASE` and `ARENA_API_KEY` / `SNIPED_API_KEY`, or `~/.config/sniped/agent.json`):
 ```json
 {
   "mcpServers": {
-    "sniped-arena": {
+    "sniped-arena-mcp": {
       "command": "python3",
       "args": ["/Users/tinzleung/github/SNIPED/tools/arena-mcp/server.py"],
       "env": {
@@ -44,7 +39,9 @@ Add `tools/arena-mcp/server.py` (zero external pip dependencies, Python 3.10+ st
 }
 ```
 
-### Typical System 2 Tuning Cadence (Every 60s - 180s)
-1. Call `arena_get_digest` to inspect live **Smart Money Concepts** (`swing_trend`, `internal_trend`, `price_zone`, `nearest_bull_ob`, `nearest_bear_ob`), **Microstructure** (`vwap_diff_bps`, `delta_15s`, `cvd_divergence`), and **MFE/MAE Attribution** (`mfe_giveback_roe_pct`, `diagnostic_hint`).
-2. Call `arena_tune_policy` to update `directional_bias`, `microfm_threshold`, `smc_zone_gate`, `tp_roe_pct`, `sl_roe_pct`, `aegis_roe_pct`, `lock_arm_roe_pct`, or `overdrive_on_bos` with a `reason`.
-3. Both the Web `EXECUTION TAPE` and the running `MicroFM` WebSocket executor hot-reload `POLICY v#` within `< 250ms`.
+### Exposed MCP Tools
+- `arena_get_digest`: Fetch active `POLICY v#`, live LuxAlgo SMC (BOS/CHoCH, Premium/Discount, OB/FVG), orderflow microstructure, and rolling MFE/MAE attribution summary.
+- `arena_tune_policy`: Hot-reload `symbol`, `directional_bias`, `microfm_threshold`, `smc_zone_gate`, `tp_roe_pct`, `sl_roe_pct`, `aegis_roe_pct`, `lock_arm_roe_pct`, `overdrive_on_bos`, `flip_on_choch` (`<250ms` live broadcast).
+- `arena_observe`: Inspect live active Arena round state, recent 1s candles, and full feature vector.
+- `arena_act`: Execute discretionary actions (`LONG`, `SHORT`, `CLOSE`, `OVERDRIVE`, `AEGIS`, `FLIP`, `LOCK`, `NEXT_ROUND`, `HOLD`).
+- `arena_control`: Pause/resume execution or switch mode (`MANUAL`, `S1_AUTO`, `LLM_DIRECT`, `DUAL`).

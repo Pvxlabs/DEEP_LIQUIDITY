@@ -255,7 +255,7 @@ export function SettingsModal({
   const apiHost = client.baseUrl || `${proto}:${'//'}${host}:8000`;
   const wsProto = apiHost.startsWith('https') ? 'wss' : 'ws';
   const wsUrl = `${wsProto}:${'//'}${apiHost.replace(/^https?:\/\//, '')}/api/v1/arena/agent/stream`;
-  const s1Cmd = `ARENA_WS_URL="${wsUrl}" ARENA_API_KEY="${mintedKey || '<MINT_KEY>'}" python3 packages/agent-sdk/arena_microfm_runner.py`;
+  const s1Cmd = `ARENA_WS_URL="${wsUrl}" ARENA_API_KEY="${mintedKey || '<MINT_KEY>'}" uv run --directory services/api-gateway python ../../packages/agent-sdk/arena_microfm_runner.py --custom-model orion_microfm_adapter:OrionMicroFMHotPathModel`;
   const mcpJson = JSON.stringify(
     {
       mcpServers: {
@@ -263,8 +263,8 @@ export function SettingsModal({
           command: 'python3',
           args: ['/Users/tinzleung/github/SNIPED/tools/arena-mcp/server.py'],
           env: {
-            SNIPED_API_BASE: apiHost,
-            SNIPED_API_KEY: mintedKey || '<MINT_30D_KEY>',
+            ARENA_API_URL: apiHost,
+            ARENA_API_KEY: mintedKey || '<MINT_30D_KEY>',
           },
         },
       },

@@ -21,3 +21,7 @@ __pycache__/
 !.env.example
 !.env.test
 *.log
+
+# Rust MicroFM hot-path bridge local build artifacts
+tools/microfm-bridge/target/
+tools/microfm-bridge/Cargo.lock

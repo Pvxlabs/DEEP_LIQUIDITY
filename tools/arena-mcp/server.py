@@ -6,15 +6,17 @@ Claude Desktop, or Loop Agents to periodically audit Smart Money Concepts (SMC) 
 microstructure regime + MFE/MAE round attribution, hot-tune System 1 (MicroFM) tactical
 policy parameters, or execute discretionary trades directly.
 
-Environment variables:
-  ARENA_API_URL   Base URL of SNIPED API Gateway (default: http://100.77.218.95:8000)
-  ARENA_API_KEY   30-day Arena Agent Bearer key (dl_ak_...) minted from the Web HUD
+Environment variables (both ARENA_* and SNIPED_* aliases are supported, with
+optional fallback to ~/.config/sniped/agent.json):
+  ARENA_API_URL / SNIPED_API_BASE   Base URL of SNIPED API Gateway (default: http://100.77.218.95:8000)
+  ARENA_API_KEY / SNIPED_API_KEY    30-day Arena Agent Bearer key (dl_ak_...) minted from the Web HUD
 """
 
 from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import sys
 import urllib.error
 import urllib.parse
@@ -22,7 +24,18 @@ import urllib.request
 from typing import Any
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "sniped-arena-mcp", "version": "0.1.0"}
+SERVER_INFO = {"name": "sniped-arena-mcp", "version": "0.2.0"}
+DEFAULT_API_URL = "http://100.77.218.95:8000"
+LOCAL_CONFIG_PATH = Path.home() / ".config" / "sniped" / "agent.json"
+
+MODE_ALIASES: dict[str, str] = {
+    "MANUAL": "MANUAL",
+    "S1_AUTO": "S1_AUTO",
+    "S1_MICROFM": "S1_AUTO",
+    "LLM_DIRECT": "LLM_DIRECT",
+    "S2_STRATEGIST": "LLM_DIRECT",
+    "DUAL": "DUAL",
+}
 
 TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
@@ -62,6 +75,10 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "actor": {
                     "type": "string",
                     "default": "S2 · GEMINI",
+                },
+                "symbol": {
+                    "type": "string",
+                    "description": "Target perpetual symbol for subsequent rounds (e.g. 'ETH-USDT', 'BTC-USDT', 'SOL-USDT').",
                 },
                 "directional_bias": {
                     "type": "string",
@@ -179,7 +196,8 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
                 "paused": {"type": "boolean"},
                 "mode": {
                     "type": "string",
-                    "enum": ["MANUAL", "S1_MICROFM", "S2_STRATEGIST", "DUAL"],
+                    "enum": ["MANUAL", "S1_AUTO", "LLM_DIRECT", "DUAL"],
+                    "description": "Operating mode: MANUAL (human only), S1_AUTO (MicroFM autonomous), LLM_DIRECT (Gemini direct), or DUAL (MicroFM hot-path + Gemini strategic tuning).",
                 },
                 "reason": {"type": "string", "default": "S2 operator mode update"},
             },
@@ -188,12 +206,38 @@ TOOLS_SCHEMA: list[dict[str, Any]] = [
 ]
 
 
+def _load_local_config() -> dict[str, Any]:
+    cfg_path = Path(os.environ.get("SNIPED_AGENT_CONFIG", str(LOCAL_CONFIG_PATH)))
+    if not cfg_path.is_file():
+        return {}
+    try:
+        loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def _resolve_credentials() -> tuple[str, str]:
+    local_cfg = _load_local_config()
+    base_url = (
+        os.environ.get("ARENA_API_URL")
+        or os.environ.get("SNIPED_API_BASE")
+        or str(local_cfg.get("api_url") or "")
+        or DEFAULT_API_URL
+    ).strip().rstrip("/")
+    api_key = (
+        os.environ.get("ARENA_API_KEY")
+        or os.environ.get("SNIPED_API_KEY")
+        or str(local_cfg.get("api_key") or "")
+    ).strip()
+    return base_url, api_key
+
+
 def _api_request(method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    base_url = os.environ.get("ARENA_API_URL", "http://100.77.218.95:8000").rstrip("/")
-    api_key = os.environ.get("ARENA_API_KEY", "").strip()
+    base_url, api_key = _resolve_credentials()
     if not api_key:
         raise RuntimeError(
-            "ARENA_API_KEY is not set. Mint a 30-day dl_ak_... key from the AGENT // API button in the Web HUD."
+            "ARENA_API_KEY / SNIPED_API_KEY is not set. Mint a 30-day dl_ak_... key from MENU -> AI Agent & MCP in SNIPED."
         )
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(
@@ -223,6 +267,9 @@ def _call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         return _api_request("GET", f"/api/v1/arena/agent/digest?recent_limit={limit}")
     if name == "arena_tune_policy":
         body = {k: v for k, v in args.items() if v is not None}
+        if "mode" in body:
+            raw_mode = str(body["mode"]).strip().upper()
+            body["mode"] = MODE_ALIASES.get(raw_mode, raw_mode)
         body.setdefault("actor", "S2 · GEMINI")
         return _api_request("PUT", "/api/v1/arena/agent/policy", body)
     if name == "arena_observe":
@@ -234,6 +281,11 @@ def _call_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         return _api_request("POST", "/api/v1/arena/agent/act?bars_limit=15", body)
     if name == "arena_control":
         body = {k: v for k, v in args.items() if v is not None}
+        if "mode" in body:
+            raw_mode = str(body["mode"]).strip().upper()
+            if raw_mode not in MODE_ALIASES:
+                raise ValueError(f"Invalid mode '{raw_mode}'. Expected one of {sorted(set(MODE_ALIASES.values()))}.")
+            body["mode"] = MODE_ALIASES[raw_mode]
         body.setdefault("actor", "S2 · GEMINI")
         return _api_request("PUT", "/api/v1/arena/agent/policy", body)
     raise ValueError(f"Unknown tool: {name}")

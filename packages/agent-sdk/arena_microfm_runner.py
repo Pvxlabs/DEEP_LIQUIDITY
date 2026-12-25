@@ -20,6 +20,7 @@ import importlib
 import json
 import math
 import os
+from pathlib import Path
 import sys
 import time
 from collections import deque
@@ -161,10 +162,25 @@ class CausalMicrostructureSmcModel:
         )
 
 
+def _load_local_agent_config() -> dict[str, Any]:
+    cfg_path = Path(os.environ.get("SNIPED_AGENT_CONFIG", str(Path.home() / ".config" / "sniped" / "agent.json")))
+    if not cfg_path.is_file():
+        return {}
+    try:
+        loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
 def _load_custom_model(spec: str | None) -> MicroFMSignalModel:
-    if not spec:
+    effective_spec = (spec or os.environ.get("ARENA_CUSTOM_MODEL") or "").strip()
+    if not effective_spec or effective_spec.lower() in ("builtin", "smc", "default"):
         return CausalMicrostructureSmcModel()
-    mod_name, _, attr = spec.partition(":")
+    sdk_dir = str(Path(__file__).resolve().parent)
+    if sdk_dir not in sys.path:
+        sys.path.insert(0, sdk_dir)
+    mod_name, _, attr = effective_spec.partition(":")
     if not mod_name or not attr:
         raise ValueError("--custom-model must have format 'module_path:ClassOrFactory'")
     module = importlib.import_module(mod_name)
@@ -209,7 +225,7 @@ def decide_hot_path_action(
     if policy.get("paused"):
         return None
     mode = str(policy.get("mode", "DUAL"))
-    if mode in ("MANUAL", "S2_STRATEGIST"):
+    if mode in ("MANUAL", "LLM_DIRECT", "S2_STRATEGIST"):
         return None
 
     status = str(round_summary.get("status", "RUNNING"))
@@ -292,12 +308,24 @@ async def run_hot_path(args: argparse.Namespace) -> int:
         )
         return 2
 
-    api_key = (args.api_key or os.environ.get("ARENA_API_KEY") or "").strip()
+    local_cfg = _load_local_agent_config()
+    api_key = (
+        args.api_key
+        or os.environ.get("ARENA_API_KEY")
+        or os.environ.get("SNIPED_API_KEY")
+        or str(local_cfg.get("api_key") or "")
+    ).strip()
     if not api_key:
         print("ERROR: ARENA_API_KEY (dl_ak_...) is required.", file=sys.stderr)
         return 2
 
-    ws_url = (args.ws_url or os.environ.get("ARENA_WS_URL") or "ws://100.77.218.95:8000/api/v1/arena/agent/stream").strip()
+    ws_url = (
+        args.ws_url
+        or os.environ.get("ARENA_WS_URL")
+        or os.environ.get("SNIPED_WS_URL")
+        or str(local_cfg.get("ws_url") or "")
+        or "ws://100.77.218.95:8000/api/v1/arena/agent/stream"
+    ).strip()
     model = _load_custom_model(args.custom_model)
     bars_ring: deque[dict[str, Any]] = deque(maxlen=300)
 
@@ -392,7 +420,11 @@ async def run_hot_path(args: argparse.Namespace) -> int:
                     if (now_m - last_action_mono) < args.cooldown_sec:
                         continue
 
-                    pred = model.predict(list(bars_ring), features)
+                    model_features = {
+                        **features,
+                        "symbol": round_summary.get("symbol") or policy.get("symbol") or "ETH-USDT",
+                    }
+                    pred = model.predict(list(bars_ring), model_features)
                     decision = decide_hot_path_action(
                         round_summary=round_summary,
                         features=features,

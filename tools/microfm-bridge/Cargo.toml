@@ -1,0 +1,23 @@
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "sniped-microfm-bridge"
+version = "0.1.0"
+edition = "2021"
+description = "Causal P620 /hot canonical tape -> Orion-MicroFM v0.4 AVX2 hot-path stdio bridge for SNIPED System 1"
+
+[dependencies]
+hft-microfm = { path = "/work/dev/orion-hft/crates/hft-microfm" }
+hft-backtest = { path = "/work/dev/orion-hft/crates/hft-backtest" }
+hft-exec = { path = "/work/dev/orion-hft/crates/hft-exec" }
+pulse-core = { path = "/work/dev/orion-hft/vendor/pulse-core", default-features = false, features = ["replay"] }
+anyhow = "1.0"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
