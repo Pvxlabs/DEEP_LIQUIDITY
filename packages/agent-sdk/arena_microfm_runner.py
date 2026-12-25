@@ -270,6 +270,15 @@ def decide_hot_path_action(
         if roe <= float(policy.get("sl_roe_pct", -35.0)):
             return ("CLOSE", pred.confidence, f"SL guard {roe:.1f}% <= {policy.get('sl_roe_pct')}%")
 
+        # Reverse-sweep microstructure early exit: bank pulse profit or cut adverse sweep before 60s decay
+        opp_prob = pred.p_down if side == "LONG" else pred.p_up
+        delta_1s = float(features.get("delta_1s", 0.0))
+        adverse_flow = (side == "LONG" and delta_1s <= -0.15) or (side == "SHORT" and delta_1s >= 0.15)
+        if roe >= 4.0 and opp_prob >= min(0.90, max(0.66, threshold + 0.04)):
+            return ("CLOSE", opp_prob, f"Reverse sweep p={opp_prob:.2f} · bank +{roe:.1f}% ROE")
+        if roe <= -6.0 and adverse_flow and opp_prob >= min(0.92, max(0.70, threshold + 0.08)):
+            return ("CLOSE", opp_prob, f"Adverse sweep p={opp_prob:.2f} · cut {roe:.1f}% ROE")
+
         # Optional Pyramiding Combo Add when strongly in-profit and under combo_max_stacks
         max_stacks = int(policy.get("combo_max_stacks", 2))
         dir_prob = pred.p_up if side == "LONG" else pred.p_down

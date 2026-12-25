@@ -98,3 +98,16 @@ def test_orion_microfm_adapter_causal_cutoff_and_unbiased_ewma() -> None:
         p1 = model.predict(bars, neutral_feats)
         assert p1.p_up > 0.65
         assert "OMFMv04" in p1.rationale
+
+
+def test_reverse_sweep_early_exit_banks_pulse_profit() -> None:
+    rev_pred = MicroFMPrediction(p_up=0.28, p_down=0.72, expected_move_bps=-4.2, confidence=0.72, rationale="OMFMv04 rev")
+    dec = decide_hot_path_action(
+        round_summary={"status": "RUNNING", "position_side": "LONG", "position_stacks": 1, "skills": []},
+        features={"unrealized_roe_pct": 8.5, "delta_1s": -0.35, "smc": {}},
+        policy={"mode": "DUAL", "paused": False, "microfm_threshold": 0.62, "tp_roe_pct": 20.0, "sl_roe_pct": -18.0},
+        pred=rev_pred,
+    )
+    assert dec is not None
+    assert dec[0] == "CLOSE"
+    assert "bank +8.5% ROE" in dec[2]
