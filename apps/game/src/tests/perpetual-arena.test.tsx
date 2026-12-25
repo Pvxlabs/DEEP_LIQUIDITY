@@ -1,0 +1,177 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { ArenaApiClient, ArenaRoundSnapshot } from '../api/arena-client.ts';
+import { PerpetualArena } from '../arena/PerpetualArena.tsx';
+
+function makeSnapshot(overrides: Partial<ArenaRoundSnapshot> = {}): ArenaRoundSnapshot {
+  return {
+    round_id: 'round-1',
+    round_number: 1,
+    symbol: 'ETH-USDT',
+    status: 'RUNNING',
+    end_reason: null,
+    initial_margin: 10,
+    target_profit: 10,
+    base_leverage: 50,
+    effective_leverage: 50,
+    duration_seconds: 60,
+    remaining_seconds: 58.4,
+    balance: 10,
+    unrealized_pnl: 0,
+    equity: 10,
+    net_pnl: 0,
+    peak_pnl: 0,
+    trade_count: 0,
+    position_side: 'FLAT',
+    entry_price: null,
+    liquidation_price: null,
+    target_price: null,
+    mark_price: 2500.5,
+    flow: 0.25,
+    market_dimensions: {
+      trend: 'UP',
+      volatility: 'MEDIUM',
+      condition: 'NORMAL',
+      regime: 'TREND',
+      pressure: 'LOW',
+    },
+    trailing_lock_armed: false,
+    trailing_peak_pnl: null,
+    skills: [
+      {
+        code: 'OVERDRIVE',
+        name: 'OVERDRIVE // 100x',
+        hotkey: '1',
+        description: '2x leverage boost for 8s',
+        status: 'READY',
+        remaining_seconds: 0,
+      },
+      {
+        code: 'AEGIS',
+        name: 'AEGIS // SHIELD',
+        hotkey: '2',
+        description: '-50% loss dampening + liq guard for 6s',
+        status: 'READY',
+        remaining_seconds: 0,
+      },
+      {
+        code: 'FLIP',
+        name: 'FLIP // REVERSE',
+        hotkey: '3',
+        description: 'Instant direction flip',
+        status: 'READY',
+        remaining_seconds: 0,
+      },
+      {
+        code: 'LOCK',
+        name: 'LOCK // TRAIL TP',
+        hotkey: '4',
+        description: 'Trailing profit lock',
+        status: 'READY',
+        remaining_seconds: 0,
+      },
+    ],
+    history: [
+      { price: 2499.0, flow: 0.1, timestamp: '2026-12-24T00:00:01Z' },
+      { price: 2500.5, flow: 0.25, timestamp: '2026-12-24T00:00:02Z' },
+    ],
+    events: [
+      {
+        id: 'ev-1',
+        timestamp: '2026-12-24T00:00:02Z',
+        message: 'ROUND #1 LIVE · $10.00 MARGIN · 50x',
+        tone: 'info',
+      },
+    ],
+    stats: {
+      rounds_played: 0,
+      wins: 0,
+      losses: 0,
+      win_streak: 0,
+      cumulative_pnl: 0,
+    },
+    ...overrides,
+  };
+}
+
+describe('PerpetualArena', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('starts a 60s 10 USDT 50x round, executes LONG and OVERDRIVE, and starts next round on WIN', async () => {
+    const startRound = vi
+      .fn()
+      .mockResolvedValueOnce(makeSnapshot())
+      .mockResolvedValueOnce(makeSnapshot({ round_id: 'round-2', round_number: 2 }));
+    const getRound = vi.fn().mockResolvedValue(makeSnapshot());
+    const submitAction = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeSnapshot({
+          position_side: 'LONG',
+          entry_price: 2500.5,
+          liquidation_price: 2450.49,
+          target_price: 2550.51,
+          trade_count: 1,
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeSnapshot({
+          status: 'WIN',
+          end_reason: 'TARGET_HIT',
+          equity: 20,
+          net_pnl: 10,
+          balance: 20,
+          effective_leverage: 100,
+          stats: {
+            rounds_played: 1,
+            wins: 1,
+            losses: 0,
+            win_streak: 1,
+            cumulative_pnl: 10,
+          },
+        }),
+      );
+
+    const client = {
+      baseUrl: '',
+      startRound,
+      getRound,
+      submitAction,
+    } as unknown as ArenaApiClient;
+
+    render(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-test"
+        symbol="ETH-USDT"
+        onUnauthorized={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(startRound).toHaveBeenCalledWith('ETH-USDT', 'tok-test');
+    });
+
+    const longBtn = await screen.findByRole('button', { name: /LONG/i });
+    fireEvent.click(longBtn);
+    await waitFor(() => {
+      expect(submitAction).toHaveBeenCalledWith('round-1', 'LONG', 'tok-test');
+    });
+
+    const overdriveBtn = screen.getByRole('button', { name: /OVERDRIVE/i });
+    fireEvent.click(overdriveBtn);
+    await waitFor(() => {
+      expect(submitAction).toHaveBeenCalledWith('round-1', 'OVERDRIVE', 'tok-test');
+    });
+
+    const nextButtons = await screen.findAllByRole('button', { name: /NEXT ROUND/i });
+    fireEvent.click(nextButtons[0]);
+    await waitFor(() => {
+      expect(startRound).toHaveBeenCalledTimes(2);
+    });
+  });
+});

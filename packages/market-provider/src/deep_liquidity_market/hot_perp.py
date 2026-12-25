@@ -80,7 +80,7 @@ class HotParquetPerpMarketProvider:
         *,
         parquet_root: str | Path | None = None,
         venue: str | None = None,
-        ticks_per_second: float = 1.0,
+        ticks_per_second: float | None = None,
         bucket_seconds: int = 1,
         max_bars: int = 3600,
         clock: Callable[[], datetime] | None = None,
@@ -96,7 +96,8 @@ class HotParquetPerpMarketProvider:
             or os.getenv("DEEP_HOT_PARQUET_VENUE")
             or DEFAULT_HOT_VENUE
         ).strip().lower()
-        self._ticks_per_second = max(0.1, float(ticks_per_second))
+        tps = ticks_per_second if ticks_per_second is not None else float(os.getenv("DEEP_HOT_PARQUET_TPS", "4.0"))
+        self._ticks_per_second = max(0.1, float(tps))
         self._bucket_ns = max(1, int(bucket_seconds)) * 1_000_000_000
         self._max_bars = max(32, int(max_bars))
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -245,6 +246,16 @@ class HotParquetPerpMarketProvider:
         if start >= 0:
             return bars[start : idx + 1]
         return bars[start:] + bars[: idx + 1]
+
+
+    def get_recent_bars(self, symbol: str, count: int = 30) -> list[tuple[float, float]]:
+        window = self._window_bars(symbol, window=max(1, count))
+        out: list[tuple[float, float]] = []
+        for bar in window:
+            total = bar.buy_vol + bar.sell_vol
+            flow = float((bar.buy_vol - bar.sell_vol) / total) if total > _ZERO else 0.0
+            out.append((float(bar.price), max(-1.0, min(1.0, flow))))
+        return out
 
     def _unavailable(self, symbol: str, now: datetime) -> MarketRead:
         return MarketRead(

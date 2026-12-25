@@ -74,7 +74,7 @@ class GatewayAuthenticationMiddleware(BaseHTTPMiddleware):
 
 
 def _service_context_for_path(path: str) -> str | None:
-    if path == "/api/v1/game" or path.startswith("/api/v1/game/"):
+    if path == "/api/v1/game" or path.startswith("/api/v1/game/") or path == "/api/v1/arena" or path.startswith("/api/v1/arena/"):
         return GAME_SERVICE_CONTEXT
     if path == "/api/v1/paper-trading" or path.startswith("/api/v1/paper-trading/"):
         return PAPER_TRADING_SERVICE_CONTEXT

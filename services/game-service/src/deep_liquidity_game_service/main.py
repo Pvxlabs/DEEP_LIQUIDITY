@@ -14,7 +14,7 @@ from deep_liquidity_nakama_adapter import (
     NakamaRuntimeConfig,
 )
 
-from .api import battle_router, realtime_router, replay_router, session_router
+from .api import arena_router, battle_router, realtime_router, replay_router, session_router
 from .api.session import internal_router
 from .config import get_settings
 from .services.scheduler import GameTickScheduler
@@ -100,6 +100,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=422, content={"detail": details})
 
     app.include_router(session_router)
+    app.include_router(arena_router)
     app.include_router(battle_router)
     app.include_router(replay_router)
     app.include_router(realtime_router)

@@ -18,6 +18,7 @@ from deep_liquidity_backend.trusted_context import (
     issue_trusted_request_context,
 )
 from deep_liquidity_game_service.api import (
+    arena_router,
     battle_router,
     replay_router,
     session_router,
@@ -144,6 +145,7 @@ def create_app() -> FastAPI:
     app.include_router(authentication_router)
     app.include_router(player_profile_router)
     app.include_router(session_router)
+    app.include_router(arena_router)
     app.include_router(battle_router)
     app.include_router(replay_router)
     app.include_router(paper_trading_router)

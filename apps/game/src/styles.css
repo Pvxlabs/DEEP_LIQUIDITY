@@ -707,3 +707,536 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   color: #fb7185;
   border-color: rgba(251, 113, 133, 0.4);
 }
+
+/* ==========================================================================
+   PERPETUAL ARENA // 1-MIN · 10 USDT · 50x FULL-VIEWPORT TERMINAL
+   ========================================================================== */
+
+.dl-symbol-picker {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dl-symbol-select {
+  appearance: none;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #e2e8f0;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0.22rem 0.65rem;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.dl-symbol-select:hover,
+.dl-symbol-select:focus-visible {
+  border-color: #38bdf8;
+  outline: none;
+}
+
+.arena-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #060911;
+  color: #e6edf7;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 1rem;
+  background: #f1f5f9;
+  color: #0b1120;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.2);
+}
+
+.arena-rule-strip {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #334155;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arena-status-pill {
+  flex: 0 0 auto;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  padding: 0.2rem 0.65rem;
+  border-radius: 2px;
+  text-transform: uppercase;
+}
+
+.arena-status-pill.pill-live {
+  background: #0f172a;
+  color: #b7ff3c;
+}
+
+.arena-status-pill.pill-win {
+  background: #14532d;
+  color: #bbf7d0;
+}
+
+.arena-status-pill.pill-loss {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+
+.arena-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(315px, 27vw, 395px);
+  overflow: hidden;
+}
+
+.arena-left {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.65rem 0.85rem;
+  gap: 0.55rem;
+  overflow: hidden;
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+/* HUD: Equity Gauge | 60s Countdown | Active Position */
+.arena-hud {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) auto minmax(0, 1.15fr);
+  gap: 0.65rem;
+  align-items: stretch;
+}
+
+.arena-equity-box,
+.arena-position-box {
+  background: rgba(11, 18, 32, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  padding: 0.55rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.arena-hud-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.arena-hud-row strong {
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+}
+
+.arena-equity-track {
+  position: relative;
+  height: 10px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.arena-equity-mid {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(248, 250, 252, 0.6);
+  z-index: 2;
+}
+
+.arena-equity-fill {
+  height: 100%;
+  transition: width 160ms ease-out;
+}
+
+.arena-equity-fill.fill-up {
+  background: linear-gradient(90deg, #16a34a, #b7ff3c);
+}
+
+.arena-equity-fill.fill-down {
+  background: linear-gradient(90deg, #dc2626, #fb7185);
+}
+
+.arena-hud-sub {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.64rem;
+  letter-spacing: 0.08em;
+  color: #64748b;
+}
+
+.arena-clock {
+  min-width: 118px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  padding: 0.45rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.arena-clock span {
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  color: #94a3b8;
+}
+
+.arena-clock strong {
+  font-size: 1.55rem;
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #f8fafc;
+}
+
+.arena-clock.clock-warn {
+  border-color: rgba(251, 191, 36, 0.7);
+}
+
+.arena-clock.clock-warn strong {
+  color: #fbbf24;
+}
+
+.arena-clock.clock-urgent {
+  border-color: rgba(244, 63, 94, 0.85);
+  background: rgba(127, 29, 29, 0.32);
+}
+
+.arena-clock.clock-urgent strong {
+  color: #fb7185;
+}
+
+.arena-pos-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.arena-pos-metrics div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.arena-pos-metrics span {
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  color: #64748b;
+}
+
+.arena-pos-metrics strong {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.txt-up {
+  color: #b7ff3c !important;
+}
+
+.txt-down {
+  color: #fb7185 !important;
+}
+
+.txt-up-dark {
+  color: #15803d !important;
+}
+
+.txt-down-dark {
+  color: #b91c1c !important;
+}
+
+/* Main Price Chart Panel */
+.arena-chart-panel {
+  flex: 1 1 0;
+  min-height: 180px;
+  background: rgba(9, 14, 26, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.arena-chart-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.arena-chart-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.arena-price-chart {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.arena-chart-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  color: #64748b;
+}
+
+.arena-level-tag {
+  position: absolute;
+  left: 0.65rem;
+  transform: translateY(-50%);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.12rem 0.42rem;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.arena-level-tag.tag-entry {
+  background: rgba(248, 250, 252, 0.14);
+  border: 1px solid rgba(248, 250, 252, 0.45);
+  color: #f8fafc;
+}
+
+.arena-level-tag.tag-tp {
+  background: rgba(20, 83, 45, 0.85);
+  border: 1px solid rgba(183, 255, 60, 0.65);
+  color: #b7ff3c;
+}
+
+.arena-level-tag.tag-liq {
+  background: rgba(127, 29, 29, 0.85);
+  border: 1px solid rgba(251, 113, 133, 0.65);
+  color: #fecaca;
+}
+
+/* Settlement Overlay on Chart */
+.arena-settlement-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 1.25rem;
+  background: rgba(6, 9, 17, 0.84);
+  backdrop-filter: blur(4px);
+  text-align: center;
+}
+
+.arena-settlement-overlay.is-win {
+  box-shadow: inset 0 0 0 2px rgba(183, 255, 60, 0.65);
+}
+
+.arena-settlement-overlay.is-loss {
+  box-shadow: inset 0 0 0 2px rgba(251, 113, 133, 0.65);
+}
+
+.arena-settle-kicker {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #94a3b8;
+}
+
+.arena-settlement-overlay h2 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.arena-settlement-overlay.is-win h2 {
+  color: #b7ff3c;
+}
+
+.arena-settlement-overlay.is-loss h2 {
+  color: #fb7185;
+}
+
+.arena-settle-metrics {
+  display: flex;
+  gap: 1.15rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  margin-bottom: 0.35rem;
+}
+
+.arena-next-btn {
+  appearance: none;
+  border: 0;
+  background: #b7ff3c;
+  color: #060911;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  padding: 0.72rem 1.4rem;
+  cursor: pointer;
+  transition: transform 90ms ease, filter 120ms ease;
+}
+
+.arena-next-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.arena-next-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.arena-next-rail {
+  width: 100%;
+  padding: 0.78rem 1rem;
+}
+
+/* Compact Tape */
+.arena-tape {
+  flex: 0 0 auto;
+  height: 108px;
+  min-height: 92px;
+  max-height: 120px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.arena-tape ol {
+  margin: 0;
+  padding: 0.35rem 0.65rem;
+  list-style: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  font-size: 0.72rem;
+}
+
+.arena-tape li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  color: #cbd5e1;
+}
+
+.arena-tape li span {
+  font-size: 0.66rem;
+  color: #64748b;
+  min-width: 2.8rem;
+}
+
+.arena-tape li.tone-up strong {
+  color: #b7ff3c;
+}
+
+.arena-tape li.tone-down strong {
+  color: #fb7185;
+}
+
+.arena-tape li.tone-skill strong {
+  color: #38bdf8;
+}
+
+/* Right Command Rail */
+.arena-rail {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.65rem 0.8rem;
+  overflow-y: auto;
+  background: rgba(8, 12, 22, 0.96);
+}
+
+.arena-rail .primary-command.is-pos-active {
+  box-shadow: inset 0 0 0 2px #f8fafc, 0 0 18px rgba(183, 255, 60, 0.25);
+}
+
+.arena-rail .protocol-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.arena-rail .protocol-grid {
+  flex: 1 1 auto;
+}
+
+/* Bottom Session Stats Footer */
+.arena-footer {
+  flex: 0 0 auto;
+  min-height: 54px;
+  border-top: 1px solid rgba(15, 23, 42, 0.2);
+}
+
+@media (max-width: 1024px), (max-height: 680px) {
+  .dl-runtime-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: auto;
+  }
+
+  .arena-shell {
+    overflow: visible;
+  }
+
+  .arena-workspace {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+
+  .arena-left {
+    border-right: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    overflow: visible;
+  }
+
+  .arena-hud {
+    grid-template-columns: 1fr;
+  }
+
+  .arena-chart-panel {
+    min-height: 300px;
+  }
+}

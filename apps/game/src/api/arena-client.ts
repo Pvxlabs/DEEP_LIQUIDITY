@@ -1,0 +1,154 @@
+export type ArenaActionType =
+  | 'LONG'
+  | 'SHORT'
+  | 'CLOSE'
+  | 'OVERDRIVE'
+  | 'AEGIS'
+  | 'FLIP'
+  | 'LOCK';
+
+export type ArenaRoundStatus = 'RUNNING' | 'WIN' | 'LOSS';
+export type ArenaEndReason = 'TARGET_HIT' | 'LIQUIDATED' | 'TIME_UP' | null;
+export type ArenaPositionSide = 'FLAT' | 'LONG' | 'SHORT';
+export type ArenaSkillState = 'READY' | 'ACTIVE' | 'USED';
+
+export interface ArenaSkillSnapshot {
+  readonly code: ArenaActionType;
+  readonly name: string;
+  readonly hotkey: string;
+  readonly description: string;
+  readonly status: ArenaSkillState;
+  readonly remaining_seconds: number;
+}
+
+export interface ArenaTickPoint {
+  readonly price: number;
+  readonly flow: number;
+  readonly timestamp: string;
+}
+
+export interface ArenaEventItem {
+  readonly id: string;
+  readonly timestamp: string;
+  readonly message: string;
+  readonly tone: string;
+}
+
+export interface ArenaPlayerStats {
+  readonly rounds_played: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly win_streak: number;
+  readonly cumulative_pnl: number;
+}
+
+export interface ArenaMarketDimensions {
+  readonly trend: string;
+  readonly volatility: string;
+  readonly condition: string;
+  readonly regime: string;
+  readonly pressure: string;
+}
+
+export interface ArenaRoundSnapshot {
+  readonly round_id: string;
+  readonly round_number: number;
+  readonly symbol: string;
+  readonly status: ArenaRoundStatus;
+  readonly end_reason: ArenaEndReason;
+  readonly initial_margin: number;
+  readonly target_profit: number;
+  readonly base_leverage: number;
+  readonly effective_leverage: number;
+  readonly duration_seconds: number;
+  readonly remaining_seconds: number;
+  readonly balance: number;
+  readonly unrealized_pnl: number;
+  readonly equity: number;
+  readonly net_pnl: number;
+  readonly peak_pnl: number;
+  readonly trade_count: number;
+  readonly position_side: ArenaPositionSide;
+  readonly entry_price: number | null;
+  readonly liquidation_price: number | null;
+  readonly target_price: number | null;
+  readonly mark_price: number;
+  readonly flow: number;
+  readonly market_dimensions: ArenaMarketDimensions;
+  readonly trailing_lock_armed: boolean;
+  readonly trailing_peak_pnl: number | null;
+  readonly skills: readonly ArenaSkillSnapshot[];
+  readonly history: readonly ArenaTickPoint[];
+  readonly events: readonly ArenaEventItem[];
+  readonly stats: ArenaPlayerStats;
+}
+
+export class ArenaApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ArenaApiError';
+    this.status = status;
+  }
+}
+
+export class ArenaApiClient {
+  readonly baseUrl: string;
+
+  constructor(baseUrl: string) {
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+  }
+
+  private async request<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+        ...(init?.headers ?? {}),
+      },
+    });
+    if (!response.ok) {
+      let detail = `Arena API failed with status ${response.status}.`;
+      try {
+        const body = (await response.json()) as { detail?: string };
+        if (typeof body.detail === 'string' && body.detail.length > 0) {
+          detail = body.detail;
+        }
+      } catch {
+        // ignore JSON parse error
+      }
+      throw new ArenaApiError(response.status, detail);
+    }
+    return (await response.json()) as T;
+  }
+
+  startRound(symbol: string, accessToken: string): Promise<ArenaRoundSnapshot> {
+    return this.request<ArenaRoundSnapshot>('/api/v1/arena/rounds', accessToken, {
+      method: 'POST',
+      body: JSON.stringify({ symbol }),
+    });
+  }
+
+  getRound(roundId: string, accessToken: string): Promise<ArenaRoundSnapshot> {
+    return this.request<ArenaRoundSnapshot>(`/api/v1/arena/rounds/${roundId}`, accessToken, {
+      method: 'GET',
+    });
+  }
+
+  submitAction(
+    roundId: string,
+    actionType: ArenaActionType,
+    accessToken: string,
+  ): Promise<ArenaRoundSnapshot> {
+    return this.request<ArenaRoundSnapshot>(`/api/v1/arena/rounds/${roundId}/action`, accessToken, {
+      method: 'POST',
+      body: JSON.stringify({ action_type: actionType }),
+    });
+  }
+}
+
+export function createArenaApiClient(baseUrl: string): ArenaApiClient {
+  return new ArenaApiClient(baseUrl);
+}

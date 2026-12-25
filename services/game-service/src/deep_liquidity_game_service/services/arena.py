@@ -1,0 +1,532 @@
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict
+
+
+class ArenaActionType(StrEnum):
+    LONG = "LONG"
+    SHORT = "SHORT"
+    CLOSE = "CLOSE"
+    OVERDRIVE = "OVERDRIVE"
+    AEGIS = "AEGIS"
+    FLIP = "FLIP"
+    LOCK = "LOCK"
+
+
+class ArenaRoundStatus(StrEnum):
+    RUNNING = "RUNNING"
+    WIN = "WIN"
+    LOSS = "LOSS"
+
+
+class ArenaEndReason(StrEnum):
+    TARGET_HIT = "TARGET_HIT"
+    LIQUIDATED = "LIQUIDATED"
+    TIME_UP = "TIME_UP"
+
+
+class ArenaPositionSide(StrEnum):
+    FLAT = "FLAT"
+    LONG = "LONG"
+    SHORT = "SHORT"
+
+
+class ArenaSkillState(StrEnum):
+    READY = "READY"
+    ACTIVE = "ACTIVE"
+    USED = "USED"
+
+
+class ArenaSkillSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str
+    name: str
+    hotkey: str
+    description: str
+    status: ArenaSkillState
+    remaining_seconds: float = 0.0
+
+
+class ArenaTickPoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    price: float
+    flow: float
+    timestamp: str
+
+
+class ArenaEventItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    timestamp: str
+    message: str
+    tone: str
+
+
+class ArenaPlayerStats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rounds_played: int
+    wins: int
+    losses: int
+    win_streak: int
+    cumulative_pnl: float
+
+
+class ArenaMarketDimensions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    trend: str
+    volatility: str
+    condition: str
+    regime: str
+    pressure: str
+
+
+class ArenaRoundSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    round_id: UUID
+    round_number: int
+    symbol: str
+    status: ArenaRoundStatus
+    end_reason: ArenaEndReason | None
+    initial_margin: float
+    target_profit: float
+    base_leverage: int
+    effective_leverage: int
+    duration_seconds: float
+    remaining_seconds: float
+    balance: float
+    unrealized_pnl: float
+    equity: float
+    net_pnl: float
+    peak_pnl: float
+    trade_count: int
+    position_side: ArenaPositionSide
+    entry_price: float | None
+    liquidation_price: float | None
+    target_price: float | None
+    mark_price: float
+    flow: float
+    market_dimensions: ArenaMarketDimensions
+    trailing_lock_armed: bool
+    trailing_peak_pnl: float | None
+    skills: list[ArenaSkillSnapshot]
+    history: list[ArenaTickPoint]
+    events: list[ArenaEventItem]
+    stats: ArenaPlayerStats
+
+
+class ArenaRoundNotFoundError(LookupError):
+    """Raised when an arena round does not exist or belongs to another user."""
+
+
+class ArenaRoundFinishedError(ValueError):
+    """Raised when an action is submitted to an already settled round."""
+
+
+INITIAL_MARGIN_USDT = 10.0
+TARGET_PROFIT_USDT = 10.0
+BASE_LEVERAGE = 50
+OVERDRIVE_LEVERAGE = 100
+ROUND_DURATION_SECONDS = 60.0
+OVERDRIVE_DURATION_SECONDS = 8.0
+AEGIS_DURATION_SECONDS = 6.0
+TRAILING_MIN_PROFIT_USDT = 1.0
+TRAILING_PULLBACK_USDT = 1.5
+
+
+@dataclass
+class _PlayerStatsRecord:
+    rounds_played: int = 0
+    wins: int = 0
+    losses: int = 0
+    win_streak: int = 0
+    cumulative_pnl: float = 0.0
+
+
+@dataclass
+class _ArenaRoundRecord:
+    round_id: UUID
+    user_id: UUID
+    round_number: int
+    symbol: str
+    started_mono: float
+    status: ArenaRoundStatus = ArenaRoundStatus.RUNNING
+    end_reason: ArenaEndReason | None = None
+    finished_remaining_seconds: float | None = None
+    balance: float = INITIAL_MARGIN_USDT
+    position_side: ArenaPositionSide = ArenaPositionSide.FLAT
+    entry_price: float | None = None
+    entry_notional: float = 0.0
+    peak_pnl: float = 0.0
+    trade_count: int = 0
+    last_price: float = 0.0
+    last_flow: float = 0.0
+    dimensions: ArenaMarketDimensions = field(
+        default_factory=lambda: ArenaMarketDimensions(
+            trend="FLAT", volatility="LOW", condition="NORMAL", regime="RANGE", pressure="LOW"
+        )
+    )
+    overdrive_used: bool = False
+    overdrive_until: float = 0.0
+    aegis_used: bool = False
+    aegis_until: float = 0.0
+    flip_used: bool = False
+    lock_used: bool = False
+    trailing_lock_armed: bool = False
+    trailing_peak_pnl: float | None = None
+    history: list[ArenaTickPoint] = field(default_factory=list)
+    events: list[ArenaEventItem] = field(default_factory=list)
+    settled_in_stats: bool = False
+
+
+class PerpetualArenaEngine:
+    """Server-authoritative 1-minute · 10 USDT · 50x perpetual trading round engine."""
+
+    def __init__(self, *, monotonic_clock=None) -> None:
+        self._mono = monotonic_clock or time.monotonic
+        self._lock = threading.Lock()
+        self._rounds: dict[UUID, _ArenaRoundRecord] = {}
+        self._stats_by_user: dict[UUID, _PlayerStatsRecord] = {}
+
+    def get_stats(self, user_id: UUID) -> ArenaPlayerStats:
+        with self._lock:
+            rec = self._stats_by_user.get(user_id) or _PlayerStatsRecord()
+            return self._to_stats(rec)
+
+    def start_round(self, *, user_id: UUID, symbol: str, market_provider: Any) -> ArenaRoundSnapshot:
+        normalized_symbol = symbol.strip().upper()
+        price, flow, dims = self._sample_market(market_provider, normalized_symbol)
+        now_mono = self._mono()
+        now_iso = datetime.now(UTC).isoformat()
+
+        history: list[ArenaTickPoint] = []
+        get_recent_bars = getattr(market_provider, "get_recent_bars", None)
+        if callable(get_recent_bars):
+            try:
+                for p, fl in get_recent_bars(normalized_symbol, count=30):
+                    history.append(ArenaTickPoint(price=p, flow=fl, timestamp=now_iso))
+            except Exception:
+                history = []
+        if not history:
+            history.append(ArenaTickPoint(price=price, flow=flow, timestamp=now_iso))
+        else:
+            price = history[-1].price
+            flow = history[-1].flow
+
+        with self._lock:
+            stats = self._stats_by_user.setdefault(user_id, _PlayerStatsRecord())
+            round_number = stats.rounds_played + 1
+            record = _ArenaRoundRecord(
+                round_id=uuid4(),
+                user_id=user_id,
+                round_number=round_number,
+                symbol=normalized_symbol,
+                started_mono=now_mono,
+                last_price=price,
+                last_flow=flow,
+                dimensions=dims,
+                history=history[-60:],
+            )
+            self._append_event(
+                record,
+                f"ROUND #{round_number:02d} LIVE · {normalized_symbol} PERP · $10.00 MARGIN · 50x",
+                "cyan",
+            )
+            self._rounds[record.round_id] = record
+            return self._snapshot(record, stats, now_mono)
+
+    def get_round(self, *, user_id: UUID, round_id: UUID, market_provider: Any) -> ArenaRoundSnapshot:
+        with self._lock:
+            record = self._get_owned_round(user_id, round_id)
+            stats = self._stats_by_user.setdefault(user_id, _PlayerStatsRecord())
+            now_mono = self._mono()
+            if record.status is ArenaRoundStatus.RUNNING:
+                self._tick_locked(record, stats, market_provider, now_mono)
+            return self._snapshot(record, stats, now_mono)
+
+    def execute_action(
+        self,
+        *,
+        user_id: UUID,
+        round_id: UUID,
+        action_type: ArenaActionType,
+        market_provider: Any,
+    ) -> ArenaRoundSnapshot:
+        with self._lock:
+            record = self._get_owned_round(user_id, round_id)
+            stats = self._stats_by_user.setdefault(user_id, _PlayerStatsRecord())
+            now_mono = self._mono()
+
+            if record.status is ArenaRoundStatus.RUNNING:
+                self._tick_locked(record, stats, market_provider, now_mono)
+            if record.status is not ArenaRoundStatus.RUNNING:
+                raise ArenaRoundFinishedError("Round has already settled.")
+
+            price = record.last_price
+            if action_type is ArenaActionType.LONG:
+                self._enter_direction(record, ArenaPositionSide.LONG, price, now_mono)
+            elif action_type is ArenaActionType.SHORT:
+                self._enter_direction(record, ArenaPositionSide.SHORT, price, now_mono)
+            elif action_type is ArenaActionType.CLOSE:
+                self._close_position(record, price, now_mono, reason="MANUAL CLOSE")
+            elif action_type is ArenaActionType.OVERDRIVE:
+                if not record.overdrive_used:
+                    record.overdrive_used = True
+                    record.overdrive_until = now_mono + OVERDRIVE_DURATION_SECONDS
+                    if record.position_side is not ArenaPositionSide.FLAT:
+                        self._reanchor_notional(record, price, now_mono)
+                    self._append_event(record, "OVERDRIVE ACTIVATED · 100x LEVERAGE BOOST (8s)", "warning")
+            elif action_type is ArenaActionType.AEGIS:
+                if not record.aegis_used:
+                    record.aegis_used = True
+                    record.aegis_until = now_mono + AEGIS_DURATION_SECONDS
+                    self._append_event(record, "AEGIS SHIELD ACTIVE · -50% LOSS / NO LIQ (6s)", "cyan")
+            elif action_type is ArenaActionType.FLIP:
+                if not record.flip_used:
+                    record.flip_used = True
+                    if record.position_side is ArenaPositionSide.LONG:
+                        target = ArenaPositionSide.SHORT
+                    elif record.position_side is ArenaPositionSide.SHORT:
+                        target = ArenaPositionSide.LONG
+                    else:
+                        target = ArenaPositionSide.LONG if record.last_flow >= 0 else ArenaPositionSide.SHORT
+                    self._enter_direction(record, target, price, now_mono, prefix="FLIP -> ")
+            elif action_type is ArenaActionType.LOCK:
+                if not record.lock_used:
+                    record.lock_used = True
+                    record.trailing_lock_armed = True
+                    record.trailing_peak_pnl = max(0.0, self._compute_unrealized_pnl(record, price, now_mono))
+                    self._append_event(record, "TRAILING LOCK ARMED · AUTO-CLOSE ON -$1.50 PULLBACK", "protocol")
+
+            self._evaluate_settlement(record, stats, now_mono)
+            return self._snapshot(record, stats, now_mono)
+
+    def _get_owned_round(self, user_id: UUID, round_id: UUID) -> _ArenaRoundRecord:
+        record = self._rounds.get(round_id)
+        if record is None or record.user_id != user_id:
+            raise ArenaRoundNotFoundError("Arena round not found.")
+        return record
+
+    def _sample_market(self, market_provider: Any, symbol: str) -> tuple[float, float, ArenaMarketDimensions]:
+        price, flow = 1500.0, 0.0
+        dims = ArenaMarketDimensions(trend="FLAT", volatility="LOW", condition="NORMAL", regime="RANGE", pressure="LOW")
+        if market_provider is None:
+            return price, flow, dims
+        get_ticker = getattr(market_provider, "get_ticker", None)
+        if callable(get_ticker):
+            td = getattr(get_ticker(symbol), "data", None)
+            if td is not None:
+                price = float(td.price)
+        get_flow = getattr(market_provider, "get_flow", None)
+        if callable(get_flow):
+            fd = getattr(get_flow(symbol), "data", None)
+            if fd is not None:
+                flow = float(fd.flow)
+        get_state = getattr(market_provider, "get_market_state", None)
+        if callable(get_state):
+            try:
+                ms = get_state(symbol)
+                if ms is not None:
+                    dims = ArenaMarketDimensions(
+                        trend=str(ms.trend.value),
+                        volatility=str(ms.volatility.value),
+                        condition=str(ms.condition.value),
+                        regime=str(ms.regime.value),
+                        pressure=str(ms.pressure.value),
+                    )
+            except Exception:
+                pass
+        return price, flow, dims
+
+    def _effective_leverage(self, record: _ArenaRoundRecord, now_mono: float) -> int:
+        return OVERDRIVE_LEVERAGE if now_mono < record.overdrive_until else BASE_LEVERAGE
+
+    def _compute_unrealized_pnl(self, record: _ArenaRoundRecord, mark_price: float, now_mono: float) -> float:
+        if record.position_side is ArenaPositionSide.FLAT or record.entry_price is None or record.entry_price <= 0:
+            return 0.0
+        direction = 1.0 if record.position_side is ArenaPositionSide.LONG else -1.0
+        pnl = record.entry_notional * (((mark_price - record.entry_price) / record.entry_price) * direction)
+        if now_mono < record.aegis_until and pnl < 0.0:
+            pnl *= 0.5
+        return pnl
+
+    def _enter_direction(self, record: _ArenaRoundRecord, side: ArenaPositionSide, price: float, now_mono: float, *, prefix: str = "") -> None:
+        if record.position_side is side:
+            return
+        if record.position_side is not ArenaPositionSide.FLAT:
+            self._close_position(record, price, now_mono, reason="REVERSE")
+        lev = self._effective_leverage(record, now_mono)
+        record.position_side = side
+        record.entry_price = price
+        record.entry_notional = max(0.01, record.balance) * lev
+        record.trade_count += 1
+        if record.trailing_lock_armed:
+            record.trailing_peak_pnl = 0.0
+        tone = "long" if side is ArenaPositionSide.LONG else "short"
+        self._append_event(record, f"{prefix}OPEN {side.value} {lev}x @ ${price:,.2f} (${record.entry_notional:,.0f})", tone)
+
+    def _reanchor_notional(self, record: _ArenaRoundRecord, price: float, now_mono: float) -> None:
+        upnl = self._compute_unrealized_pnl(record, price, now_mono)
+        record.balance = max(0.0, record.balance + upnl)
+        record.entry_price = price
+        record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono)
+
+    def _close_position(self, record: _ArenaRoundRecord, price: float, now_mono: float, *, reason: str) -> None:
+        if record.position_side is ArenaPositionSide.FLAT:
+            return
+        upnl = self._compute_unrealized_pnl(record, price, now_mono)
+        old_side = record.position_side.value
+        record.balance = max(0.0, record.balance + upnl)
+        record.position_side = ArenaPositionSide.FLAT
+        record.entry_price = None
+        record.entry_notional = 0.0
+        record.trailing_lock_armed = False
+        record.trailing_peak_pnl = None
+        sign = "+" if upnl >= 0 else ""
+        self._append_event(record, f"{reason} {old_side} @ ${price:,.2f} · LOCKED {sign}${upnl:.2f}", "long" if upnl >= 0 else "short")
+
+    def _tick_locked(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, market_provider: Any, now_mono: float) -> None:
+        price, flow, dims = self._sample_market(market_provider, record.symbol)
+        record.last_price = price
+        record.last_flow = flow
+        record.dimensions = dims
+        now_iso = datetime.now(UTC).isoformat()
+        record.history.append(ArenaTickPoint(price=price, flow=flow, timestamp=now_iso))
+        if len(record.history) > 60:
+            record.history = record.history[-60:]
+
+        if record.trailing_lock_armed and record.position_side is not ArenaPositionSide.FLAT:
+            upnl = self._compute_unrealized_pnl(record, price, now_mono)
+            peak = max(record.trailing_peak_pnl or 0.0, upnl)
+            record.trailing_peak_pnl = peak
+            if peak >= TRAILING_MIN_PROFIT_USDT and (peak - upnl) >= TRAILING_PULLBACK_USDT:
+                self._close_position(record, price, now_mono, reason="TRAILING LOCK")
+
+        self._evaluate_settlement(record, stats, now_mono)
+
+    def _evaluate_settlement(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, now_mono: float) -> None:
+        if record.status is not ArenaRoundStatus.RUNNING:
+            return
+        upnl = self._compute_unrealized_pnl(record, record.last_price, now_mono)
+        equity = record.balance + upnl
+        net_pnl = equity - INITIAL_MARGIN_USDT
+        if net_pnl > record.peak_pnl:
+            record.peak_pnl = net_pnl
+
+        remaining = max(0.0, ROUND_DURATION_SECONDS - max(0.0, now_mono - record.started_mono))
+        aegis_active = now_mono < record.aegis_until
+
+        if equity >= (INITIAL_MARGIN_USDT + TARGET_PROFIT_USDT):
+            if record.position_side is not ArenaPositionSide.FLAT:
+                self._close_position(record, record.last_price, now_mono, reason="TARGET HIT")
+            record.balance = max(record.balance, INITIAL_MARGIN_USDT + TARGET_PROFIT_USDT)
+            self._finalize(record, stats, ArenaRoundStatus.WIN, ArenaEndReason.TARGET_HIT, remaining)
+            return
+
+        if equity <= 0.0 and not aegis_active:
+            record.balance = 0.0
+            record.position_side = ArenaPositionSide.FLAT
+            record.entry_price = None
+            record.entry_notional = 0.0
+            self._finalize(record, stats, ArenaRoundStatus.LOSS, ArenaEndReason.LIQUIDATED, remaining)
+            return
+
+        if remaining <= 0.0:
+            if record.position_side is not ArenaPositionSide.FLAT:
+                self._close_position(record, record.last_price, now_mono, reason="TIME UP")
+            outcome = ArenaRoundStatus.WIN if (record.balance - INITIAL_MARGIN_USDT) > 0.0 else ArenaRoundStatus.LOSS
+            self._finalize(record, stats, outcome, ArenaEndReason.TIME_UP, 0.0)
+
+    def _finalize(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, status: ArenaRoundStatus, reason: ArenaEndReason, remaining: float) -> None:
+        record.status = status
+        record.end_reason = reason
+        record.finished_remaining_seconds = round(remaining, 1)
+        net_pnl = record.balance - INITIAL_MARGIN_USDT
+        sign = "+" if net_pnl >= 0 else ""
+        self._append_event(
+            record,
+            f"ROUND #{record.round_number:02d} {status.value} ({reason.value}) · NET {sign}${net_pnl:.2f}",
+            "long" if status is ArenaRoundStatus.WIN else "short",
+        )
+        if not record.settled_in_stats:
+            record.settled_in_stats = True
+            stats.rounds_played += 1
+            stats.cumulative_pnl = round(stats.cumulative_pnl + net_pnl, 2)
+            if status is ArenaRoundStatus.WIN:
+                stats.wins += 1
+                stats.win_streak += 1
+            else:
+                stats.losses += 1
+                stats.win_streak = 0
+
+    def _append_event(self, record: _ArenaRoundRecord, message: str, tone: str) -> None:
+        record.events.append(ArenaEventItem(id=str(uuid4()), timestamp=datetime.now(UTC).isoformat(), message=message, tone=tone))
+        if len(record.events) > 25:
+            record.events = record.events[-25:]
+
+    def _compute_reference_prices(self, record: _ArenaRoundRecord) -> tuple[float | None, float | None]:
+        if record.position_side is ArenaPositionSide.FLAT or record.entry_price is None or record.entry_notional <= 0:
+            return None, None
+        direction = 1.0 if record.position_side is ArenaPositionSide.LONG else -1.0
+        liq_price = max(0.01, record.entry_price * (1.0 + direction * (-record.balance / record.entry_notional)))
+        tp_price = max(0.01, record.entry_price * (1.0 + direction * (((INITIAL_MARGIN_USDT + TARGET_PROFIT_USDT) - record.balance) / record.entry_notional)))
+        return round(liq_price, 4), round(tp_price, 4)
+
+    def _build_skills(self, record: _ArenaRoundRecord, now_mono: float) -> list[ArenaSkillSnapshot]:
+        od_rem = max(0.0, record.overdrive_until - now_mono)
+        ag_rem = max(0.0, record.aegis_until - now_mono)
+        return [
+            ArenaSkillSnapshot(code="OVERDRIVE", name="OVERDRIVE // 100x", hotkey="1", description="8s · 2X LEVERAGE", status=ArenaSkillState.ACTIVE if od_rem > 0 else (ArenaSkillState.USED if record.overdrive_used else ArenaSkillState.READY), remaining_seconds=round(od_rem, 1)),
+            ArenaSkillSnapshot(code="AEGIS", name="AEGIS // SHIELD", hotkey="2", description="6s · -50% LOSS / NO LIQ", status=ArenaSkillState.ACTIVE if ag_rem > 0 else (ArenaSkillState.USED if record.aegis_used else ArenaSkillState.READY), remaining_seconds=round(ag_rem, 1)),
+            ArenaSkillSnapshot(code="FLIP", name="FLIP // REVERSE", hotkey="3", description="INSTANT REVERSE", status=ArenaSkillState.USED if record.flip_used else ArenaSkillState.READY, remaining_seconds=0.0),
+            ArenaSkillSnapshot(code="LOCK", name="LOCK // TRAIL TP", hotkey="4", description="AUTO-LOCK PEAK PnL", status=ArenaSkillState.ACTIVE if record.trailing_lock_armed else (ArenaSkillState.USED if record.lock_used else ArenaSkillState.READY), remaining_seconds=0.0),
+        ]
+
+    def _to_stats(self, rec: _PlayerStatsRecord) -> ArenaPlayerStats:
+        return ArenaPlayerStats(rounds_played=rec.rounds_played, wins=rec.wins, losses=rec.losses, win_streak=rec.win_streak, cumulative_pnl=round(rec.cumulative_pnl, 2))
+
+    def _snapshot(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, now_mono: float) -> ArenaRoundSnapshot:
+        upnl = self._compute_unrealized_pnl(record, record.last_price, now_mono) if record.status is ArenaRoundStatus.RUNNING else 0.0
+        equity = max(0.0, record.balance + upnl)
+        net_pnl = equity - INITIAL_MARGIN_USDT
+        remaining = record.finished_remaining_seconds if record.finished_remaining_seconds is not None else max(0.0, ROUND_DURATION_SECONDS - max(0.0, now_mono - record.started_mono))
+        liq_price, tp_price = self._compute_reference_prices(record)
+        return ArenaRoundSnapshot(
+            round_id=record.round_id,
+            round_number=record.round_number,
+            symbol=record.symbol,
+            status=record.status,
+            end_reason=record.end_reason,
+            initial_margin=INITIAL_MARGIN_USDT,
+            target_profit=TARGET_PROFIT_USDT,
+            base_leverage=BASE_LEVERAGE,
+            effective_leverage=self._effective_leverage(record, now_mono),
+            duration_seconds=ROUND_DURATION_SECONDS,
+            remaining_seconds=round(remaining, 1),
+            balance=round(record.balance, 2),
+            unrealized_pnl=round(upnl, 2),
+            equity=round(equity, 2),
+            net_pnl=round(net_pnl, 2),
+            peak_pnl=round(record.peak_pnl, 2),
+            trade_count=record.trade_count,
+            position_side=record.position_side,
+            entry_price=round(record.entry_price, 4) if record.entry_price is not None else None,
+            liquidation_price=liq_price,
+            target_price=tp_price,
+            mark_price=round(record.last_price, 4),
+            flow=round(record.last_flow, 4),
+            market_dimensions=record.dimensions,
+            trailing_lock_armed=record.trailing_lock_armed,
+            trailing_peak_pnl=round(record.trailing_peak_pnl, 2) if record.trailing_peak_pnl is not None else None,
+            skills=self._build_skills(record, now_mono),
+            history=list(record.history),
+            events=list(reversed(record.events)),
+            stats=self._to_stats(stats),
+        )
