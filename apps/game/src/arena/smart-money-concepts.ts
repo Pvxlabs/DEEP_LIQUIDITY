@@ -621,7 +621,15 @@ export function computeSmartMoneyConcepts(
       barLow: obBot,
       barIndex: parsedIndex,
       bias,
-      impulseUsd: barNotionalUsd(bars[parsedIndex]),
+      impulseUsd: (() => {
+        let sum = barNotionalUsd(bars[parsedIndex]);
+        if (sum < 100) {
+          for (let k = Math.max(0, parsedIndex - 1); k <= Math.min(bars.length - 1, Math.max(parsedIndex + 2, currentIdx)); k++) {
+            sum += barNotionalUsd(bars[k]);
+          }
+        }
+        return sum;
+      })(),
       eatenUsd: 0,
       fillPct: 0,
       eatenEdge: bias === BEARISH ? obBot : obTop,
@@ -1170,7 +1178,7 @@ export function computeSmartMoneyConcepts(
               startIndex: i - 1,
               endIndex: i + Math.max(0, Math.round(config.fairValueGapsExtend)),
               color: fvgBullColor,
-              impulseUsd: barNotionalUsd(last),
+              impulseUsd: Math.max(barNotionalUsd(last), barNotionalUsd(bar) + barNotionalUsd(last2) * 0.5),
               eatenUsd: 0,
               fillPct: 0,
               eatenEdge: bar.low,
@@ -1185,7 +1193,7 @@ export function computeSmartMoneyConcepts(
               startIndex: i - 1,
               endIndex: i + Math.max(0, Math.round(config.fairValueGapsExtend)),
               color: fvgBearColor,
-              impulseUsd: barNotionalUsd(last),
+              impulseUsd: Math.max(barNotionalUsd(last), barNotionalUsd(bar) + barNotionalUsd(last2) * 0.5),
               eatenUsd: 0,
               fillPct: 0,
               eatenEdge: bar.high,

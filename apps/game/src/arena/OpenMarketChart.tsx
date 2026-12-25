@@ -18,6 +18,87 @@ function fmtNotionalUsd(usd: number): string {
   return `${Math.round(abs)}`;
 }
 
+interface ShatterShard {
+  readonly points: string;
+  readonly dx: number;
+  readonly dy: number;
+  readonly rot: number;
+  readonly delayMs: number;
+}
+
+function buildShatterEffect(
+  x1: number,
+  yTop: number,
+  w: number,
+  h: number,
+  isBullish: boolean,
+): { readonly shards: readonly ShatterShard[]; readonly cracks: readonly string[] } {
+  const effH = Math.max(6, h);
+  const effW = Math.max(18, w);
+  const y0 = yTop;
+  const y1 = y0 + effH;
+  const xC1 = x1 + effW * 0.32;
+  const xC2 = x1 + effW * 0.68;
+  const xEnd = x1 + effW;
+  const yM1 = y0 + effH * 0.44;
+  const yM2 = y0 + effH * 0.58;
+  const dir = isBullish ? -1 : 1;
+
+  const p = (x: number, y: number) => `${x.toFixed(1)},${y.toFixed(1)}`;
+  const shards: ShatterShard[] = [
+    {
+      points: `${p(x1, y0)} ${p(xC1, y0)} ${p(xC1 - effW * 0.06, yM1)} ${p(x1, yM2)}`,
+      dx: -11,
+      dy: dir * 20,
+      rot: -16,
+      delayMs: 0,
+    },
+    {
+      points: `${p(x1, yM2)} ${p(xC1 - effW * 0.06, yM1)} ${p(xC1 + effW * 0.04, y1)} ${p(x1, y1)}`,
+      dx: -8,
+      dy: dir * 11,
+      rot: 13,
+      delayMs: 18,
+    },
+    {
+      points: `${p(xC1, y0)} ${p(xC2, y0)} ${p(xC2 - effW * 0.05, yM2)} ${p(xC1 - effW * 0.06, yM1)}`,
+      dx: -2,
+      dy: dir * 28,
+      rot: -9,
+      delayMs: 8,
+    },
+    {
+      points: `${p(xC1 - effW * 0.06, yM1)} ${p(xC2 - effW * 0.05, yM2)} ${p(xC2 + effW * 0.03, y1)} ${p(xC1 + effW * 0.04, y1)}`,
+      dx: 3,
+      dy: dir * 15,
+      rot: 11,
+      delayMs: 24,
+    },
+    {
+      points: `${p(xC2, y0)} ${p(xEnd, y0)} ${p(xEnd, yM1)} ${p(xC2 - effW * 0.05, yM2)}`,
+      dx: 12,
+      dy: dir * 24,
+      rot: 18,
+      delayMs: 12,
+    },
+    {
+      points: `${p(xC2 - effW * 0.05, yM2)} ${p(xEnd, yM1)} ${p(xEnd, y1)} ${p(xC2 + effW * 0.03, y1)}`,
+      dx: 9,
+      dy: dir * 12,
+      rot: -14,
+      delayMs: 28,
+    },
+  ];
+
+  const cracks = [
+    `${p(x1 + effW * 0.06, yM2)} ${p(xC1 - effW * 0.06, yM1)} ${p(xC2 - effW * 0.05, yM2)} ${p(xEnd - effW * 0.04, yM1)}`,
+    `${p(xC1, y0)} ${p(xC1 - effW * 0.06, yM1)} ${p(xC1 + effW * 0.04, y1)}`,
+    `${p(xC2, y0)} ${p(xC2 - effW * 0.05, yM2)} ${p(xC2 + effW * 0.03, y1)}`,
+  ];
+
+  return { shards, cracks };
+}
+
 export interface ChartIndicatorsState {
   readonly smc: boolean;
   readonly vwap: boolean;
@@ -302,7 +383,7 @@ export function OpenMarketChart({
       const ghostTimer = window.setTimeout(() => {
         setShatterGhosts((prev) => prev.filter((item) => !freshIds.has(item.id)));
         combatTimersRef.current = combatTimersRef.current.filter((id) => id !== ghostTimer);
-      }, 200);
+      }, 380);
       combatTimersRef.current.push(ghostTimer);
     }
   }, [allCandles.length, combatFxEnabled, round.round_id, smcResult]);
@@ -848,25 +929,58 @@ export function OpenMarketChart({
         ))}
 
         {combatFxEnabled &&
-          smcResult?.fairValueGaps.map((fvg) => {
-            if (fvg.fillPct < 0.04 || fvg.top < minP || fvg.bottom > maxP) return null;
-            const rawX1 = xForGlobalIdx(fvg.startIndex) - candleW * 0.5;
-            const rawX2 = xForGlobalIdx(fvg.endIndex) + candleW * 0.5;
-            if (rawX2 < 0 || rawX1 > plotW) return null;
-            const x2 = Math.min(plotW - 6, Math.max(Math.max(0, rawX1) + slotW, rawX2));
-            const yTop = Math.max(0, Math.min(plotH, yForPrice(fvg.top)));
-            const yBot = Math.max(0, Math.min(plotH, yForPrice(fvg.bottom)));
-            if (Math.abs(yBot - yTop) < 14) return null;
-            const hpPct = Math.max(1, Math.round((1 - fvg.fillPct) * 100));
-            const yBadge = fvg.bias === 'bearish' ? Math.min(yTop, yBot) + 8 : Math.max(yTop, yBot) - 8;
+          smcResult &&
+          [
+            ...[...smcResult.swingOrderBlocks, ...smcResult.internalOrderBlocks].map((ob) => ({
+              id: ob.id,
+              bias: ob.bias,
+              top: ob.top,
+              bottom: ob.bottom,
+              startIndex: ob.startIndex,
+              endX: Math.min(plotW - 4, Math.max(Math.max(0, xForGlobalIdx(ob.startIndex) - candleW * 0.5) + slotW, latestX + slotW * 1.4)),
+              fillPct: ob.fillPct,
+              impulseUsd: ob.impulseUsd,
+              eatenUsd: ob.eatenUsd,
+            })),
+            ...smcResult.fairValueGaps.map((fvg) => ({
+              id: fvg.id,
+              bias: fvg.bias,
+              top: fvg.top,
+              bottom: fvg.bottom,
+              startIndex: fvg.startIndex,
+              endX: Math.min(plotW - 4, Math.max(Math.max(0, xForGlobalIdx(fvg.startIndex) - candleW * 0.5) + slotW, xForGlobalIdx(fvg.endIndex) + candleW * 0.5)),
+              fillPct: fvg.fillPct,
+              impulseUsd: fvg.impulseUsd,
+              eatenUsd: fvg.eatenUsd,
+            })),
+          ].map((zone) => {
+            if (zone.top < minP || zone.bottom > maxP) return null;
+            const rawX1 = xForGlobalIdx(zone.startIndex) - candleW * 0.5;
+            if (zone.endX < 0 || rawX1 > plotW) return null;
+            const yTop = Math.max(0, Math.min(plotH, yForPrice(zone.top)));
+            const yBot = Math.max(0, Math.min(plotH, yForPrice(zone.bottom)));
+            const h = Math.abs(yBot - yTop);
+            const displayUsd = zone.fillPct >= 0.04 && zone.eatenUsd >= 100 ? zone.eatenUsd : zone.impulseUsd;
+            if (displayUsd < 10) return null;
+            const hpPct = Math.max(1, Math.round((1 - zone.fillPct) * 100));
+            const yBadge =
+              h < 14
+                ? (yTop + yBot) * 0.5
+                : zone.bias === 'bearish'
+                  ? Math.min(yTop, yBot) + 7
+                  : Math.max(yTop, yBot) - 7;
+            const label =
+              zone.fillPct >= 0.04
+                ? `HP ${hpPct}% · $${fmtNotionalUsd(displayUsd)}`
+                : `$${fmtNotionalUsd(displayUsd)}`;
             return (
               <span
-                key={`hp-${fvg.id}`}
-                className={`smc-fvg-hp-tag is-${fvg.bias}`}
-                style={{ left: xPct(x2), top: yPct(yBadge) }}
+                key={`hp-${zone.id}`}
+                className={`smc-fvg-hp-tag is-${zone.bias}`}
+                style={{ left: xPct(Math.max(24, zone.endX - 3)), top: yPct(yBadge) }}
                 aria-hidden="true"
               >
-                HP {hpPct}%{fvg.eatenUsd >= 100 ? ` · ${fmtNotionalUsd(fvg.eatenUsd)}` : ''}
+                {label}
               </span>
             );
           })}
@@ -1134,19 +1248,49 @@ export function OpenMarketChart({
                   const yTop = Math.max(0, Math.min(plotH, yForPrice(ghost.top)));
                   const yBot = Math.max(0, Math.min(plotH, yForPrice(ghost.bottom)));
                   const flashColor = ghost.bias === 'bullish' ? '#c8ff3d' : '#ff5d45';
+                  const { shards, cracks } = buildShatterEffect(
+                    x1,
+                    Math.min(yTop, yBot),
+                    Math.max(16, x2 - x1),
+                    Math.max(6, Math.abs(yBot - yTop)),
+                    ghost.bias === 'bullish',
+                  );
                   return (
-                    <rect
-                      key={`shatter-${ghost.id}`}
-                      className="smc-shatter-rect"
-                      x={x1.toFixed(1)}
-                      y={Math.min(yTop, yBot).toFixed(1)}
-                      width={Math.max(4, x2 - x1).toFixed(1)}
-                      height={Math.max(2, Math.abs(yBot - yTop)).toFixed(1)}
-                      fill="none"
-                      stroke={flashColor}
-                      strokeWidth="1.2"
-                      vectorEffect="non-scaling-stroke"
-                    />
+                    <g key={`shatter-${ghost.id}`} className="smc-shatter-group">
+                      {cracks.map((pts, cIdx) => (
+                        <polyline
+                          key={`crack-${cIdx}`}
+                          className="smc-shatter-crack"
+                          points={pts}
+                          fill="none"
+                          stroke="#f4f4f0"
+                          strokeWidth="0.9"
+                          strokeLinecap="square"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      ))}
+                      {shards.map((shard, sIdx) => (
+                        <polygon
+                          key={`shard-${sIdx}`}
+                          className="smc-shatter-shard"
+                          points={shard.points}
+                          fill={flashColor}
+                          fillOpacity="0.14"
+                          stroke={flashColor}
+                          strokeWidth="0.95"
+                          strokeOpacity="0.82"
+                          vectorEffect="non-scaling-stroke"
+                          style={
+                            {
+                              '--sx': `${shard.dx}px`,
+                              '--sy': `${shard.dy}px`,
+                              '--sr': `${shard.rot}deg`,
+                              animationDelay: `${shard.delayMs}ms`,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
+                    </g>
                   );
                 })}
               {smcResult.mtfLevels.map((lvl) => {

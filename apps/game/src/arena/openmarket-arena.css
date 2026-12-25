@@ -1708,18 +1708,44 @@
   }
 }
 
-@keyframes smcZoneShatter {
+@keyframes smcShardBurst {
   0% {
-    stroke-opacity: 0.72;
+    opacity: 0.96;
+    transform: translate(0, 0) rotate(0deg) scale(1);
+  }
+  28% {
+    opacity: 0.85;
   }
   100% {
-    stroke-opacity: 0;
+    opacity: 0;
+    transform: translate(var(--sx, 0px), var(--sy, -18px)) rotate(var(--sr, 12deg)) scale(0.84);
   }
 }
 
-.smc-shatter-rect {
+@keyframes smcCrackFlash {
+  0% {
+    opacity: 0.92;
+  }
+  45% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.smc-shatter-group {
   pointer-events: none;
-  animation: smcZoneShatter 180ms ease-out forwards;
+}
+
+.smc-shatter-shard {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: smcShardBurst 330ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.smc-shatter-crack {
+  animation: smcCrackFlash 170ms ease-out forwards;
 }
 
 .smc-fvg-hp-tag {
@@ -1727,21 +1753,22 @@
   transform: translate(-100%, -50%);
   z-index: 9;
   pointer-events: none;
-  padding: 0 3px;
-  background: rgba(10, 14, 16, 0.65);
-  font-size: 8px;
+  padding: 0;
+  background: transparent;
+  font-size: 8.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.94);
 }
 
 .smc-fvg-hp-tag.is-bearish {
-  color: rgba(255, 158, 142, 0.76);
+  color: rgba(255, 166, 150, 0.84);
 }
 
 .smc-fvg-hp-tag.is-bullish {
-  color: rgba(200, 255, 61, 0.76);
+  color: rgba(200, 255, 61, 0.84);
 }
 
 .smc-combat-float {
@@ -1795,7 +1822,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .smc-combat-float,
-  .smc-shatter-rect {
+  .smc-shatter-shard,
+  .smc-shatter-crack {
     animation: none;
   }
 }
