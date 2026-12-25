@@ -819,13 +819,6 @@ function ArenaPriceChart({
         </span>
       )}
 
-      <span
-        className={`market-chart-live-price ${lastCandle.isBull ? 'delta-up' : 'delta-down'}`}
-        style={{ top: clampPct(latestY) }}
-      >
-        {fmtPrice(lastPrice)}
-      </span>
-
       {/* Tactical Sniper Reticle locked onto live price candle */}
       <div
         className={`sniper-reticle ${reticleState}`}
