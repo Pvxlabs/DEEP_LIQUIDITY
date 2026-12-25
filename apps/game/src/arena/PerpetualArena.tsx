@@ -6,6 +6,7 @@ import {
   type ArenaActionType,
   type ArenaRoundSnapshot,
 } from '../api/arena-client.ts';
+import { arenaSfx } from './arena-sfx.ts';
 
 export interface PerpetualArenaProps {
   readonly client: ArenaApiClient;
@@ -30,8 +31,47 @@ export function PerpetualArena({
   const [leverageChoice, setLeverageChoice] = useState<100 | 200>(100);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
+  const [laserShot, setLaserShot] = useState<{ readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null>(null);
+  const laserTimerRef = useRef<number | null>(null);
+  const prevStatusRef = useRef<string | null>(null);
   const roundRef = useRef<ArenaRoundSnapshot | null>(null);
   roundRef.current = round;
+
+  const triggerLaserFx = useCallback((side: 'LONG' | 'SHORT' | 'FLIP') => {
+    if (laserTimerRef.current !== null) {
+      window.clearTimeout(laserTimerRef.current);
+    }
+    setLaserShot({ id: Date.now() + Math.random(), side });
+    laserTimerRef.current = window.setTimeout(() => {
+      setLaserShot(null);
+      laserTimerRef.current = null;
+    }, 460);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (laserTimerRef.current !== null) {
+        window.clearTimeout(laserTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const status = round?.status ?? null;
+    if (prevStatusRef.current === 'RUNNING' && (status === 'WIN' || status === 'LOSS')) {
+      arenaSfx.playSettlement(status === 'WIN');
+    }
+    prevStatusRef.current = status;
+  }, [round?.status]);
+
+  const toggleSfx = useCallback(() => {
+    setSfxMuted((prev) => {
+      const next = !prev;
+      arenaSfx.setMuted(next);
+      return next;
+    });
+  }, []);
 
   const handleApiError = useCallback(
     (err: unknown) => {
@@ -106,6 +146,17 @@ export function PerpetualArena({
       if (!active || active.status !== 'RUNNING') {
         return;
       }
+      if (action === 'LONG' || action === 'SHORT') {
+        arenaSfx.playLaserFire(action);
+        triggerLaserFx(action);
+      } else if (action === 'FLIP') {
+        arenaSfx.playSkill('FLIP');
+        triggerLaserFx('FLIP');
+      } else if (action === 'CLOSE') {
+        arenaSfx.playClose((active.unrealized_pnl ?? 0) >= 0);
+      } else {
+        arenaSfx.playSkill(action);
+      }
       setBusyAction(action);
       setErrorText(null);
       try {
@@ -117,7 +168,7 @@ export function PerpetualArena({
         setBusyAction(null);
       }
     },
-    [accessToken, client, handleApiError],
+    [accessToken, client, handleApiError, triggerLaserFx],
   );
 
   // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
@@ -210,7 +261,16 @@ export function PerpetualArena({
           <span>LIQ -${margin.toFixed(0)}</span>
           <span>{lev}x PERP</span>
         </div>
-        <div className={`arena-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : 'pill-loss'}`}>
+        <div className="arena-topbar-right">
+          <button
+            type="button"
+            className={`arena-sfx-btn${sfxMuted ? ' is-muted' : ''}`}
+            onClick={toggleSfx}
+            title={sfxMuted ? 'Unmute laser SFX' : 'Mute laser SFX'}
+          >
+            {sfxMuted ? 'SFX OFF' : 'SFX ON'}
+          </button>
+          <div className={`arena-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : 'pill-loss'}`}>
           {isRunning
             ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · ${timerActive ? 'IN POSITION' : 'WAIT ENTRY'}`
             : round?.status === 'WIN'
@@ -218,6 +278,7 @@ export function PerpetualArena({
               : round?.status === 'LOSS'
                 ? 'LIQUIDATED / LOSS'
                 : 'CONNECTING...'}
+          </div>
         </div>
       </header>
 
@@ -308,9 +369,9 @@ export function PerpetualArena({
               ))}
             </div>
 
-            <div className="arena-chart-stage">
+            <div className={`arena-chart-stage${laserShot ? ' is-recoil' : ''}`}>
               {round && round.history.length > 0 ? (
-                <ArenaPriceChart round={round} />
+                <ArenaPriceChart round={round} laserShot={laserShot} />
               ) : (
                 <div className="arena-chart-empty">LOADING /HOT PERP STREAM...</div>
               )}
@@ -547,7 +608,13 @@ export function PerpetualArena({
   );
 }
 
-function ArenaPriceChart({ round }: { readonly round: ArenaRoundSnapshot }) {
+function ArenaPriceChart({
+  round,
+  laserShot,
+}: {
+  readonly round: ArenaRoundSnapshot;
+  readonly laserShot: { readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null;
+}) {
   const width = 720;
   const height = 280;
   const padTop = 34;
@@ -606,7 +673,24 @@ function ArenaPriceChart({ round }: { readonly round: ArenaRoundSnapshot }) {
   const volBaseY = height - 6;
   const volMaxH = 26;
 
+  const latestX = padLeft + startOffset + (candles.length - 0.5) * slotW;
   const latestY = yForPrice(lastPrice);
+  const latestXPct = `${Math.max(4, Math.min(89, (latestX / width) * 100)).toFixed(2)}%`;
+  const latestYPct = `${Math.max(10, Math.min(86, (latestY / height) * 100)).toFixed(2)}%`;
+  const reticleState =
+    laserShot !== null
+      ? `reticle-fire reticle-${laserShot.side.toLowerCase()}`
+      : round.position_side === 'LONG'
+        ? 'reticle-locked-long'
+        : round.position_side === 'SHORT'
+          ? 'reticle-locked-short'
+          : 'reticle-aiming';
+  const beamColor =
+    laserShot?.side === 'LONG'
+      ? '#b7ff3c'
+      : laserShot?.side === 'SHORT'
+        ? '#fb7185'
+        : '#38bdf8';
   const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
   const tpY =
     round.target_price !== null && round.target_price >= minP && round.target_price <= maxP
@@ -663,6 +747,27 @@ function ArenaPriceChart({ round }: { readonly round: ArenaRoundSnapshot }) {
       >
         {fmtPrice(lastPrice)}
       </span>
+
+      {/* Tactical Sniper Reticle locked onto live price candle */}
+      <div
+        className={`sniper-reticle ${reticleState}`}
+        style={{ left: latestXPct, top: latestYPct }}
+        aria-hidden="true"
+      >
+        <span className="sniper-ring-outer" />
+        <span className="sniper-ring-inner" />
+        <span className="sniper-cross-h" />
+        <span className="sniper-cross-v" />
+        <span className="sniper-core" />
+        <span className="sniper-tag">
+          {laserShot
+            ? 'FIRE!'
+            : round.position_side === 'FLAT'
+              ? 'AIM // READY'
+              : `LOCK // ${round.position_side}`}
+        </span>
+        {laserShot && <span key={laserShot.id} className="sniper-shockwave" />}
+      </div>
 
       <svg
         className="market-chart-svg arena-price-chart"
@@ -751,6 +856,42 @@ function ArenaPriceChart({ round }: { readonly round: ArenaRoundSnapshot }) {
             </g>
           );
         })}
+
+        {/* Laser Cannon Beam firing from Trade Deck into Sniper Reticle */}
+        {laserShot && (
+          <g key={laserShot.id} className="arena-laser-group">
+            <line
+              className="arena-laser-aura"
+              x1={width}
+              y1={height * 0.46}
+              x2={latestX.toFixed(1)}
+              y2={latestY.toFixed(1)}
+              stroke={beamColor}
+              strokeWidth="10"
+              strokeLinecap="round"
+            />
+            <line
+              className="arena-laser-core"
+              x1={width}
+              y1={height * 0.46}
+              x2={latestX.toFixed(1)}
+              y2={latestY.toFixed(1)}
+              stroke="#ffffff"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+            />
+            <circle
+              className="arena-laser-impact"
+              cx={latestX.toFixed(1)}
+              cy={latestY.toFixed(1)}
+              r="14"
+              fill={beamColor}
+              fillOpacity="0.45"
+              stroke="#ffffff"
+              strokeWidth="2"
+            />
+          </g>
+        )}
       </svg>
     </div>
   );
