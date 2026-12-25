@@ -131,11 +131,24 @@ def test_overdrive_400x_and_60s_active_hold_timer_pause_resume() -> None:
     assert r.status is ArenaRoundStatus.RUNNING
     assert r.remaining_seconds == 40.0
 
-    # Re-enter and hold 40s -> hits 60s max hold and settles WIN
+    # Re-enter resets hold timer to 60.0s; same-direction shot pyramids Combo x2 & refreshes 60.0s again
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LONG, market_provider=provider
     )
-    now[0] += 40.0
+    assert r.position_stacks == 1
+    assert r.remaining_seconds == 60.0
+
+    now[0] += 25.0
+    r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+    assert r.remaining_seconds == 35.0
+
+    r = engine.execute_action(
+        user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LONG, market_provider=provider
+    )
+    assert r.position_stacks == 2
+    assert r.remaining_seconds == 60.0
+
+    now[0] += 60.0
     r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
     assert r.status is ArenaRoundStatus.WIN
     assert r.end_reason is ArenaEndReason.TIME_UP

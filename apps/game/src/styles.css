@@ -1606,3 +1606,76 @@ body,
   45% { opacity: 0.9; transform: scale(1.45); }
   100% { opacity: 0; transform: scale(2.2); }
 }
+
+
+/* Floating Sniper Hit Callout (SNIPED @ $..., COMBO x2...) */
+.sniper-callout {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.08rem;
+  white-space: nowrap;
+  padding: 0.24rem 0.58rem;
+  border-radius: 3px;
+  background: rgba(6, 9, 17, 0.9);
+  border: 1.5px solid currentColor;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-shadow: 0 0 10px currentColor;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+  animation: sniperCalloutFloat 1020ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sniper-callout strong {
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.sniper-callout span {
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  opacity: 0.88;
+}
+
+.sniper-callout.callout-long,
+.sniper-callout.callout-close-up {
+  color: #b7ff3c;
+}
+
+.sniper-callout.callout-short,
+.sniper-callout.callout-close-down {
+  color: #fb7185;
+}
+
+.sniper-callout.callout-combo {
+  color: #fbbf24;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.35);
+}
+
+.sniper-callout.callout-flip {
+  color: #38bdf8;
+}
+
+@keyframes sniperCalloutFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -60%) scale(0.76);
+  }
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -125%) scale(1.06);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -175%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -230%) scale(0.95);
+  }
+}

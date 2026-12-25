@@ -49,7 +49,7 @@ class ArenaSfxEngine {
   }
 
   /** Crisp sci-fi laser rifle / railgun shot when firing LONG or SHORT. */
-  playLaserFire(side: 'LONG' | 'SHORT'): void {
+  playLaserFire(side: 'LONG' | 'SHORT', combo = 1): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -58,7 +58,8 @@ class ArenaSfxEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
-    const startFreq = side === 'LONG' ? 1680 : 1240;
+    const pitch = 1 + Math.min(4, Math.max(0, combo - 1)) * 0.14;
+    const startFreq = (side === 'LONG' ? 1680 : 1240) * pitch;
     const endFreq = side === 'LONG' ? 190 : 110;
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.17);
@@ -82,7 +83,7 @@ class ArenaSfxEngine {
     const hi = ctx.createOscillator();
     const hiGain = ctx.createGain();
     hi.type = 'triangle';
-    hi.frequency.setValueAtTime(side === 'LONG' ? 2600 : 1900, now);
+    hi.frequency.setValueAtTime((side === 'LONG' ? 2600 : 1900) * pitch, now);
     hi.frequency.exponentialRampToValueAtTime(side === 'LONG' ? 420 : 260, now + 0.12);
     hiGain.gain.setValueAtTime(0.14, now);
     hiGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);

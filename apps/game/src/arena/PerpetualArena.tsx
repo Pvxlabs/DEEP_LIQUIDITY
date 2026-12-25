@@ -33,6 +33,31 @@ export function PerpetualArena({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
   const [laserShot, setLaserShot] = useState<{ readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null>(null);
+  const [hitCallouts, setHitCallouts] = useState<
+    readonly {
+      readonly id: number;
+      readonly text: string;
+      readonly sub: string;
+      readonly tone: 'long' | 'short' | 'combo' | 'flip' | 'close-up' | 'close-down';
+      readonly price: number;
+    }[]
+  >([]);
+
+  const pushCallout = useCallback(
+    (
+      text: string,
+      sub: string,
+      tone: 'long' | 'short' | 'combo' | 'flip' | 'close-up' | 'close-down',
+      price: number,
+    ) => {
+      const id = Date.now() + Math.random();
+      setHitCallouts((prev) => [...prev.slice(-4), { id, text, sub, tone, price }]);
+      window.setTimeout(() => {
+        setHitCallouts((prev) => prev.filter((item) => item.id !== id));
+      }, 1050);
+    },
+    [],
+  );
   const laserTimerRef = useRef<number | null>(null);
   const prevStatusRef = useRef<string | null>(null);
   const roundRef = useRef<ArenaRoundSnapshot | null>(null);
@@ -147,13 +172,43 @@ export function PerpetualArena({
         return;
       }
       if (action === 'LONG' || action === 'SHORT') {
-        arenaSfx.playLaserFire(action);
+        const isComboAdd = active.position_side === action;
+        const nextStacks = isComboAdd ? Math.min(5, (active.position_stacks ?? 1) + 1) : 1;
+        arenaSfx.playLaserFire(action, nextStacks);
         triggerLaserFx(action);
+        if (isComboAdd) {
+          pushCallout(
+            `COMBO x${nextStacks} · SNIPED @ $${fmtPrice(active.mark_price)}`,
+            `${action} +1x · 60s RESET`,
+            'combo',
+            active.mark_price,
+          );
+        } else {
+          pushCallout(
+            `SNIPED @ $${fmtPrice(active.mark_price)}`,
+            `${action} ${active.effective_leverage}x · 60s`,
+            action === 'LONG' ? 'long' : 'short',
+            active.mark_price,
+          );
+        }
       } else if (action === 'FLIP') {
         arenaSfx.playSkill('FLIP');
         triggerLaserFx('FLIP');
+        pushCallout(
+          `FLIPPED @ $${fmtPrice(active.mark_price)}`,
+          'REVERSE · 60s RESET',
+          'flip',
+          active.mark_price,
+        );
       } else if (action === 'CLOSE') {
-        arenaSfx.playClose((active.unrealized_pnl ?? 0) >= 0);
+        const upnl = active.unrealized_pnl ?? 0;
+        arenaSfx.playClose(upnl >= 0);
+        pushCallout(
+          `LOCKED ${fmtSignedUsd(upnl)}`,
+          `CLOSED @ $${fmtPrice(active.mark_price)}`,
+          upnl >= 0 ? 'close-up' : 'close-down',
+          active.mark_price,
+        );
       } else {
         arenaSfx.playSkill(action);
       }
@@ -168,7 +223,7 @@ export function PerpetualArena({
         setBusyAction(null);
       }
     },
-    [accessToken, client, handleApiError, triggerLaserFx],
+    [accessToken, client, handleApiError, pushCallout, triggerLaserFx],
   );
 
   // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
@@ -221,6 +276,7 @@ export function PerpetualArena({
   const netPnl = round?.net_pnl ?? 0;
   const remaining = round?.remaining_seconds ?? 60;
   const side = round?.position_side ?? 'FLAT';
+  const stacks = round?.position_stacks ?? (side === 'FLAT' ? 0 : 1);
   const timerActive = round?.timer_active ?? (isRunning && side !== 'FLAT');
   const timerTone = !timerActive
     ? 'timer-standby'
@@ -318,7 +374,7 @@ export function PerpetualArena({
               <div className="arena-hud-row">
                 <span>ACTIVE POSITION</span>
                 <strong className={side === 'LONG' ? 'txt-up' : side === 'SHORT' ? 'txt-down' : ''}>
-                  {side === 'FLAT' ? 'FLAT (CASH)' : `${side} ${lev}x`}
+                  {side === 'FLAT' ? 'FLAT (CASH)' : `${side} ${lev}x${stacks > 1 ? ` · x${stacks}` : ''}`}
                 </strong>
               </div>
               <div className="arena-pos-metrics">
@@ -371,7 +427,7 @@ export function PerpetualArena({
 
             <div className={`arena-chart-stage${laserShot ? ' is-recoil' : ''}`}>
               {round && round.history.length > 0 ? (
-                <ArenaPriceChart round={round} laserShot={laserShot} />
+                <ArenaPriceChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} />
               ) : (
                 <div className="arena-chart-empty">LOADING /HOT PERP STREAM...</div>
               )}
@@ -472,8 +528,8 @@ export function PerpetualArena({
             >
               <span className="command-key">A</span>
               <span>
-                <strong>LONG // {lev}x</strong>
-                <small>{side === 'LONG' ? 'HOLDING LONG' : 'BUY PERP MARKET'}</small>
+                <strong>{side === 'LONG' ? `COMBO x${Math.min(5, stacks + 1)} // LONG` : `LONG // ${lev}x`}</strong>
+                <small>{side === 'LONG' ? 'FIRE AGAIN: +1x ADD · RESET 60s' : 'SNIPE LONG · START 60s'}</small>
               </span>
             </button>
 
@@ -485,8 +541,8 @@ export function PerpetualArena({
             >
               <span className="command-key">S</span>
               <span>
-                <strong>SHORT // {lev}x</strong>
-                <small>{side === 'SHORT' ? 'HOLDING SHORT' : 'SELL PERP MARKET'}</small>
+                <strong>{side === 'SHORT' ? `COMBO x${Math.min(5, stacks + 1)} // SHORT` : `SHORT // ${lev}x`}</strong>
+                <small>{side === 'SHORT' ? 'FIRE AGAIN: +1x ADD · RESET 60s' : 'SNIPE SHORT · START 60s'}</small>
               </span>
             </button>
 
@@ -611,9 +667,17 @@ export function PerpetualArena({
 function ArenaPriceChart({
   round,
   laserShot,
+  hitCallouts,
 }: {
   readonly round: ArenaRoundSnapshot;
   readonly laserShot: { readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null;
+  readonly hitCallouts: readonly {
+    readonly id: number;
+    readonly text: string;
+    readonly sub: string;
+    readonly tone: 'long' | 'short' | 'combo' | 'flip' | 'close-up' | 'close-down';
+    readonly price: number;
+  }[];
 }) {
   const width = 720;
   const height = 280;
@@ -768,6 +832,22 @@ function ArenaPriceChart({
         </span>
         {laserShot && <span key={laserShot.id} className="sniper-shockwave" />}
       </div>
+
+      {/* Floating Sniper Hit Callouts (SNIPED @ $..., COMBO x2, LOCKED +$...) */}
+      {hitCallouts.map((callout, idx) => (
+        <div
+          key={callout.id}
+          className={`sniper-callout callout-${callout.tone}`}
+          style={{
+            left: latestXPct,
+            top: clampPct(yForPrice(callout.price) - idx * 14),
+          }}
+          aria-hidden="true"
+        >
+          <strong>{callout.text}</strong>
+          <span>{callout.sub}</span>
+        </div>
+      ))}
 
       <svg
         className="market-chart-svg arena-price-chart"

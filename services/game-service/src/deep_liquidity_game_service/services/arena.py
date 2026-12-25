@@ -114,6 +114,7 @@ class ArenaRoundSnapshot(BaseModel):
     peak_pnl: float
     trade_count: int
     position_side: ArenaPositionSide
+    position_stacks: int = 0
     entry_price: float | None
     liquidation_price: float | None
     target_price: float | None
@@ -141,6 +142,7 @@ ALLOWED_LEVERAGES = (100, 200)
 DEFAULT_MARGIN_USDT = 10.0
 DEFAULT_LEVERAGE = 100
 MAX_HOLD_SECONDS = 60.0
+MAX_COMBO_STACKS = 5
 OVERDRIVE_DURATION_SECONDS = 8.0
 AEGIS_DURATION_SECONDS = 6.0
 TRAILING_MIN_PROFIT_RATIO = 0.10
@@ -173,6 +175,7 @@ class _ArenaRoundRecord:
     hold_elapsed_seconds: float = 0.0
     position_opened_mono: float | None = None
     position_side: ArenaPositionSide = ArenaPositionSide.FLAT
+    position_stacks: int = 0
     entry_price: float | None = None
     entry_notional: float = 0.0
     peak_pnl: float = 0.0
@@ -436,26 +439,55 @@ class PerpetualArenaEngine:
         return pnl
 
     def _enter_direction(self, record: _ArenaRoundRecord, side: ArenaPositionSide, price: float, now_mono: float, *, prefix: str = "") -> None:
-        if record.position_side is side:
+        lev = self._effective_leverage(record, now_mono)
+        tone = "long" if side is ArenaPositionSide.LONG else "short"
+
+        # Same-direction shot -> Combo Pyramid Add-On + refresh 60s hold timer
+        if record.position_side is side and record.entry_price is not None and record.entry_notional > 0:
+            record.hold_elapsed_seconds = 0.0
+            record.position_opened_mono = now_mono
+            if record.position_stacks < MAX_COMBO_STACKS:
+                add_notional = max(0.01, record.initial_margin) * lev
+                old_qty = record.entry_notional / record.entry_price
+                add_qty = add_notional / price
+                new_notional = record.entry_notional + add_notional
+                new_entry = new_notional / (old_qty + add_qty)
+                record.entry_notional = new_notional
+                record.entry_price = new_entry
+                record.position_stacks += 1
+                record.trade_count += 1
+                self._append_event(
+                    record,
+                    f"COMBO x{record.position_stacks} · ADD {side.value} @ ${price:,.2f} (AVG ${new_entry:,.2f} · 60s RESET)",
+                    tone,
+                )
+            else:
+                self._append_event(
+                    record,
+                    f"MAX COMBO x{MAX_COMBO_STACKS} · HOLD TIMER RESET 60.0s",
+                    tone,
+                )
             return
+
         if record.position_side is not ArenaPositionSide.FLAT:
             self._close_position(record, price, now_mono, reason="REVERSE")
-        lev = self._effective_leverage(record, now_mono)
         record.position_side = side
+        record.position_stacks = 1
         record.entry_price = price
         record.entry_notional = max(0.01, record.balance) * lev
+        record.hold_elapsed_seconds = 0.0
         record.position_opened_mono = now_mono
         record.trade_count += 1
         if record.trailing_lock_armed:
             record.trailing_peak_pnl = 0.0
-        tone = "long" if side is ArenaPositionSide.LONG else "short"
-        self._append_event(record, f"{prefix}OPEN {side.value} {lev}x @ ${price:,.2f} (${record.entry_notional:,.0f})", tone)
+        self._append_event(record, f"{prefix}SNIPED {side.value} {lev}x @ ${price:,.2f} (${record.entry_notional:,.0f})", tone)
 
     def _reanchor_notional(self, record: _ArenaRoundRecord, price: float, now_mono: float) -> None:
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
         record.balance = max(0.0, record.balance + upnl)
         record.entry_price = price
-        record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono)
+        stacks = max(1, record.position_stacks)
+        record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono) * stacks
 
     def _close_position(self, record: _ArenaRoundRecord, price: float, now_mono: float, *, reason: str) -> None:
         if record.position_side is ArenaPositionSide.FLAT:
@@ -467,6 +499,7 @@ class PerpetualArenaEngine:
             record.hold_elapsed_seconds += max(0.0, now_mono - record.position_opened_mono)
             record.position_opened_mono = None
         record.position_side = ArenaPositionSide.FLAT
+        record.position_stacks = 0
         record.entry_price = None
         record.entry_notional = 0.0
         record.trailing_lock_armed = False
@@ -638,6 +671,7 @@ class PerpetualArenaEngine:
             peak_pnl=round(record.peak_pnl, 2),
             trade_count=record.trade_count,
             position_side=record.position_side,
+            position_stacks=record.position_stacks,
             entry_price=round(record.entry_price, 4) if record.entry_price is not None else None,
             liquidation_price=liq_price,
             target_price=tp_price,

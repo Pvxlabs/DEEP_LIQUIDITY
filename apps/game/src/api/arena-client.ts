@@ -75,6 +75,7 @@ export interface ArenaRoundSnapshot {
   readonly peak_pnl: number;
   readonly trade_count: number;
   readonly position_side: ArenaPositionSide;
+  readonly position_stacks?: number;
   readonly entry_price: number | null;
   readonly liquidation_price: number | null;
   readonly target_price: number | null;
