@@ -970,34 +970,39 @@ export function PerpetualArena({
           </section>
 
           <section className="arena-session-panel" aria-label="Session Net PnL">
-            <div className="session-panel-main">
-              <div className="session-panel-head">
-                <span>SESSION PnL</span>
-                <span className="session-wr-pill">
-                  {(round?.stats.rounds_played ?? 0) > 0
-                    ? `${Math.round(((round?.stats.wins ?? 0) / (round?.stats.rounds_played ?? 1)) * 100)}% WR`
-                    : '0% WR'}
-                </span>
-              </div>
-              <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
-                {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
-              </strong>
+            <div className="session-panel-head">
+              <strong>SESSION NET PnL</strong>
+              <span>${margin.toFixed(0)} · {lev}x PERP</span>
             </div>
-            <div className="session-panel-grid">
-              <div className="session-stat-cell">
-                <span>RND</span>
+            <div className="session-panel-rows">
+              <div className="session-stat-row is-hero">
+                <span>NET PnL</span>
+                <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
+                  {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
+                </strong>
+              </div>
+              <div className="session-stat-row">
+                <span>WIN RATE</span>
+                <strong className="session-wr-val">
+                  {(round?.stats.rounds_played ?? 0) > 0
+                    ? `${Math.round(((round?.stats.wins ?? 0) / (round?.stats.rounds_played ?? 1)) * 100)}%`
+                    : '0%'}
+                </strong>
+              </div>
+              <div className="session-stat-row">
+                <span>ROUNDS</span>
                 <strong>{round?.stats.rounds_played ?? 0}</strong>
               </div>
-              <div className="session-stat-cell">
-                <span>WIN</span>
+              <div className="session-stat-row">
+                <span>WINS</span>
                 <strong className="txt-up">{round?.stats.wins ?? 0}</strong>
               </div>
-              <div className="session-stat-cell">
-                <span>LOSS</span>
+              <div className="session-stat-row">
+                <span>LOSSES</span>
                 <strong className="txt-down">{round?.stats.losses ?? 0}</strong>
               </div>
-              <div className="session-stat-cell">
-                <span>STRK</span>
+              <div className="session-stat-row">
+                <span>WIN STREAK</span>
                 <strong className={(round?.stats.win_streak ?? 0) > 0 ? 'txt-up' : ''}>
                   {round?.stats.win_streak ?? 0}
                 </strong>
