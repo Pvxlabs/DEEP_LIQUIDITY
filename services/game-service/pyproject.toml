@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-game-service"
 version = "0.1.0"
-description = "DEEP//LIQUIDITY server-authoritative game session service"
+description = "SNIPED server-authoritative game session service"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -1,1 +1,1 @@
-"""DEEP//LIQUIDITY Ranking Service runtime."""
+"""SNIPED Ranking Service runtime."""

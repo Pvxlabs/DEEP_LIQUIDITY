@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-api-gateway"
 version = "0.1.0"
-description = "DEEP//LIQUIDITY API gateway foundation"
+description = "SNIPED API gateway foundation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

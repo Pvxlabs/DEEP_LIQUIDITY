@@ -1,4 +1,4 @@
-"""Deterministic ranking aggregation contracts for DEEP//LIQUIDITY."""
+"""Deterministic ranking aggregation contracts for SNIPED."""
 
 from .aggregation import RankingAggregationError, aggregate_ranking
 from .contracts import (

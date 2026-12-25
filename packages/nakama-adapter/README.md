@@ -1,4 +1,4 @@
-# DEEP//LIQUIDITY Nakama Adapter (`packages/nakama-adapter`)
+# SNIPED Nakama Adapter (`packages/nakama-adapter`)
 
 Replaceable infrastructure adapter boundary implementing **ADR-0005**:
 

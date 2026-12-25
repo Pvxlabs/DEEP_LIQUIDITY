@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-exchange-adapter"
 version = "0.1.0"
-description = "Exchange-independent execution adapter contracts for DEEP//LIQUIDITY"
+description = "Exchange-independent execution adapter contracts for SNIPED"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

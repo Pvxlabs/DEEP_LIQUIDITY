@@ -1,1 +1,1 @@
-"""DEEP//LIQUIDITY Paper Trading Service runtime."""
+"""SNIPED Paper Trading Service runtime."""

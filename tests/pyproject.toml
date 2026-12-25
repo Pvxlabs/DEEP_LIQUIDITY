@@ -1,7 +1,7 @@
 [project]
 name = "deep-liquidity-verification"
 version = "0.1.0"
-description = "Local deterministic verification foundation for DEEP//LIQUIDITY"
+description = "Local deterministic verification foundation for SNIPED"
 requires-python = ">=3.11"
 dependencies = [
   "deep-liquidity-exchange-adapter",

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-backend-foundation"
 version = "0.1.0"
-description = "Shared runtime foundation for DEEP//LIQUIDITY backend services"
+description = "Shared runtime foundation for SNIPED backend services"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

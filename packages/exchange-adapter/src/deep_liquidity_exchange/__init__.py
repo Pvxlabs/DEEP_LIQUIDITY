@@ -1,4 +1,4 @@
-"""Contract-only exchange adapter boundary for DEEP//LIQUIDITY."""
+"""Contract-only exchange adapter boundary for SNIPED."""
 
 from deep_liquidity_market import OrderBook, OrderBookLevel, Ticker
 

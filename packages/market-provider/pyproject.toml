@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-market-provider"
 version = "0.1.0"
-description = "Exchange-independent market data contracts for DEEP//LIQUIDITY"
+description = "Exchange-independent market data contracts for SNIPED"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-ranking-contract"
 version = "0.1.0"
-description = "Deterministic ranking aggregation contracts for DEEP//LIQUIDITY"
+description = "Deterministic ranking aggregation contracts for SNIPED"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

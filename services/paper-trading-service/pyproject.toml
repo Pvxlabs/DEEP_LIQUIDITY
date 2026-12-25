@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "deep-liquidity-paper-trading-service"
 version = "0.1.0"
-description = "DEEP//LIQUIDITY server-owned virtual account foundation"
+description = "SNIPED server-owned virtual account foundation"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

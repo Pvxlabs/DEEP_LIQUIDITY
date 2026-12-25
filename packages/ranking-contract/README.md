@@ -1,4 +1,4 @@
-# DEEP//LIQUIDITY Ranking Contract
+# SNIPED Ranking Contract
 
 `deep-liquidity-ranking-contract` defines the deterministic, server-owned
 aggregation contract between Score Engine and the Ranking Service.

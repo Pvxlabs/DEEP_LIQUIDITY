@@ -1,7 +1,7 @@
 [project]
 name = "deep-liquidity-e2e-regression"
 version = "0.1.0"
-description = "Local persisted-state end-to-end regression verification for DEEP//LIQUIDITY"
+description = "Local persisted-state end-to-end regression verification for SNIPED"
 requires-python = ">=3.11"
 dependencies = [
   "deep-liquidity-api-gateway",

@@ -1,4 +1,4 @@
-# DEEP//LIQUIDITY Regression Checklist
+# SNIPED Regression Checklist
 
 Run this checklist locally before declaring a cross-domain change verified. A
 passing local suite proves only the listed contracts and behavior; it does not

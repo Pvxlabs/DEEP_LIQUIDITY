@@ -34,7 +34,7 @@ Add `tools/arena-mcp/server.py` (zero external pip dependencies, Python 3.10+ st
   "mcpServers": {
     "sniped-arena": {
       "command": "python3",
-      "args": ["/Users/tinzleung/github/DEEP_LIQUIDITY/tools/arena-mcp/server.py"],
+      "args": ["/Users/tinzleung/github/SNIPED/tools/arena-mcp/server.py"],
       "env": {
         "ARENA_API_URL": "http://100.77.218.95:8000",
         "ARENA_API_KEY": "dl_ak_..."
