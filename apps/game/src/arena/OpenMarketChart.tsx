@@ -23,6 +23,30 @@ export function fmtTimeShort(iso: string): string {
   return parsed.toISOString().slice(11, 19);
 }
 
+function fmtCompactDelta(value: number): string {
+  const abs = Math.abs(value);
+  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(2)}K`;
+  if (abs >= 100) return `${sign}${abs.toFixed(0)}`;
+  return `${sign}${abs.toFixed(1)}`;
+}
+
+function buildSmoothPath(pts: readonly { x: number; y: number }[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const mx = ((prev.x + curr.x) / 2).toFixed(1);
+    const my = ((prev.y + curr.y) / 2).toFixed(1);
+    d += ` Q${prev.x.toFixed(1)},${prev.y.toFixed(1)} ${mx},${my}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L${last.x.toFixed(1)},${last.y.toFixed(1)}`;
+  return d;
+}
+
 export function OpenMarketChart({
   round,
   laserShot,
@@ -121,6 +145,87 @@ export function OpenMarketChart({
     .join(' ');
   const latestVwap = vwapPoints[vwapPoints.length - 1]?.vwap ?? lastPrice;
   const vwapDiffBps = latestVwap > 0 ? ((lastPrice - latestVwap) / latestVwap) * 10000 : 0;
+
+  // Cumulative Volume Delta (CVD) + 14-bar EMA Baseline for OpenMarket-style sub-pane
+  const cvdH = 120;
+  const cvdPadTop = 14;
+  const cvdPadBottom = 10;
+  const cvdInnerH = cvdH - cvdPadTop - cvdPadBottom;
+  const cvdAlpha = 2 / (14 + 1);
+  let runningCvd = 0;
+  let runningEma = 0;
+  const cvdRaw = candles.map((c, idx) => {
+    const barDelta = c.flow * c.volume;
+    runningCvd += barDelta;
+    runningEma = idx === 0 ? runningCvd : cvdAlpha * runningCvd + (1 - cvdAlpha) * runningEma;
+    return {
+      x: startOffset + (idx + 0.5) * slotW,
+      cvd: runningCvd,
+      ema: runningEma,
+    };
+  });
+  const cvdVals = cvdRaw.flatMap((d) => [d.cvd, d.ema, 0]);
+  const cvdMinRaw = Math.min(...cvdVals);
+  const cvdMaxRaw = Math.max(...cvdVals);
+  const cvdSpan = Math.max(1e-6, cvdMaxRaw - cvdMinRaw);
+  const cvdMin = cvdMinRaw - cvdSpan * 0.14;
+  const cvdMax = cvdMaxRaw + cvdSpan * 0.14;
+  const cvdRange = Math.max(1e-6, cvdMax - cvdMin);
+  const yForCvd = (v: number) => cvdPadTop + (1 - (v - cvdMin) / cvdRange) * cvdInnerH;
+  const cvdYPct = (y: number) => `${Math.max(8, Math.min(92, (y / cvdH) * 100)).toFixed(2)}%`;
+
+  const cvdPts = cvdRaw.map((d) => ({ x: d.x, y: yForCvd(d.cvd) }));
+  const emaPts = cvdRaw.map((d) => ({ x: d.x, y: yForCvd(d.ema) }));
+  const cvdLinePath = buildSmoothPath(cvdPts);
+  const emaLinePath = buildSmoothPath(emaPts);
+  const cvdAreaPath =
+    cvdPts.length > 1
+      ? `${cvdLinePath} ${emaPts
+          .slice()
+          .reverse()
+          .map((pt) => `L${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+          .join(' ')} Z`
+      : '';
+  const emaClipAbove =
+    emaPts.length > 0
+      ? `M0,0 L${plotW},0 L${plotW},${emaPts[emaPts.length - 1].y.toFixed(1)} ${emaPts
+          .slice()
+          .reverse()
+          .map((pt) => `L${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+          .join(' ')} L0,${emaPts[0].y.toFixed(1)} Z`
+      : '';
+  const emaClipBelow =
+    emaPts.length > 0
+      ? `M0,${cvdH} L${plotW},${cvdH} L${plotW},${emaPts[emaPts.length - 1].y.toFixed(1)} ${emaPts
+          .slice()
+          .reverse()
+          .map((pt) => `L${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+          .join(' ')} L0,${emaPts[0].y.toFixed(1)} Z`
+      : '';
+
+  const cvdZeroY = yForCvd(0);
+  const latestCvdItem = cvdRaw[cvdRaw.length - 1] ?? { cvd: 0, ema: 0 };
+  const latestCvdBull = latestCvdItem.cvd >= latestCvdItem.ema;
+  const cvdTicks = [cvdMaxRaw, 0, cvdMinRaw].map((val) => ({
+    val,
+    topPct: cvdYPct(yForCvd(val)),
+  }));
+
+  // Price vs CVD Divergence over last 12 bars
+  let cvdDivergence: 'BULL DIV' | 'BEAR DIV' | null = null;
+  if (candles.length >= 12) {
+    const prevCandles = candles.slice(-12, -2);
+    const prevCvd = cvdRaw.slice(-12, -2);
+    const prevMinP = Math.min(...prevCandles.map((c) => c.low));
+    const prevMaxP = Math.max(...prevCandles.map((c) => c.high));
+    const prevMinCvd = Math.min(...prevCvd.map((d) => d.cvd));
+    const prevMaxCvd = Math.max(...prevCvd.map((d) => d.cvd));
+    if (lastCandle.low <= prevMinP && latestCvdItem.cvd > prevMinCvd && latestCvdBull) {
+      cvdDivergence = 'BULL DIV';
+    } else if (lastCandle.high >= prevMaxP && latestCvdItem.cvd < prevMaxCvd && !latestCvdBull) {
+      cvdDivergence = 'BEAR DIV';
+    }
+  }
 
   const tickCount = 10;
   const priceTicks = Array.from({ length: tickCount }, (_, i) => {
@@ -506,6 +611,112 @@ export function OpenMarketChart({
           style={{ top: latestYPct }}
         >
           {fmtPrice(lastPrice)}
+        </span>
+      </div>
+
+      {/* OpenMarket-Style CVD Sub-Pane (Smooth Dual-Color Area vs EMA Baseline) */}
+      <div className="om-cvd-pane" data-testid="arena-cvd-pane">
+        <div className="om-cvd-legend" aria-hidden="true">
+          <strong>CVD // 1S</strong>
+          <span className={latestCvdBull ? 'om-up' : 'om-down'}>{fmtCompactDelta(latestCvdItem.cvd)}</span>
+          <span className="om-cvd-ema-lbl">EMA {fmtCompactDelta(latestCvdItem.ema)}</span>
+          {cvdDivergence && (
+            <em className={`om-cvd-div ${cvdDivergence === 'BULL DIV' ? 'om-up' : 'om-down'}`}>
+              {cvdDivergence}
+            </em>
+          )}
+        </div>
+        <svg
+          className="om-chart-svg"
+          viewBox={`0 0 ${plotW} ${cvdH}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="cvdGradUp" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#c8ff3d" stopOpacity="0.32" />
+              <stop offset="100%" stopColor="#c8ff3d" stopOpacity="0.03" />
+            </linearGradient>
+            <linearGradient id="cvdGradDown" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#ff5d45" stopOpacity="0.04" />
+              <stop offset="100%" stopColor="#ff5d45" stopOpacity="0.34" />
+            </linearGradient>
+            <clipPath id="cvdClipUp">
+              <path d={emaClipAbove} />
+            </clipPath>
+            <clipPath id="cvdClipDown">
+              <path d={emaClipBelow} />
+            </clipPath>
+          </defs>
+
+          <line
+            x1={0}
+            y1={cvdZeroY}
+            x2={plotW}
+            y2={cvdZeroY}
+            stroke="rgba(137, 145, 148, 0.28)"
+            strokeWidth="1"
+            strokeDasharray="3 3"
+            vectorEffect="non-scaling-stroke"
+          />
+
+          {emaLinePath && (
+            <path
+              d={emaLinePath}
+              fill="none"
+              stroke="rgba(233, 231, 222, 0.28)"
+              strokeWidth="1"
+              strokeDasharray="3 3"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+
+          {cvdAreaPath && (
+            <g clipPath="url(#cvdClipUp)">
+              <path d={cvdAreaPath} fill="url(#cvdGradUp)" />
+              <path
+                d={cvdLinePath}
+                fill="none"
+                stroke="#c8ff3d"
+                strokeWidth="1.75"
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          )}
+
+          {cvdAreaPath && (
+            <g clipPath="url(#cvdClipDown)">
+              <path d={cvdAreaPath} fill="url(#cvdGradDown)" />
+              <path
+                d={cvdLinePath}
+                fill="none"
+                stroke="#ff5d45"
+                strokeWidth="1.75"
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          )}
+        </svg>
+      </div>
+
+      {/* Native HTML Right CVD Axis (Aligned 1:1 with Price Axis) */}
+      <div className="om-cvd-axis" aria-hidden="true">
+        {cvdTicks.map((t, idx) => (
+          <span key={`ct-${idx}`} className="om-price-tick" style={{ top: t.topPct }}>
+            {t.val === 0 ? '0' : fmtCompactDelta(t.val)}
+          </span>
+        ))}
+        <span
+          className="om-cvd-ema-pill"
+          style={{ top: cvdYPct(yForCvd(latestCvdItem.ema)) }}
+        >
+          {fmtCompactDelta(latestCvdItem.ema)}
+        </span>
+        <span
+          className={`om-axis-live-pill ${latestCvdBull ? 'is-bull' : 'is-bear'}`}
+          style={{ top: cvdYPct(yForCvd(latestCvdItem.cvd)) }}
+        >
+          {fmtCompactDelta(latestCvdItem.cvd)}
         </span>
       </div>
 
