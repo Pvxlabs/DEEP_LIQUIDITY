@@ -835,8 +835,8 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 .arena-equity-box,
 .arena-position-box {
-  background: rgba(11, 18, 32, 0.92);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(13, 17, 19, 0.96);
+  border: 1px solid #323b3f;
   padding: 0.55rem 0.75rem;
   display: flex;
   flex-direction: column;
@@ -902,8 +902,8 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 .arena-clock {
   min-width: 118px;
-  background: #0f172a;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(13, 17, 19, 0.96);
+  border: 1px solid #323b3f;
   padding: 0.45rem 0.85rem;
   display: flex;
   flex-direction: column;
