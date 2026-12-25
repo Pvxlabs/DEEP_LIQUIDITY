@@ -535,7 +535,10 @@ export function PerpetualArena({
 
           <header className="command-title">
             <strong>TRADE<br />DECK</strong>
-            <span>{lev}x PERP<br />${margin.toFixed(0)} MARGIN</span>
+            <span className="command-title-meta">
+              <em>{lev}x PERP</em>
+              <b>${margin.toFixed(0)} MARGIN</b>
+            </span>
           </header>
 
           <div className="arena-config-bar" aria-label="Margin and Leverage Selector">
