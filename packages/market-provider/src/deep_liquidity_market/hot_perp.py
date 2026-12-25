@@ -87,6 +87,7 @@ class HotParquetPerpMarketProvider:
         ticks_per_second: float | None = None,
         bucket_seconds: int = 1,
         max_bars: int = 90000,
+        max_fill_gap_seconds: int | None = None,
         clock: Callable[[], datetime] | None = None,
         monotonic_clock: Callable[[], float] | None = None,
     ) -> None:
@@ -106,6 +107,12 @@ class HotParquetPerpMarketProvider:
         self._ticks_per_second = max(0.1, float(tps))
         self._bucket_ns = max(1, int(bucket_seconds)) * 1_000_000_000
         self._max_bars = max(32, int(max_bars))
+        raw_max_gap = (
+            max_fill_gap_seconds
+            if max_fill_gap_seconds is not None
+            else int(os.getenv("DEEP_HOT_PARQUET_MAX_FILL_GAP", "5"))
+        )
+        self._max_fill_gap_seconds = max(0, int(raw_max_gap))
         self._clock = clock or (lambda: datetime.now(UTC))
         self._monotonic_clock = monotonic_clock or time.monotonic
         self._start_monotonic = self._monotonic_clock()
@@ -229,10 +236,12 @@ class HotParquetPerpMarketProvider:
                         entry[7] = float(entry[7]) + s_f
 
         # Step 2: Emit continuous exchange-standard 1s K-lines:
-        # - Carry-forward quiet 1s gaps (up to 300s) with O=H=L=C=prev_close, vol=0
+        # - Carry-forward brief quiet 1s pauses (up to max_fill_gap, default 5s)
+        #   with O=H=L=C=prev_close, vol=0; skip longer recorder/WS dropouts so
+        #   60s arena rounds never freeze on a dead zero-volume flatline.
         # - Anchor Open[t] = Close[t-1] and expand High/Low to include Open[t]
         bars: list[_PerpBar] = []
-        max_fill_gap = 300
+        max_fill_gap = self._max_fill_gap_seconds
         prev_bucket: int | None = None
         prev_close: Decimal | None = None
         prev_side: TradeSide = TradeSide.BUY

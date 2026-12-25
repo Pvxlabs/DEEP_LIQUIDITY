@@ -210,3 +210,50 @@ def test_hot_perp_fills_short_quiet_seconds_with_flat_carry_forward_bars(tmp_pat
     assert candles[2]["open"] == 1500.0 and candles[2]["close"] == 1500.0 and candles[2]["volume"] == 0.0
     # t=3s opens seamlessly at 1500.0 and closes at 1501.5
     assert candles[3]["open"] == 1500.0 and candles[3]["close"] == 1501.5 and candles[3]["volume"] == 4.0
+
+
+def test_hot_perp_skips_long_recorder_outage_gaps_without_flatline(tmp_path: Path) -> None:
+    target_dir = (
+        tmp_path
+        / "venue=bitget"
+        / "market=perp"
+        / "stream=trade"
+        / "symbol=ETH"
+        / "date=2026-12-23"
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    base_ns = 1_797_984_000_000_000_000
+    # Active trade at t=0s, then 44s recorder/WS dropout, next trade at t=45s
+    rows = [
+        (base_ns, base_ns, "bitget", "perp", "ETH", 1510.87, 12.0, -1),
+        (base_ns + 45_000_000_000, base_ns + 45_000_000_000, "bitget", "perp", "ETH", 1508.01, 2.1, -1),
+    ]
+    table = pa.table(
+        {
+            "recv_ts_ns": pa.array([r[0] for r in rows], type=pa.int64()),
+            "exch_ts_ns": pa.array([r[1] for r in rows], type=pa.int64()),
+            "venue": pa.array([r[2] for r in rows], type=pa.string()),
+            "market": pa.array([r[3] for r in rows], type=pa.string()),
+            "symbol": pa.array([r[4] for r in rows], type=pa.string()),
+            "price": pa.array([r[5] for r in rows], type=pa.float64()),
+            "size": pa.array([r[6] for r in rows], type=pa.float64()),
+            "side": pa.array([r[7] for r in rows], type=pa.int8()),
+        }
+    )
+    pq.write_table(table, target_dir / "02.parquet")
+
+    mono = [0.0]
+    provider = HotParquetPerpMarketProvider(
+        parquet_root=tmp_path,
+        replay_date="2026-12-23",
+        clock=lambda: BASE_TIME,
+        monotonic_clock=lambda: mono[0],
+    )
+    mono[0] = 1.0
+    candles = provider.get_recent_candles("ETH-USDT", count=10)
+    # 44s gap (> 5s default) is skipped instead of synthesizing 44 flat zero-vol bars
+    assert len(candles) == 2
+    assert candles[0]["close"] == 1510.87
+    assert candles[1]["open"] == 1510.87
+    assert candles[1]["close"] == 1508.01
+    assert candles[1]["volume"] == 2.1
