@@ -323,7 +323,8 @@ def test_taker_fee_006_pct_exact_accounting() -> None:
     assert r.fees_paid == 0.6
     assert r.balance == 9.4
     assert r.net_pnl == -0.6
-    assert r.stats.cumulative_fees == 0.6
+    # Unsettled round fees stay in fees_paid and must NOT pollute settled stats.cumulative_fees
+    assert r.stats.cumulative_fees == 0.0
 
     # Flat close at entry price ($1,000) -> close fee = $0.60 -> total round-trip fee = $1.20
     r = engine.execute_action(

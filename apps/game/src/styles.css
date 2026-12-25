@@ -1079,7 +1079,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 .arena-pos-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.4rem;
 }
 

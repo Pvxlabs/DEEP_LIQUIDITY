@@ -611,6 +611,7 @@ class PerpetualArenaEngine:
                     )
                     stats.rounds_played += 1
                     stats.cumulative_pnl = round(stats.cumulative_pnl + realized_net, 2)
+                    stats.cumulative_fees = round(stats.cumulative_fees + record.fees_paid, 2)
                     if realized_net >= 0.0:
                         stats.wins += 1
                         stats.win_streak += 1
@@ -836,8 +837,6 @@ class PerpetualArenaEngine:
     def _charge_taker_fee(self, record: _ArenaRoundRecord, notional: float) -> float:
         fee = round(max(0.0, notional) * TAKER_FEE_RATE, 4)
         record.fees_paid = round(record.fees_paid + fee, 4)
-        stats = self._stats_by_user.setdefault(record.user_id, _PlayerStatsRecord())
-        stats.cumulative_fees = round(stats.cumulative_fees + fee, 4)
         return fee
 
     def _close_position(self, record: _ArenaRoundRecord, price: float, now_mono: float, *, reason: str, suffix: str = "") -> None:
@@ -1023,6 +1022,7 @@ class PerpetualArenaEngine:
             )
             stats.rounds_played += 1
             stats.cumulative_pnl = round(stats.cumulative_pnl + net_pnl, 2)
+            stats.cumulative_fees = round(stats.cumulative_fees + record.fees_paid, 2)
             if status is ArenaRoundStatus.WIN:
                 stats.wins += 1
                 stats.win_streak += 1

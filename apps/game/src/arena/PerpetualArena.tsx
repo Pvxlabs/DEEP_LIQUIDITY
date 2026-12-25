@@ -623,6 +623,12 @@ export function PerpetualArena({
                   <span>LOCKED BAL</span>
                   <strong>${(round?.balance ?? margin).toFixed(2)}</strong>
                 </div>
+                <div>
+                  <span>ROUND FEE</span>
+                  <strong className={(round?.fees_paid ?? 0) > 0 ? 'txt-amber' : ''}>
+                    {(round?.fees_paid ?? 0) > 0 ? `-$${(round?.fees_paid ?? 0).toFixed(2)}` : '$0.00'}
+                  </strong>
+                </div>
               </div>
             </div>
           </div>
