@@ -161,7 +161,10 @@ export function OpenMarketChart({
 
   const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
   const isAvgCost = (round.position_stacks ?? 0) > 1;
-  const costLineColor = isAvgCost ? '#ffd74a' : '#e9e7de';
+  const isLongPos = round.position_side === 'LONG';
+  const isShortPos = round.position_side === 'SHORT';
+  const sidePrefix = isLongPos ? 'LONG // ' : isShortPos ? 'SHORT // ' : '';
+  const costLineColor = isLongPos ? '#c8ff3d' : isShortPos ? '#ff5d45' : '#e9e7de';
   const tpY =
     round.target_price !== null && round.target_price >= minP && round.target_price <= maxP
       ? yForPrice(round.target_price)
@@ -215,12 +218,12 @@ export function OpenMarketChart({
         {entryY !== null && round.entry_price !== null && (
           <span
             key={`cost-${round.position_stacks ?? 1}`}
-            className={`arena-level-tag tag-entry${isAvgCost ? ' tag-cost' : ''}`}
+            className={`arena-level-tag tag-entry${isLongPos ? ' is-long' : isShortPos ? ' is-short' : ''}${isAvgCost ? ' tag-cost' : ''}`}
             style={{ top: yPct(entryY) }}
           >
             {isAvgCost
-              ? `AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
-              : `ENTRY $${fmtPrice(round.entry_price)}`}
+              ? `${sidePrefix}AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
+              : `${sidePrefix}ENTRY $${fmtPrice(round.entry_price)}`}
           </span>
         )}
         {tpY !== null && round.target_price !== null && (

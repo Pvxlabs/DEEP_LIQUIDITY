@@ -397,7 +397,13 @@ export function PerpetualArena({
               <div className="arena-pos-metrics">
                 <div>
                   <span>{stacks > 1 ? `AVG COST (x${stacks})` : 'ENTRY'}</span>
-                  <strong className={round?.entry_price ? (stacks > 1 ? 'arena-entry-val is-cost' : 'arena-entry-val') : ''}>
+                  <strong
+                    className={
+                      round?.entry_price
+                        ? `arena-entry-val${side === 'LONG' ? ' is-long' : side === 'SHORT' ? ' is-short' : ''}${stacks > 1 ? ' is-cost' : ''}`
+                        : ''
+                    }
+                  >
                     {round?.entry_price ? `$${fmtPrice(round.entry_price)}` : '--'}
                   </strong>
                 </div>

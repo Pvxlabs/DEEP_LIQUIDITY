@@ -1096,13 +1096,17 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .arena-pos-metrics strong.arena-entry-val {
   font-size: 0.92rem;
   font-weight: 800;
-  color: #38bdf8;
-  text-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+  color: #e9e7de;
 }
 
-.arena-pos-metrics strong.arena-entry-val.is-cost {
-  color: #facc15;
-  text-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
+.arena-pos-metrics strong.arena-entry-val.is-long {
+  color: #c8ff3d;
+  text-shadow: 0 0 10px rgba(200, 255, 61, 0.28);
+}
+
+.arena-pos-metrics strong.arena-entry-val.is-short {
+  color: #ff5d45;
+  text-shadow: 0 0 10px rgba(255, 93, 69, 0.3);
 }
 
 .txt-up {
@@ -1259,11 +1263,21 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   z-index: 4;
 }
 
+.arena-level-tag.tag-entry.is-long {
+  background: rgba(13, 24, 10, 0.95);
+  border-color: #c8ff3d;
+  color: #c8ff3d;
+  box-shadow: 0 0 14px rgba(200, 255, 61, 0.32);
+}
+
+.arena-level-tag.tag-entry.is-short {
+  background: rgba(34, 12, 10, 0.95);
+  border-color: #ff5d45;
+  color: #ff5d45;
+  box-shadow: 0 0 14px rgba(255, 93, 69, 0.34);
+}
+
 .arena-level-tag.tag-entry.tag-cost {
-  background: rgba(28, 22, 6, 0.95);
-  border-color: #ffd74a;
-  color: #ffd74a;
-  box-shadow: 0 0 14px rgba(255, 215, 74, 0.42);
   animation: arenaCostPulse 420ms ease-out;
 }
 
