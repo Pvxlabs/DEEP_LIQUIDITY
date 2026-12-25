@@ -188,8 +188,8 @@ export function OpenMarketChart({
       <div className="om-plot-area">
         <div className="om-chart-legend" aria-hidden="true">
           <div className="om-legend-title">
-            <strong>{round.symbol.replace('-', ' ')}</strong>
-            <span>Bitget Perp · 1s</span>
+            <strong>{round.symbol}</strong>
+            <span>BITGET PERP // 1S</span>
             {round.position_side !== 'FLAT' && (
               <em className={round.position_side === 'LONG' ? 'om-up' : 'om-down'}>
                 {round.position_side} {round.effective_leverage}x{isAvgCost ? ` · x${round.position_stacks}` : ''}
@@ -197,18 +197,18 @@ export function OpenMarketChart({
             )}
           </div>
           <div className="om-legend-ohlc">
-            <span>开 <b>{fmtPrice(lastCandle.open)}</b></span>
-            <span>高 <b>{fmtPrice(lastCandle.high)}</b></span>
-            <span>低 <b>{fmtPrice(lastCandle.low)}</b></span>
-            <span>收 <b>{fmtPrice(lastCandle.close)}</b></span>
+            <span>O <b>{fmtPrice(lastCandle.open)}</b></span>
+            <span>H <b>{fmtPrice(lastCandle.high)}</b></span>
+            <span>L <b>{fmtPrice(lastCandle.low)}</b></span>
+            <span>C <b>{fmtPrice(lastCandle.close)}</b></span>
             <span className={isBarUp ? 'om-up' : 'om-down'}>
               {`${isBarUp ? '+' : ''}${changeVal.toFixed(2)} (${isBarUp ? '+' : ''}${changePct.toFixed(2)}%)`}
             </span>
           </div>
           <div className="om-legend-vol">
-            <span>成交量 <b>{lastCandle.volume.toFixed(2)}</b></span>
+            <span>VOL <b>{lastCandle.volume.toFixed(2)}</b></span>
             <span>MA <b className="om-ma-val">{latestVolMa.toFixed(2)}</b></span>
-            <span className="om-heatmap-tag">订单簿热力图</span>
+            <span className="om-heatmap-tag">ORDERBOOK HEATMAP</span>
           </div>
         </div>
 

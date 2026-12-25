@@ -1,6 +1,6 @@
 /* OpenMarket 1s Candlestick + Orderbook Heatmap Chart Styles (Crisp HTML Axes) */
-.om-up { color: #26a69a !important; }
-.om-down { color: #ef5350 !important; }
+.om-up { color: #c8ff3d !important; }
+.om-down { color: #ff5d45 !important; }
 
 .om-chart-grid {
   flex: 1 1 auto;
@@ -138,22 +138,26 @@
 }
 
 .om-legend-title strong {
-  color: #f8fafc;
-  font-weight: 800;
+  color: #e9e7de;
+  font-weight: 900;
+  letter-spacing: 0.04em;
 }
 
 .om-legend-title span {
-  color: #64748b;
-  font-size: 11px;
+  color: #899194;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
 }
 
 .om-legend-title em {
   font-style: normal;
-  font-size: 10.5px;
-  font-weight: 800;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
   padding: 1px 6px;
-  border-radius: 3px;
-  background: rgba(16, 19, 26, 0.85);
+  border-radius: 0;
+  background: rgba(10, 14, 16, 0.9);
   border: 1px solid currentColor;
 }
 
@@ -162,26 +166,30 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 11px;
-  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #899194;
   font-variant-numeric: tabular-nums;
 }
 
 .om-legend-ohlc b,
 .om-legend-vol b {
-  color: #cbd5e1;
-  font-weight: 700;
+  color: #e9e7de;
+  font-weight: 800;
 }
 
 .om-legend-vol b.om-ma-val {
-  color: #eab308;
+  color: #ffd74a;
 }
 
 .om-heatmap-tag {
-  color: #2dd4bf;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: rgba(45, 212, 191, 0.1);
+  color: #c8ff3d;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 0;
+  background: rgba(200, 255, 61, 0.1);
+  border: 1px solid rgba(200, 255, 61, 0.35);
 }
