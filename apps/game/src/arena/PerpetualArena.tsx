@@ -828,6 +828,53 @@ export function PerpetualArena({
             </button>
           </div>
 
+          <section className="protocol-panel">
+            <div className="protocol-heading">
+              <strong>TACTICAL SKILLS</strong>
+              <span>1 / RND</span>
+            </div>
+            <div className="protocol-grid">
+              {(round?.skills ?? []).map((skill) => {
+                const clickable = isRunning && skill.status === 'READY' && busyAction === null;
+                const compactSpec =
+                  skill.code === 'OVERDRIVE'
+                    ? '10s 2x UPSIDE · +12s'
+                    : skill.code === 'AEGIS'
+                      ? '8s LIQ IMMUNE · -65%'
+                      : skill.code === 'FLIP'
+                        ? '1.2x PIVOT · 0 SLIP'
+                        : '45% FLOOR · RATCHET';
+                const statusLabel =
+                  skill.status === 'ACTIVE'
+                    ? skill.remaining_seconds > 0
+                      ? `ACTIVE · ${skill.remaining_seconds.toFixed(1)}s`
+                      : 'RATCHET ARMED'
+                    : skill.status === 'USED'
+                      ? 'EXPENDED'
+                      : compactSpec;
+                return (
+                  <button
+                    key={skill.code}
+                    type="button"
+                    title={skill.description}
+                    className={`protocol-button${
+                      skill.code === 'LOCK' && fireControl.exitAlert?.recommendLock ? ' is-lock-rec' : ''
+                    }`}
+                    data-availability={skill.status}
+                    disabled={!clickable}
+                    onClick={() => void sendAction(skill.code)}
+                  >
+                    <span className="protocol-btn-top">
+                      <strong>{skill.name}</strong>
+                      <kbd className="protocol-hotkey">{skill.hotkey}</kbd>
+                    </span>
+                    <small>{statusLabel}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <section className="fire-control">
             <div className="control-heading">
               <span>RISK TELEMETRY</span>
@@ -919,53 +966,6 @@ export function PerpetualArena({
                         ? 'HOLD FIRE'
                         : `WAIT ${fireControl.score}/4`}
               </strong>
-            </div>
-          </section>
-
-          <section className="protocol-panel">
-            <div className="protocol-heading">
-              <strong>TACTICAL SKILLS</strong>
-              <span>1 / RND</span>
-            </div>
-            <div className="protocol-grid">
-              {(round?.skills ?? []).map((skill) => {
-                const clickable = isRunning && skill.status === 'READY' && busyAction === null;
-                const compactSpec =
-                  skill.code === 'OVERDRIVE'
-                    ? '10s 2x UPSIDE · +12s'
-                    : skill.code === 'AEGIS'
-                      ? '8s LIQ IMMUNE · -65%'
-                      : skill.code === 'FLIP'
-                        ? '1.2x PIVOT · 0 SLIP'
-                        : '45% FLOOR · RATCHET';
-                const statusLabel =
-                  skill.status === 'ACTIVE'
-                    ? skill.remaining_seconds > 0
-                      ? `ACTIVE · ${skill.remaining_seconds.toFixed(1)}s`
-                      : 'RATCHET ARMED'
-                    : skill.status === 'USED'
-                      ? 'EXPENDED'
-                      : compactSpec;
-                return (
-                  <button
-                    key={skill.code}
-                    type="button"
-                    title={skill.description}
-                    className={`protocol-button${
-                      skill.code === 'LOCK' && fireControl.exitAlert?.recommendLock ? ' is-lock-rec' : ''
-                    }`}
-                    data-availability={skill.status}
-                    disabled={!clickable}
-                    onClick={() => void sendAction(skill.code)}
-                  >
-                    <span className="protocol-btn-top">
-                      <strong>{skill.name}</strong>
-                      <kbd className="protocol-hotkey">{skill.hotkey}</kbd>
-                    </span>
-                    <small>{statusLabel}</small>
-                  </button>
-                );
-              })}
             </div>
           </section>
 
