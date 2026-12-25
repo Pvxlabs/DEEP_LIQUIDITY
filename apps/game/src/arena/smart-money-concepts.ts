@@ -342,6 +342,7 @@ interface MutableFvg {
   readonly bias: 1 | -1;
   readonly startIndex: number;
   readonly endIndex: number;
+  readonly createdAtBar: number;
   readonly color: string;
   readonly impulseUsd: number;
   eatenUsd: number;
@@ -368,6 +369,7 @@ function stepLeg(
   bars: readonly SmcInputBar[],
   i: number,
   size: number,
+  allowPlateauTie = false,
 ): { readonly newPivot: boolean; readonly pivotLow: boolean; readonly pivotHigh: boolean } {
   if (i < size) {
     return { newPivot: false, pivotLow: false, pivotHigh: false };
@@ -385,6 +387,22 @@ function stepLeg(
     tracker.leg = BEARISH_LEG;
   } else if (candLow < lowestRecent) {
     tracker.leg = BULLISH_LEG;
+  } else if (allowPlateauTie) {
+    if (
+      prevLeg === BULLISH_LEG &&
+      candHigh === highestRecent &&
+      lowestRecent < candLow &&
+      bars[i].close < candHigh
+    ) {
+      tracker.leg = BEARISH_LEG;
+    } else if (
+      prevLeg === BEARISH_LEG &&
+      candLow === lowestRecent &&
+      highestRecent > candHigh &&
+      bars[i].close > candLow
+    ) {
+      tracker.leg = BULLISH_LEG;
+    }
   }
   const diff = tracker.leg - prevLeg;
   return {
@@ -607,34 +625,102 @@ export function computeSmartMoneyConcepts(
   const internalObMaxAge = Math.max(0, Math.round(config.orderBlockMaxAgeBars ?? 0));
   const swingObMaxAge = internalObMaxAge > 0 ? Math.round(internalObMaxAge * 1.35) : 0;
   const fvgMaxAge = Math.max(0, Math.round(config.fvgMaxAgeBars ?? 0));
+  const micro1sMode = internalObMaxAge > 0;
 
-  const storeOrderBlock = (pivot: MutablePivot, internal: boolean, bias: 1 | -1, currentIdx: number) => {
-    const start = Math.max(0, Math.min(pivot.barIndex, currentIdx));
-    const endExclusive = Math.max(start + 1, currentIdx);
-    let parsedIndex = start;
-    if (bias === BEARISH) {
-      let maxVal = -Infinity;
-      for (let k = start; k < endExclusive; k++) {
-        if (parsedHighs[k] > maxVal) {
-          maxVal = parsedHighs[k];
-          parsedIndex = k;
+  const isMitigatedBetween = (
+    top: number,
+    bot: number,
+    bias: 1 | -1,
+    fromIdx: number,
+    toIdxInclusive: number,
+  ): boolean => {
+    for (let m = fromIdx; m <= toIdxInclusive; m++) {
+      const b = bars[m];
+      if (!b) continue;
+      if (bias === BEARISH) {
+        const src = config.orderBlockMitigation === 'Close' ? b.close : b.high;
+        if (src > top) return true;
+      } else {
+        const src = config.orderBlockMitigation === 'Close' ? b.close : b.low;
+        if (src < bot) return true;
+      }
+    }
+    return false;
+  };
+
+  const commitOrderBlock = (
+    parsedIndex: number,
+    rawTop: number,
+    rawBot: number,
+    internal: boolean,
+    bias: 1 | -1,
+    currentIdx: number,
+    atrNow: number,
+    clampBoundary?: number,
+  ) => {
+    let obTop = Math.max(rawTop, rawBot);
+    let obBot = Math.min(rawTop, rawBot);
+
+    if (micro1sMode) {
+      const refPrice = bars[currentIdx]?.close ?? obTop;
+      const minThick = Math.max(atrNow * 0.45, refPrice * 0.00008);
+      if (obTop - obBot < minThick) {
+        const cStart = Math.max(0, parsedIndex - 1);
+        const cEnd = Math.min(Math.max(0, currentIdx - 1), parsedIndex + 1);
+        for (let k = cStart; k <= cEnd; k++) {
+          if (bias === BULLISH) {
+            obTop = Math.max(obTop, Math.min(bars[k].high, bars[currentIdx].close));
+          } else {
+            obBot = Math.min(obBot, Math.max(bars[k].low, bars[currentIdx].close));
+          }
         }
       }
-    } else {
-      let minVal = Infinity;
-      for (let k = start; k < endExclusive; k++) {
-        if (parsedLows[k] < minVal) {
-          minVal = parsedLows[k];
-          parsedIndex = k;
+      if (obTop - obBot < minThick) {
+        if (bias === BULLISH) {
+          obTop = obBot + minThick;
+        } else {
+          obBot = obTop - minThick;
+        }
+      }
+      if (clampBoundary !== undefined) {
+        if (bias === BULLISH && clampBoundary > obBot + minThick * 0.35) {
+          obTop = Math.min(obTop, clampBoundary);
+        } else if (bias === BEARISH && clampBoundary < obTop - minThick * 0.35) {
+          obBot = Math.max(obBot, clampBoundary);
         }
       }
     }
-    const maxAge = internal ? internalObMaxAge : swingObMaxAge;
-    if (maxAge > 0 && currentIdx - parsedIndex > maxAge) {
+
+    if (obTop <= obBot && micro1sMode) return;
+    if (micro1sMode && isMitigatedBetween(obTop, obBot, bias, parsedIndex + 1, currentIdx)) {
       return;
     }
-    const obTop = Math.max(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
-    const obBot = Math.min(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
+
+    let clusterUsd = 0;
+    const uStart = Math.max(0, parsedIndex - 1);
+    const uEnd = Math.min(bars.length - 1, Math.min(currentIdx, parsedIndex + 1));
+    for (let k = uStart; k <= uEnd; k++) {
+      clusterUsd += barNotionalUsd(bars[k]);
+    }
+    const impulseUsd = micro1sMode ? Math.max(barNotionalUsd(bars[parsedIndex]), clusterUsd) : Math.max(barNotionalUsd(bars[parsedIndex]), clusterUsd * 0.5);
+
+    const target = internal ? internalOrderBlocks : swingOrderBlocks;
+    if (micro1sMode) {
+      const newH = Math.max(1e-9, obTop - obBot);
+      const dupIdx = target.findIndex((existing) => {
+        if (existing.bias !== bias) return false;
+        const interTop = Math.min(existing.barHigh, obTop);
+        const interBot = Math.max(existing.barLow, obBot);
+        const inter = interTop - interBot;
+        if (inter <= 0) return false;
+        const minH = Math.max(1e-9, Math.min(existing.barHigh - existing.barLow, newH));
+        return inter / minH >= 0.55;
+      });
+      if (dupIdx >= 0) {
+        return;
+      }
+    }
+
     const ob: MutableOrderBlock = {
       id: `${internal ? 'iob' : 'sob'}-${bias === BULLISH ? 'bull' : 'bear'}-${timesMs[parsedIndex] ?? parsedIndex}`,
       barHigh: obTop,
@@ -642,25 +728,67 @@ export function computeSmartMoneyConcepts(
       barIndex: parsedIndex,
       createdAtBar: currentIdx,
       bias,
-      impulseUsd: (() => {
-        let sum = barNotionalUsd(bars[parsedIndex]);
-        if (sum < 100) {
-          for (let k = Math.max(0, parsedIndex - 1); k <= Math.min(bars.length - 1, Math.max(parsedIndex + 2, currentIdx)); k++) {
-            sum += barNotionalUsd(bars[k]);
-          }
-        }
-        return sum;
-      })(),
+      impulseUsd,
       eatenUsd: 0,
       fillPct: 0,
       eatenEdge: bias === BEARISH ? obBot : obTop,
       lastDefendBar: -999,
     };
-    const target = internal ? internalOrderBlocks : swingOrderBlocks;
     if (target.length >= 100) {
       target.pop();
     }
     target.unshift(ob);
+  };
+
+  const storeOrderBlock = (
+    pivot: MutablePivot,
+    internal: boolean,
+    bias: 1 | -1,
+    currentIdx: number,
+    atrNow = 0,
+  ) => {
+    const rawStart = Math.max(0, Math.min(pivot.barIndex, currentIdx));
+    const maxLookback = micro1sMode ? (internal ? 28 : 56) : currentIdx + 1;
+    const start = Math.max(rawStart, currentIdx - maxLookback);
+    const endExclusive = Math.max(start + 1, currentIdx);
+    let parsedIndex = -1;
+
+    if (bias === BEARISH) {
+      let maxVal = -Infinity;
+      for (let k = start; k < endExclusive; k++) {
+        const cTop = Math.max(parsedHighs[k], parsedLows[k]);
+        const cBot = Math.min(parsedHighs[k], parsedLows[k]);
+        if (micro1sMode && isMitigatedBetween(cTop, cBot, BEARISH, k + 1, currentIdx)) {
+          continue;
+        }
+        if (parsedHighs[k] > maxVal || (micro1sMode && parsedHighs[k] === maxVal)) {
+          maxVal = parsedHighs[k];
+          parsedIndex = k;
+        }
+      }
+    } else {
+      let minVal = Infinity;
+      for (let k = start; k < endExclusive; k++) {
+        const cTop = Math.max(parsedHighs[k], parsedLows[k]);
+        const cBot = Math.min(parsedHighs[k], parsedLows[k]);
+        if (micro1sMode && isMitigatedBetween(cTop, cBot, BULLISH, k + 1, currentIdx)) {
+          continue;
+        }
+        if (parsedLows[k] < minVal || (micro1sMode && parsedLows[k] === minVal)) {
+          minVal = parsedLows[k];
+          parsedIndex = k;
+        }
+      }
+    }
+
+    if (parsedIndex < 0) {
+      if (micro1sMode) return;
+      parsedIndex = start;
+    }
+
+    const obTop = Math.max(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
+    const obBot = Math.min(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
+    commitOrderBlock(parsedIndex, obTop, obBot, internal, bias, currentIdx, atrNow);
   };
 
   for (let i = 0; i < n; i++) {
@@ -702,7 +830,7 @@ export function computeSmartMoneyConcepts(
     if (config.showFairValueGaps) {
       for (let fIdx = activeFvgs.length - 1; fIdx >= 0; fIdx--) {
         const fvg = activeFvgs[fIdx];
-        if (fvgMaxAge > 0 && i - fvg.startIndex > fvgMaxAge) {
+        if (fvgMaxAge > 0 && i - fvg.createdAtBar > fvgMaxAge) {
           activeFvgs.splice(fIdx, 1);
           continue;
         }
@@ -769,7 +897,7 @@ export function computeSmartMoneyConcepts(
 
     // Swing pivots
     {
-      const step = stepLeg(swingLegTracker, bars, i, swingsLen);
+      const step = stepLeg(swingLegTracker, bars, i, swingsLen, micro1sMode);
       if (step.newPivot) {
         const pIdx = i - swingsLen;
         if (step.pivotLow) {
@@ -828,7 +956,7 @@ export function computeSmartMoneyConcepts(
 
     // Internal 5-bar pivots
     {
-      const step = stepLeg(internalLegTracker, bars, i, 5);
+      const step = stepLeg(internalLegTracker, bars, i, 5, micro1sMode);
       if (step.newPivot) {
         const pIdx = i - 5;
         if (step.pivotLow) {
@@ -956,7 +1084,7 @@ export function computeSmartMoneyConcepts(
           }
         }
         if (config.showInternalOrderBlocks) {
-          storeOrderBlock(internalHigh, true, BULLISH, i);
+          storeOrderBlock(internalHigh, true, BULLISH, i, atrMeasure);
         }
       }
 
@@ -993,7 +1121,7 @@ export function computeSmartMoneyConcepts(
           }
         }
         if (config.showInternalOrderBlocks) {
-          storeOrderBlock(internalLow, true, BEARISH, i);
+          storeOrderBlock(internalLow, true, BEARISH, i, atrMeasure);
         }
       }
     }
@@ -1031,7 +1159,7 @@ export function computeSmartMoneyConcepts(
           }
         }
         if (config.showSwingOrderBlocks) {
-          storeOrderBlock(swingHigh, false, BULLISH, i);
+          storeOrderBlock(swingHigh, false, BULLISH, i, atrMeasure);
         }
       }
 
@@ -1066,7 +1194,7 @@ export function computeSmartMoneyConcepts(
           }
         }
         if (config.showSwingOrderBlocks) {
-          storeOrderBlock(swingLow, false, BEARISH, i);
+          storeOrderBlock(swingLow, false, BEARISH, i, atrMeasure);
         }
       }
     }
@@ -1082,7 +1210,7 @@ export function computeSmartMoneyConcepts(
       const maxAge = internal ? internalObMaxAge : swingObMaxAge;
       for (let idx = list.length - 1; idx >= 0; idx--) {
         const ob = list[idx];
-        if (maxAge > 0 && i - ob.barIndex > maxAge) {
+        if (maxAge > 0 && i - ob.createdAtBar > maxAge) {
           list.splice(idx, 1);
           continue;
         }
@@ -1228,12 +1356,29 @@ export function computeSmartMoneyConcepts(
               bias: BULLISH,
               startIndex: i - 1,
               endIndex: i + Math.max(0, Math.round(config.fairValueGapsExtend)),
+              createdAtBar: i,
               color: fvgBullColor,
               impulseUsd: Math.max(barNotionalUsd(last), barNotionalUsd(bar) + barNotionalUsd(last2) * 0.5),
               eatenUsd: 0,
               fillPct: 0,
               eatenEdge: bar.low,
             });
+            if (
+              micro1sMode &&
+              config.showInternalOrderBlocks &&
+              last.close - last.open >= Math.max(atrMeasure * 1.05, last.close * 0.00012) &&
+              !internalOrderBlocks.some((o) => o.bias === BULLISH && i - o.createdAtBar <= 3)
+            ) {
+              let baseIdx = i - 2;
+              let minL = bars[baseIdx].low;
+              for (let k = Math.max(0, i - 4); k <= i - 2; k++) {
+                if (bars[k].low <= minL) {
+                  minL = bars[k].low;
+                  baseIdx = k;
+                }
+              }
+              commitOrderBlock(baseIdx, Math.min(bars[baseIdx].high, last2.high), bars[baseIdx].low, true, BULLISH, i, atrMeasure, last2.high);
+            }
           }
           if (bar.high < last2.low && last.close < last2.low && -barDeltaPct > threshold) {
             activeFvgs.unshift({
@@ -1243,12 +1388,29 @@ export function computeSmartMoneyConcepts(
               bias: BEARISH,
               startIndex: i - 1,
               endIndex: i + Math.max(0, Math.round(config.fairValueGapsExtend)),
+              createdAtBar: i,
               color: fvgBearColor,
               impulseUsd: Math.max(barNotionalUsd(last), barNotionalUsd(bar) + barNotionalUsd(last2) * 0.5),
               eatenUsd: 0,
               fillPct: 0,
               eatenEdge: bar.high,
             });
+            if (
+              micro1sMode &&
+              config.showInternalOrderBlocks &&
+              last.open - last.close >= Math.max(atrMeasure * 1.05, last.close * 0.00012) &&
+              !internalOrderBlocks.some((o) => o.bias === BEARISH && i - o.createdAtBar <= 3)
+            ) {
+              let baseIdx = i - 2;
+              let maxH = bars[baseIdx].high;
+              for (let k = Math.max(0, i - 4); k <= i - 2; k++) {
+                if (bars[k].high >= maxH) {
+                  maxH = bars[k].high;
+                  baseIdx = k;
+                }
+              }
+              commitOrderBlock(baseIdx, bars[baseIdx].high, Math.max(bars[baseIdx].low, last2.low), true, BEARISH, i, atrMeasure, last2.low);
+            }
           }
         }
       } else {
@@ -1282,6 +1444,7 @@ export function computeSmartMoneyConcepts(
               bias: BULLISH,
               startIndex: last.startIndex,
               endIndex: i + extendBars,
+              createdAtBar: i,
               color: fvgBullColor,
               impulseUsd: barNotionalUsd(bars[last.startIndex]),
               eatenUsd: 0,
@@ -1297,6 +1460,7 @@ export function computeSmartMoneyConcepts(
               bias: BEARISH,
               startIndex: last.startIndex,
               endIndex: i + extendBars,
+              createdAtBar: i,
               color: fvgBearColor,
               impulseUsd: barNotionalUsd(bars[last.startIndex]),
               eatenUsd: 0,

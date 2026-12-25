@@ -317,7 +317,9 @@ export function OpenMarketChart({
   const [combatPopups, setCombatPopups] = useState<readonly SmcCombatEvent[]>([]);
   const [shatterGhosts, setShatterGhosts] = useState<readonly SmcCombatEvent[]>([]);
   const seenCombatIdsRef = useRef<Set<string>>(new Set());
-  const prevVisibleZoneIdsRef = useRef<Set<string>>(new Set());
+  const prevRenderedZonesRef = useRef<
+    Map<string, { readonly startIndex: number; readonly top: number; readonly bottom: number; readonly pxH: number }>
+  >(new Map());
   const combatRoundRef = useRef<string>('');
   const combatTimersRef = useRef<number[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -411,22 +413,50 @@ export function OpenMarketChart({
     };
   }, []);
 
-  // Trigger live-only SMC combat callouts, zone shatter ghosts & subtle SFX (strictly for zones visible on the previous frame)
+  // Trigger live-only SMC combat callouts, zone shatter ghosts & subtle SFX (1:1 locked to zones visibly rendered >=4px on previous frame)
   useEffect(() => {
-    if (!smcResult) {
-      prevVisibleZoneIdsRef.current = new Set();
+    if (!smcResult || allCandles.length === 0) {
+      prevRenderedZonesRef.current = new Map();
       return;
     }
     const winStart = Math.max(0, allCandles.length - VISIBLE_BAR_WINDOW);
-    const currentVisibleIds = new Set<string>([
-      ...smcResult.swingOrderBlocks.filter((ob) => ob.startIndex >= winStart).map((ob) => ob.id),
-      ...smcResult.internalOrderBlocks.filter((ob) => ob.startIndex >= winStart).map((ob) => ob.id),
-      ...smcResult.fairValueGaps.filter((fvg) => fvg.endIndex >= winStart).map((fvg) => fvg.id),
-    ]);
+    const vis = allCandles.slice(winStart);
+    const scVals = vis.flatMap((c) => [c.high, c.low]);
+    if (round.entry_price !== null) scVals.push(round.entry_price);
+    const vMin = Math.min(...scVals);
+    const vMax = Math.max(...scVals);
+    const vSpread = vMax - vMin;
+    const vPad = vSpread > 0 ? vSpread * 0.24 : Math.max(0.1, round.mark_price * 0.0008);
+    const effMinP = vMin - vPad;
+    const effMaxP = vMax + vPad;
+    const effRangeP = Math.max(1e-9, effMaxP - effMinP);
+    const effY = (p: number) => padTop + (1 - (p - effMinP) / effRangeP) * innerH;
+
+    const currentRendered = new Map<
+      string,
+      { readonly startIndex: number; readonly top: number; readonly bottom: number; readonly pxH: number }
+    >();
+    const recordIfRendered = (id: string, startIndex: number, top: number, bottom: number) => {
+      if (startIndex < winStart - 2) return;
+      if (top < effMinP || bottom > effMaxP) return;
+      const yT = Math.max(0, Math.min(plotH, effY(top)));
+      const yB = Math.max(0, Math.min(plotH, effY(bottom)));
+      const pxH = Math.abs(yB - yT);
+      if (pxH < 4) return;
+      currentRendered.set(id, { startIndex, top, bottom, pxH });
+    };
+
+    for (const ob of [...smcResult.swingOrderBlocks, ...smcResult.internalOrderBlocks]) {
+      recordIfRendered(ob.id, ob.startIndex, ob.top, ob.bottom);
+    }
+    for (const fvg of smcResult.fairValueGaps) {
+      recordIfRendered(fvg.id, fvg.startIndex, fvg.top, fvg.bottom);
+    }
+
     if (combatRoundRef.current !== round.round_id) {
       combatRoundRef.current = round.round_id;
       seenCombatIdsRef.current = new Set(smcResult.combatEvents.map((e) => e.id));
-      prevVisibleZoneIdsRef.current = currentVisibleIds;
+      prevRenderedZonesRef.current = currentRendered;
       for (const t of combatTimersRef.current) {
         window.clearTimeout(t);
       }
@@ -435,8 +465,8 @@ export function OpenMarketChart({
       setShatterGhosts([]);
       return;
     }
-    const prevVisibleIds = prevVisibleZoneIdsRef.current;
-    prevVisibleZoneIdsRef.current = currentVisibleIds;
+    const prevRendered = prevRenderedZonesRef.current;
+    prevRenderedZonesRef.current = currentRendered;
 
     if (!combatFxEnabled) {
       for (const ev of smcResult.combatEvents) {
@@ -445,22 +475,29 @@ export function OpenMarketChart({
       return;
     }
     const latestIdx = allCandles.length - 1;
-    // Deduplicate same-bar events and strictly require the broken zone to have been visibly rendered on the previous frame
     const dedupMap = new Map<string, SmcCombatEvent>();
     for (const ev of smcResult.combatEvents) {
       if (seenCombatIdsRef.current.has(ev.id)) continue;
       seenCombatIdsRef.current.add(ev.id);
       if (ev.barIndex < latestIdx - 2) continue;
-      const wasVisible = prevVisibleIds.has(ev.zoneId);
+      const prevSnap = prevRendered.get(ev.zoneId);
       if (ev.kind === 'FVG_CLEARED' || ev.kind === 'OB_BROKEN') {
-        if (!wasVisible) continue;
-      } else if (!wasVisible && !currentVisibleIds.has(ev.zoneId)) {
+        if (!prevSnap) continue;
+      } else if (!prevSnap && !currentRendered.has(ev.zoneId)) {
         continue;
       }
+      const lockedEv: SmcCombatEvent = prevSnap
+        ? {
+            ...ev,
+            startIndex: prevSnap.startIndex,
+            top: prevSnap.top,
+            bottom: prevSnap.bottom,
+          }
+        : ev;
       const key = `${ev.kind}:${ev.bias}:${ev.barIndex}`;
       const existing = dedupMap.get(key);
-      if (!existing || ev.notionalUsd > existing.notionalUsd) {
-        dedupMap.set(key, ev);
+      if (!existing || lockedEv.notionalUsd > existing.notionalUsd) {
+        dedupMap.set(key, lockedEv);
       }
     }
     const fresh = Array.from(dedupMap.values());
@@ -1040,7 +1077,7 @@ export function OpenMarketChart({
               top: ob.top,
               bottom: ob.bottom,
               startIndex: ob.startIndex,
-              endX: Math.min(plotW - 4, Math.max(Math.max(0, xForGlobalIdx(ob.startIndex) - candleW * 0.5) + slotW, latestX + slotW * 1.4)),
+              endX: Math.min(plotW - 4, Math.max(Math.max(0, xForGlobalIdx(ob.startIndex) - candleW * 0.5) + slotW, latestX + slotW * 1.25)),
               fillPct: ob.fillPct,
               impulseUsd: ob.impulseUsd,
               eatenUsd: ob.eatenUsd,
@@ -1051,18 +1088,19 @@ export function OpenMarketChart({
               top: fvg.top,
               bottom: fvg.bottom,
               startIndex: fvg.startIndex,
-              endX: Math.min(plotW - 4, Math.max(Math.max(0, xForGlobalIdx(fvg.startIndex) - candleW * 0.5) + slotW, xForGlobalIdx(fvg.endIndex) + candleW * 0.5)),
+              endX: Math.min(plotW - 4, Math.max(Math.max(0, xForGlobalIdx(fvg.startIndex) - candleW * 0.5) + slotW, latestX + slotW * 1.25)),
               fillPct: fvg.fillPct,
               impulseUsd: fvg.impulseUsd,
               eatenUsd: fvg.eatenUsd,
             })),
           ].map((zone) => {
-            if (zone.top < minP || zone.bottom > maxP) return null;
+            if (zone.startIndex < visibleStart - 2 || zone.top < minP || zone.bottom > maxP) return null;
             const rawX1 = xForGlobalIdx(zone.startIndex) - candleW * 0.5;
             if (zone.endX < 0 || rawX1 > plotW) return null;
             const yTop = Math.max(0, Math.min(plotH, yForPrice(zone.top)));
             const yBot = Math.max(0, Math.min(plotH, yForPrice(zone.bottom)));
             const h = Math.abs(yBot - yTop);
+            if (h < 4) return null;
             const displayUsd = zone.fillPct >= 0.04 && zone.eatenUsd >= 100 ? zone.eatenUsd : zone.impulseUsd;
             if (displayUsd < 10) return null;
             const hpPct = Math.max(1, Math.round((1 - zone.fillPct) * 100));
@@ -1188,14 +1226,15 @@ export function OpenMarketChart({
                 );
               })}
               {[...smcResult.swingOrderBlocks, ...smcResult.internalOrderBlocks].map((ob) => {
-                if (ob.top < minP || ob.bottom > maxP) return null;
+                if (ob.startIndex < visibleStart - 2 || ob.top < minP || ob.bottom > maxP) return null;
                 const x1 = Math.max(0, xForGlobalIdx(ob.startIndex) - candleW * 0.5);
-                const x2 = plotW - 2;
+                const x2 = Math.min(plotW - 4, Math.max(x1 + slotW, latestX + slotW * 1.25));
                 if (x2 <= x1) return null;
                 const yTop = Math.max(0, Math.min(plotH, yForPrice(ob.top)));
                 const yBot = Math.max(0, Math.min(plotH, yForPrice(ob.bottom)));
+                if (Math.abs(yBot - yTop) < 4) return null;
                 const w = x2 - x1;
-                if (combatFxEnabled && ob.fillPct > 0.03 && ob.fillPct < 0.99) {
+                if (combatFxEnabled && ob.fillPct > 0.03) {
                   const yCut = Math.max(0, Math.min(plotH, yForPrice(ob.eatenEdge)));
                   const intactY = ob.bias === 'bearish' ? Math.min(yTop, yCut) : Math.min(yCut, yBot);
                   const intactH = ob.bias === 'bearish' ? Math.abs(yCut - yTop) : Math.abs(yBot - yCut);
@@ -1258,17 +1297,20 @@ export function OpenMarketChart({
                 );
               })}
               {smcResult.fairValueGaps.map((fvg) => {
-                if (fvg.top < minP || fvg.bottom > maxP) return null;
+                if (fvg.startIndex < visibleStart - 2 || fvg.top < minP || fvg.bottom > maxP) return null;
                 const rawX1 = xForGlobalIdx(fvg.startIndex) - candleW * 0.5;
-                const rawX2 = xForGlobalIdx(fvg.endIndex) + candleW * 0.5;
+                const rawX2 = combatFxEnabled
+                  ? latestX + slotW * 1.25
+                  : xForGlobalIdx(fvg.endIndex) + candleW * 0.5;
                 if (rawX2 < 0 || rawX1 > plotW) return null;
                 const x1 = Math.max(0, rawX1);
-                const x2 = Math.min(plotW - 2, Math.max(x1 + slotW, rawX2));
+                const x2 = Math.min(plotW - 4, Math.max(x1 + slotW, rawX2));
                 const yTop = Math.max(0, Math.min(plotH, yForPrice(fvg.top)));
                 const yMid = Math.max(0, Math.min(plotH, yForPrice(fvg.mid)));
                 const yBot = Math.max(0, Math.min(plotH, yForPrice(fvg.bottom)));
+                if (Math.abs(yBot - yTop) < 4) return null;
                 const w = Math.max(4, x2 - x1);
-                if (combatFxEnabled && fvg.fillPct > 0.03 && fvg.fillPct < 0.99) {
+                if (combatFxEnabled && fvg.fillPct > 0.03) {
                   const yCut = Math.max(0, Math.min(plotH, yForPrice(fvg.eatenEdge)));
                   const intactY = fvg.bias === 'bearish' ? Math.min(yTop, yCut) : Math.min(yCut, yBot);
                   const intactH = fvg.bias === 'bearish' ? Math.abs(yCut - yTop) : Math.abs(yBot - yCut);
@@ -1347,11 +1389,7 @@ export function OpenMarketChart({
                 shatterGhosts.map((ghost) => {
                   if (ghost.top < minP || ghost.bottom > maxP) return null;
                   const x1 = Math.max(0, xForGlobalIdx(ghost.startIndex) - candleW * 0.5);
-                  const rawRight =
-                    ghost.kind === 'OB_BROKEN'
-                      ? latestX + slotW * 1.4
-                      : xForGlobalIdx(ghost.endIndex) + candleW * 0.5;
-                  const x2 = Math.min(plotW - 2, Math.max(x1 + slotW, rawRight));
+                  const x2 = Math.min(plotW - 4, Math.max(x1 + slotW, latestX + slotW * 1.25));
                   const yTop = Math.max(0, Math.min(plotH, yForPrice(ghost.top)));
                   const yBot = Math.max(0, Math.min(plotH, yForPrice(ghost.bottom)));
                   const flashColor = ghost.color;

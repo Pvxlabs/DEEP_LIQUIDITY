@@ -126,4 +126,87 @@ describe('Smart Money Concepts [LuxAlgo] engine', () => {
     expect(clearEv?.barIndex).toBe(4);
     expect(clearEv?.notionalUsd).toBeGreaterThan(15000);
   });
+
+  it('recovers 1s flat-top plateau pivots, expands zero-range 1s OB thickness, and starts TTL at confirmation bar', () => {
+    const baseTime = Date.parse('2026-12-25T01:00:00Z');
+    const mk = (idx: number, o: number, h: number, l: number, c: number, v = 3.0) => ({
+      open: o,
+      high: h,
+      low: l,
+      close: c,
+      volume: v,
+      flow: c >= o ? 1.2 : -1.2,
+      timestamp: new Date(baseTime + idx * 1000).toISOString(),
+    });
+
+    const bars: SmcInputBar[] = [];
+    // Bars 0..5: establish initial low at 1500, rally to ask-wall plateau 1505.00 held across two consecutive 1s bars (5 and 6)
+    bars.push(mk(0, 1501, 1501.2, 1500.0, 1500.4));
+    bars.push(mk(1, 1500.4, 1501.5, 1500.3, 1501.4));
+    bars.push(mk(2, 1501.4, 1502.8, 1501.3, 1502.6));
+    bars.push(mk(3, 1502.6, 1503.9, 1502.5, 1503.7));
+    bars.push(mk(4, 1503.7, 1504.6, 1503.6, 1504.5));
+    bars.push(mk(5, 1504.5, 1505.0, 1504.4, 1505.0)); // Plateau top bar 1
+    bars.push(mk(6, 1505.0, 1505.0, 1504.6, 1504.7)); // Plateau top bar 2 (exact tie high === 1505.0)
+    // Pull back and consolidate for 48 seconds (including a zero-range flat 1s low bar at 1502.0)
+    for (let k = 7; k <= 54; k++) {
+      if (k === 48) {
+        // Zero-range flat 1s bar (open=high=low=close=1502.0)
+        bars.push(mk(k, 1502.0, 1502.0, 1502.0, 1502.0, 4.0));
+      } else {
+        bars.push(mk(k, 1503.0, 1503.4, 1502.6, 1503.1, 2.0));
+      }
+    }
+    // Bar 55: strong bullish breakout above 1505.00 plateau (after 49s consolidation > 45s TTL!)
+    bars.push(mk(55, 1503.2, 1506.4, 1503.1, 1506.1, 12.0));
+
+    const res = computeSmartMoneyConcepts(bars, {
+      ...DEFAULT_SMC_CONFIG,
+      orderBlockMaxAgeBars: 45,
+    });
+
+    // 1. Flat-top plateau pivot at 1505.0 was detected (not overwritten by flat sideways chop) and broken at bar 55
+    expect(res.structures.some((s) => s.bias === 'bullish' && s.price === 1505.0)).toBe(true);
+    // 2. Newly confirmed Bullish OB survives even though consolidation took >45s (TTL starts at createdAtBar=55)
+    const bullObs = [...res.internalOrderBlocks, ...res.swingOrderBlocks].filter((o) => o.bias === 'bullish');
+    expect(bullObs.length).toBeGreaterThan(0);
+    // 3. Zero-range 1s flat bar at 1502.0 was expanded to non-zero microstructure thickness
+    for (const ob of bullObs) {
+      expect(ob.top - ob.bottom).toBeGreaterThan(0.1);
+      expect(ob.impulseUsd).toBeGreaterThan(1000);
+    }
+  });
+
+  it('spawns a non-overlapping launchpad Internal OB beneath an impulsive 1s FVG after a short 2-bar pause', () => {
+    const baseTime = Date.parse('2026-12-25T02:00:00Z');
+    const mk = (idx: number, o: number, h: number, l: number, c: number, v = 4.0) => ({
+      open: o,
+      high: h,
+      low: l,
+      close: c,
+      volume: v,
+      flow: c >= o ? 2.0 : -1.0,
+      timestamp: new Date(baseTime + idx * 1000).toISOString(),
+    });
+
+    // Smooth uptrend with only a 2-second pause (too short for 5-bar pivot) followed by violent displacement + FVG
+    const bars: SmcInputBar[] = [
+      mk(0, 1500.0, 1500.5, 1499.9, 1500.4),
+      mk(1, 1500.4, 1500.9, 1500.3, 1500.8),
+      mk(2, 1500.8, 1501.2, 1500.7, 1501.1),
+      mk(3, 1501.1, 1501.2, 1500.8, 1500.9), // 2s micro-pause bar 1
+      mk(4, 1500.9, 1501.0, 1500.75, 1500.85), // 2s micro-pause bar 2 (pre-displacement base, high=1501.0)
+      mk(5, 1500.85, 1503.4, 1500.85, 1503.2, 15.0), // Violent bullish displacement candle
+      mk(6, 1503.2, 1503.9, 1502.4, 1503.7, 10.0), // Completes FVG (low 1502.4 > bar4.high 1501.0)
+    ];
+
+    const res = computeSmartMoneyConcepts(bars, DEFAULT_SMC_CONFIG);
+    const bullFvg = res.fairValueGaps.find((f) => f.bias === 'bullish');
+    const bullOb = res.internalOrderBlocks.find((o) => o.bias === 'bullish');
+    expect(bullFvg).toBeDefined();
+    expect(bullOb).toBeDefined();
+    // Launchpad OB sits cleanly at or below FVG bottom (no ugly overlap)
+    expect(bullOb!.top).toBeLessThanOrEqual(bullFvg!.bottom + 1e-6);
+    expect(bullOb!.top).toBeGreaterThan(bullOb!.bottom);
+  });
 });
