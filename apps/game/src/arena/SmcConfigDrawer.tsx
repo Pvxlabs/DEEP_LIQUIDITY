@@ -15,25 +15,21 @@ import {
 export interface SmcConfigDrawerProps {
   readonly config: SmcConfig;
   readonly onChange: (next: SmcConfig) => void;
-  readonly onClose: () => void;
 }
 
-export function SmcConfigDrawer({ config, onChange, onClose }: SmcConfigDrawerProps) {
+export function SmcConfigDrawer({ config, onChange }: SmcConfigDrawerProps) {
   const patch = <K extends keyof SmcConfig>(key: K, value: SmcConfig[K]) => {
     onChange({ ...config, [key]: value });
   };
 
   return (
-    <div className="om-smc-drawer" role="dialog" aria-label="Smart Money Concepts Configuration" data-testid="smc-config-drawer">
-      <div className="om-smc-drawer-head">
-        <div className="om-smc-drawer-title">
-          <strong>SMART MONEY CONCEPTS // CONFIG</strong>
-          <span>LuxAlgo Pine v5 · 8 Groups</span>
-        </div>
+    <div className="sniped-pane om-smc-settings-pane" data-testid="smc-config-pane">
+      <div className="sniped-card sniped-pref-row">
+        <span className="sniped-kicker">PRESET</span>
         <div className="om-smc-drawer-actions">
           <button
             type="button"
-            className="om-smc-preset-btn"
+            className="sniped-btn"
             title="Unified Obsidian Terminal Palette + Full Layers"
             onClick={() => onChange(DEFAULT_SMC_CONFIG)}
           >
@@ -41,19 +37,16 @@ export function SmcConfigDrawer({ config, onChange, onClose }: SmcConfigDrawerPr
           </button>
           <button
             type="button"
-            className="om-smc-preset-btn"
+            className="sniped-btn"
             title="Exact Original LuxAlgo Script Defaults"
             onClick={() => onChange(LUXALGO_ORIGINAL_SMC_CONFIG)}
           >
             LUXALGO ORIG
           </button>
-          <button type="button" className="om-smc-close-btn" onClick={onClose} aria-label="Close SMC Settings">
-            ✕
-          </button>
         </div>
       </div>
 
-      <div className="om-smc-drawer-body">
+      <div className="om-smc-settings-groups">
         {/* 1. SMART MONEY CONCEPTS */}
         <section className="om-smc-group">
           <h4>1. SMART MONEY CONCEPTS</h4>

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
-import { SmcConfigDrawer } from './SmcConfigDrawer.tsx';
 import { arenaSfx } from './arena-sfx.ts';
 import {
   computeSmartMoneyConcepts,
-  DEFAULT_SMC_CONFIG,
+  readStoredSmcConfig,
   type SmcCombatEvent,
   type SmcConfig,
   type SmcLineStyle,
@@ -180,7 +179,6 @@ export interface ChartIndicatorsState {
 }
 
 const INDICATORS_STORAGE_KEY = 'deep_liquidity.chart_indicators.v1';
-const SMC_CONFIG_STORAGE_KEY = 'deep_liquidity.smc_config.v1';
 const VISIBLE_BAR_WINDOW = 60;
 
 const DEFAULT_INDICATORS: ChartIndicatorsState = {
@@ -222,29 +220,6 @@ function readStoredIndicators(): ChartIndicatorsState {
     };
   } catch {
     return DEFAULT_INDICATORS;
-  }
-}
-
-function readStoredSmcConfig(): SmcConfig {
-  try {
-    const raw = window.localStorage.getItem(SMC_CONFIG_STORAGE_KEY);
-    if (!raw) return DEFAULT_SMC_CONFIG;
-    const parsed = JSON.parse(raw) as Partial<SmcConfig>;
-    const merged: SmcConfig = { ...DEFAULT_SMC_CONFIG, ...parsed };
-    // Auto-migrate legacy TradingView blue/pink OB defaults to SNIPED Obsidian palette
-    return {
-      ...merged,
-      internalBullishOrderBlockColor:
-        merged.internalBullishOrderBlockColor === '#3179f5' ? '#c8ff3d' : merged.internalBullishOrderBlockColor,
-      internalBearishOrderBlockColor:
-        merged.internalBearishOrderBlockColor === '#f77c80' ? '#ff5d45' : merged.internalBearishOrderBlockColor,
-      swingBullishOrderBlockColor:
-        merged.swingBullishOrderBlockColor === '#1848cc' ? '#c8ff3d' : merged.swingBullishOrderBlockColor,
-      swingBearishOrderBlockColor:
-        merged.swingBearishOrderBlockColor === '#b22833' ? '#ff5d45' : merged.swingBearishOrderBlockColor,
-    };
-  } catch {
-    return DEFAULT_SMC_CONFIG;
   }
 }
 
@@ -304,16 +279,18 @@ export function OpenMarketChart({
   laserShot,
   hitCallouts,
   fireControl,
+  smcConfig: externalSmcConfig,
 }: {
   readonly round: ArenaRoundSnapshot;
   readonly laserShot: { readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null;
   readonly hitCallouts: readonly HitCalloutItem[];
   readonly fireControl?: FireControlTelemetry;
+  readonly smcConfig?: SmcConfig;
 }) {
   const [indicators, setIndicators] = useState<ChartIndicatorsState>(() => readStoredIndicators());
-  const [smcConfig, setSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
+  const [fallbackSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
+  const smcConfig = externalSmcConfig ?? fallbackSmcConfig;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [smcConfigOpen, setSmcConfigOpen] = useState(false);
   const [combatPopups, setCombatPopups] = useState<readonly SmcCombatEvent[]>([]);
   const [shatterGhosts, setShatterGhosts] = useState<readonly SmcCombatEvent[]>([]);
   const seenCombatIdsRef = useRef<Set<string>>(new Set());
@@ -323,15 +300,6 @@ export function OpenMarketChart({
   const combatRoundRef = useRef<string>('');
   const combatTimersRef = useRef<number[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
-
-  const updateSmcConfig = (next: SmcConfig) => {
-    setSmcConfig(next);
-    try {
-      window.localStorage.setItem(SMC_CONFIG_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage errors in restricted contexts.
-    }
-  };
 
   const toggleIndicator = (key: keyof ChartIndicatorsState) => {
     setIndicators((prev) => {
@@ -346,15 +314,16 @@ export function OpenMarketChart({
   };
 
   useEffect(() => {
-    if (!menuOpen && !smcConfigOpen) return;
+    if (!menuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
-        setSmcConfigOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setMenuOpen(false); setSmcConfigOpen(false); }
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+      }
     };
     window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -362,7 +331,7 @@ export function OpenMarketChart({
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [menuOpen, smcConfigOpen]);
+  }, [menuOpen]);
 
   const activeIndicatorCount = INDICATOR_META.filter((item) => indicators[item.key]).length;
 
@@ -823,28 +792,12 @@ export function OpenMarketChart({
 
         <div className="om-ind-control" ref={menuRef}>
           <div className="om-ind-toolbar">
-            {indicators.smc && (
-              <button
-                type="button"
-                className={`om-ind-btn om-smc-cfg-btn${smcConfigOpen ? ' is-open' : ''}`}
-                data-testid="smc-config-btn"
-                onClick={() => {
-                  setSmcConfigOpen((prev) => !prev);
-                  setMenuOpen(false);
-                }}
-              >
-                <span>SMC CFG</span>
-              </button>
-            )}
             <button
               type="button"
               className={`om-ind-btn${menuOpen ? ' is-open' : ''}`}
               data-testid="chart-indicators-btn"
               aria-expanded={menuOpen}
-              onClick={() => {
-                setMenuOpen((prev) => !prev);
-                setSmcConfigOpen(false);
-              }}
+              onClick={() => setMenuOpen((prev) => !prev)}
             >
               <span>INDICATORS</span>
               <b>{activeIndicatorCount}/{INDICATOR_META.length}</b>
@@ -895,13 +848,6 @@ export function OpenMarketChart({
                 );
               })}
             </div>
-          )}
-          {smcConfigOpen && (
-            <SmcConfigDrawer
-              config={smcConfig}
-              onChange={updateSmcConfig}
-              onClose={() => setSmcConfigOpen(false)}
-            />
           )}
         </div>
 

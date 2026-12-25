@@ -7,7 +7,10 @@ import type {
   MintArenaAgentKeyResponse,
 } from '../api/arena-client.ts';
 
-export type SettingsTab = 'account' | 'exchange' | 'ai-mcp' | 'preferences';
+import { SmcConfigDrawer } from './SmcConfigDrawer.tsx';
+import type { SmcConfig } from './smart-money-concepts.ts';
+
+export type SettingsTab = 'account' | 'exchange' | 'smc' | 'ai-mcp' | 'preferences';
 export type ExchangeVenue = 'BITGET' | 'BINANCE' | 'BYBIT' | 'HYPERLIQUID';
 export type ExchangeRouteMode = 'ARENA_PUBLIC' | 'PAPER_STAGING';
 
@@ -67,6 +70,8 @@ export interface SettingsModalProps {
   readonly userEmail?: string | null;
   readonly stats?: ArenaRoundSnapshot['stats'] | null;
   readonly policy: ArenaAgentPolicy | null;
+  readonly smcConfig: SmcConfig;
+  readonly onSmcConfigChange: (next: SmcConfig) => void;
   readonly sfxMuted: boolean;
   readonly onToggleSfx: () => void;
   readonly onPolicyUpdated: (next: ArenaAgentPolicy) => void;
@@ -91,6 +96,7 @@ const HOTKEYS: readonly { readonly keys: string; readonly action: string }[] = [
 const NAV_ITEMS: readonly { readonly id: SettingsTab; readonly label: string }[] = [
   { id: 'account', label: 'Account' },
   { id: 'exchange', label: 'Exchange API' },
+  { id: 'smc', label: 'Smart Money (SMC)' },
   { id: 'ai-mcp', label: 'AI Agent & MCP' },
   { id: 'preferences', label: 'Preferences' },
 ];
@@ -102,6 +108,8 @@ export function SettingsModal({
   userEmail,
   stats,
   policy,
+  smcConfig,
+  onSmcConfigChange,
   sfxMuted,
   onToggleSfx,
   onPolicyUpdated,
@@ -318,9 +326,11 @@ export function SettingsModal({
                 ? 'ACCOUNT & SESSION'
                 : activeTab === 'exchange'
                   ? 'EXCHANGE API'
-                  : activeTab === 'ai-mcp'
-                    ? 'AI AGENT & MCP'
-                    : 'PREFERENCES & HOTKEYS'}
+                  : activeTab === 'smc'
+                    ? 'SMART MONEY CONCEPTS (SMC)'
+                    : activeTab === 'ai-mcp'
+                      ? 'AI AGENT & MCP'
+                      : 'PREFERENCES & HOTKEYS'}
             </h2>
             <button
               type="button"
@@ -522,6 +532,10 @@ export function SettingsModal({
                   </div>
                 </div>
               </div>
+            )}
+
+            {activeTab === 'smc' && (
+              <SmcConfigDrawer config={smcConfig} onChange={onSmcConfigChange} />
             )}
 
             {activeTab === 'ai-mcp' && (

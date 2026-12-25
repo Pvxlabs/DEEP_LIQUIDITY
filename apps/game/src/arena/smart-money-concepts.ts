@@ -1639,3 +1639,43 @@ export function computeSmartMoneyConcepts(
     combatEvents,
   };
 }
+
+export const SMC_CONFIG_STORAGE_KEY = 'deep_liquidity.smc_config.v1';
+
+export function readStoredSmcConfig(): SmcConfig {
+  try {
+    const raw = window.localStorage.getItem(SMC_CONFIG_STORAGE_KEY);
+    if (!raw) return DEFAULT_SMC_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<SmcConfig>;
+    const merged: SmcConfig = { ...DEFAULT_SMC_CONFIG, ...parsed };
+    return {
+      ...merged,
+      internalBullishOrderBlockColor:
+        merged.internalBullishOrderBlockColor === '#3179f5'
+          ? '#c8ff3d'
+          : merged.internalBullishOrderBlockColor,
+      internalBearishOrderBlockColor:
+        merged.internalBearishOrderBlockColor === '#f77c80'
+          ? '#ff5d45'
+          : merged.internalBearishOrderBlockColor,
+      swingBullishOrderBlockColor:
+        merged.swingBullishOrderBlockColor === '#1848cc'
+          ? '#c8ff3d'
+          : merged.swingBullishOrderBlockColor,
+      swingBearishOrderBlockColor:
+        merged.swingBearishOrderBlockColor === '#b22833'
+          ? '#ff5d45'
+          : merged.swingBearishOrderBlockColor,
+    };
+  } catch {
+    return DEFAULT_SMC_CONFIG;
+  }
+}
+
+export function writeStoredSmcConfig(next: SmcConfig): void {
+  try {
+    window.localStorage.setItem(SMC_CONFIG_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}

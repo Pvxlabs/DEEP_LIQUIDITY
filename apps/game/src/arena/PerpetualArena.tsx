@@ -15,6 +15,11 @@ import { TopbarMenu } from './TopbarMenu.tsx';
 import { arenaSfx } from './arena-sfx.ts';
 import { computeFireControl } from './fire-control.ts';
 import { OpenMarketChart } from './OpenMarketChart.tsx';
+import {
+  readStoredSmcConfig,
+  writeStoredSmcConfig,
+  type SmcConfig,
+} from './smart-money-concepts.ts';
 import './openmarket-arena.css';
 
 export interface PerpetualArenaProps {
@@ -131,6 +136,12 @@ export function PerpetualArena({
   const [agentPolicy, setAgentPolicy] = useState<ArenaAgentPolicy | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [lastSettingsTab, setLastSettingsTab] = useState<SettingsTab>('account');
+  const [smcConfig, setSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
+
+  const handleSmcConfigChange = useCallback((next: SmcConfig) => {
+    setSmcConfig(next);
+    writeStoredSmcConfig(next);
+  }, []);
   const busyActionRef = useRef<string | null>(null);
   busyActionRef.current = busyAction;
   const [laserShot, setLaserShot] = useState<{ readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null>(null);
@@ -518,30 +529,6 @@ export function PerpetualArena({
           <span>SNIPED</span>
         </div>
         <div className="arena-topbar-right">
-          {accessToken && (
-            <button
-              type="button"
-              className={`arena-agent-btn${agentPolicy?.paused ? ' is-paused' : ''}${settingsTab === 'ai-mcp' ? ' is-open' : ''}`}
-              onClick={() => {
-                setLastSettingsTab('ai-mcp');
-                setSettingsTab('ai-mcp');
-              }}
-              title="Open AI Agent & MCP Settings"
-            >
-              <i className="arena-agent-dot" aria-hidden="true" />
-              {agentPolicy
-                ? agentPolicy.paused
-                  ? 'AGENT // PAUSED'
-                  : `AGENT // v${agentPolicy.policy_version} · ${
-                      agentPolicy.directional_bias === 'BOTH'
-                        ? 'DUAL'
-                        : agentPolicy.directional_bias === 'LONG_ONLY'
-                          ? 'LONG'
-                          : 'SHORT'
-                    }`
-                : 'AGENT // API'}
-            </button>
-          )}
           <TopbarMenu
             isOpen={settingsTab !== null}
             onToggle={() =>
@@ -621,7 +608,7 @@ export function PerpetualArena({
 
             <div className="arena-chart-stage">
               {round && round.history.length > 0 ? (
-                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} fireControl={fireControl} />
+                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} fireControl={fireControl} smcConfig={smcConfig} />
               ) : (
                 <div className="arena-chart-empty">
                   {accessToken ? (
@@ -987,6 +974,8 @@ export function PerpetualArena({
           userEmail={userEmail}
           stats={round?.stats ?? null}
           policy={agentPolicy}
+          smcConfig={smcConfig}
+          onSmcConfigChange={handleSmcConfigChange}
           sfxMuted={sfxMuted}
           onToggleSfx={toggleSfx}
           onPolicyUpdated={setAgentPolicy}

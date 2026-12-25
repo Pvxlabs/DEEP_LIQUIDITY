@@ -246,11 +246,14 @@ describe('PerpetualArena', () => {
       />,
     );
 
-    const agentBtn = await screen.findByRole('button', { name: /AGENT \/\/ v3 · LONG/i });
-    expect(screen.getByText('S2 · GEMINI')).toBeTruthy();
+    expect(await screen.findByText('S2 · GEMINI')).toBeTruthy();
     expect(screen.getByText('S1 · MICROFM 82%')).toBeTruthy();
+    // Topbar no longer renders the AGENT // v3 pill button
+    expect(screen.queryByRole('button', { name: /AGENT \/\//i })).toBeNull();
 
-    fireEvent.click(agentBtn);
+    // Open Settings via hamburger MENU and select AI Agent & MCP tab
+    fireEvent.click(screen.getByRole('button', { name: /Open settings menu/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /AI Agent & MCP/i }));
     const mintBtn = await screen.findByRole('button', { name: /MINT 30D KEY|ROTATE KEY/i });
     fireEvent.click(mintBtn);
     await waitFor(() => {
@@ -287,6 +290,8 @@ describe('PerpetualArena', () => {
     expect(menuTrigger.textContent).toBe('MENU');
     expect(menuTrigger.querySelector('.sniped-hamburger-icon')).toBeTruthy();
     expect(screen.queryByRole('menu')).toBeNull();
+    // SMC CFG button is moved off the main chart into Settings
+    expect(screen.queryByTestId('smc-config-btn')).toBeNull();
 
     // Clicking hamburger MENU directly opens full Settings dialog
     fireEvent.click(menuTrigger);
@@ -301,6 +306,10 @@ describe('PerpetualArena', () => {
     fireEvent.change(apiKeyInput, { target: { value: 'bg_local_test_key' } });
     fireEvent.click(screen.getByRole('button', { name: /SAVE LOCAL CONFIG/i }));
     expect(window.localStorage.getItem('sniped_exchange_api_v1')).toContain('bg_local_test_key');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Smart Money \(SMC\)/i }));
+    expect(dialog.querySelector('.sniped-settings-shell')).toBe(shell);
+    expect(screen.getByTestId('smc-config-pane')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: /AI Agent & MCP/i }));
     expect(dialog.querySelector('.sniped-settings-shell')).toBe(shell);
