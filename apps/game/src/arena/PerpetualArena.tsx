@@ -422,15 +422,6 @@ export function PerpetualArena({
               </div>
             </header>
 
-            <div className="market-dimensions">
-              {(['trend', 'volatility', 'condition', 'regime', 'pressure'] as const).map((key) => (
-                <div className="market-pill" key={key}>
-                  <span>{key.toUpperCase()}</span>
-                  <strong>{dims ? dims[key] : '--'}</strong>
-                </div>
-              ))}
-            </div>
-
             <div className={`arena-chart-stage${laserShot ? ' is-recoil' : ''}`}>
               {round && round.history.length > 0 ? (
                 <ArenaPriceChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} />
