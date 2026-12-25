@@ -2018,9 +2018,67 @@ body,
   box-shadow: none;
 }
 
+.sniper-reticle.reticle-fire .sniper-ring-outer {
+  border-color: var(--reticle-color);
+  opacity: 0.92;
+  transform: scale(0.84);
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1), opacity 90ms ease;
+}
+
 .sniper-reticle.reticle-fire .sniper-ring-inner {
-  transform: scale(0.72);
+  transform: scale(0.62);
   border-color: #ffffff;
+  opacity: 0.95;
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sniper-reticle.reticle-fire .sniper-core {
+  transform: translate(-50%, -50%) scale(1.65);
+  background: #ffffff;
+  transition: transform 90ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sniper-hit-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sniper-hitmarker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  animation: sniperHitmarkerSnap 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.sniper-hitmarker .hit-tick {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 2px;
+  background: var(--reticle-color);
+  border-radius: 1px;
+  transform-origin: left center;
+}
+
+.sniper-hitmarker .hit-tl {
+  transform: rotate(-135deg) translateX(6px);
+}
+
+.sniper-hitmarker .hit-tr {
+  transform: rotate(-45deg) translateX(6px);
+}
+
+.sniper-hitmarker .hit-bl {
+  transform: rotate(135deg) translateX(6px);
+}
+
+.sniper-hitmarker .hit-br {
+  transform: rotate(45deg) translateX(6px);
 }
 
 .sniper-shockwave {
@@ -2030,27 +2088,25 @@ body,
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 2px solid var(--reticle-color);
-  opacity: 0.65;
+  border: 1.5px solid var(--reticle-color);
+  opacity: 0.85;
   box-shadow: none;
   transform: translate(-50%, -50%);
-  animation: sniperShockwave 440ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sniperShockwave 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Laser Beam SVG animations */
-.arena-laser-aura {
-  filter: drop-shadow(0 0 8px currentColor);
-  animation: laserBeamFlash 430ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.arena-laser-core {
-  animation: laserCoreFlash 380ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.arena-laser-impact {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: laserImpactPop 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.sniper-shockwave-inner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid #ffffff;
+  opacity: 0.9;
+  box-shadow: none;
+  transform: translate(-50%, -50%);
+  animation: sniperShockwaveInner 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes sniperSpin {
@@ -2063,9 +2119,21 @@ body,
   50% { transform: scale(1.08); opacity: 0.68; }
 }
 
+@keyframes sniperHitmarkerSnap {
+  0% { transform: translate(-50%, -50%) scale(1.45); opacity: 1; }
+  28% { transform: translate(-50%, -50%) scale(0.92); opacity: 1; }
+  70% { transform: translate(-50%, -50%) scale(1.0); opacity: 0.88; }
+  100% { transform: translate(-50%, -50%) scale(1.12); opacity: 0; }
+}
+
 @keyframes sniperShockwave {
-  0% { width: 16px; height: 16px; opacity: 1; border-width: 3px; }
-  100% { width: 112px; height: 112px; opacity: 0; border-width: 1px; }
+  0% { width: 16px; height: 16px; opacity: 0.9; border-width: 2px; }
+  100% { width: 78px; height: 78px; opacity: 0; border-width: 1px; }
+}
+
+@keyframes sniperShockwaveInner {
+  0% { width: 10px; height: 10px; opacity: 0.95; }
+  100% { width: 46px; height: 46px; opacity: 0; }
 }
 
 @keyframes laserBeamFlash {

@@ -432,7 +432,7 @@ export function PerpetualArena({
           {/* Real-time Perpetual Chart with Entry / TP / Liq lines */}
           <section className="arena-chart-panel">
 
-            <div className={`arena-chart-stage${laserShot ? ' is-recoil' : ''}`}>
+            <div className="arena-chart-stage">
               {round && round.history.length > 0 ? (
                 <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} fireControl={fireControl} />
               ) : (

@@ -375,12 +375,6 @@ export function OpenMarketChart({
             : activeFireControl?.strikeAction === 'STRIKE_SHORT'
               ? 'reticle-strike-short'
               : 'reticle-aiming';
-  const beamColor =
-    laserShot?.side === 'LONG'
-      ? '#c8ff3d'
-      : laserShot?.side === 'SHORT'
-        ? '#ff5d45'
-        : '#e9e7de';
 
   const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
   const isAvgCost = (round.position_stacks ?? 0) > 1;
@@ -543,14 +537,25 @@ export function OpenMarketChart({
           <span className="sniper-core" />
           <span className="sniper-tag">
             {laserShot
-              ? 'FIRE!'
+              ? `HIT // ${laserShot.side}`
               : round.position_side === 'FLAT'
                 ? (activeFireControl?.reticleLabel ?? 'AIM // READY')
                 : activeFireControl?.exitAlert
                   ? activeFireControl.exitAlert.label
                   : `LOCK // ${round.position_side}`}
           </span>
-          {laserShot && <span key={laserShot.id} className="sniper-shockwave" />}
+          {laserShot && (
+            <span key={laserShot.id} className="sniper-hit-fx">
+              <span className="sniper-hitmarker">
+                <i className="hit-tick hit-tl" />
+                <i className="hit-tick hit-tr" />
+                <i className="hit-tick hit-bl" />
+                <i className="hit-tick hit-br" />
+              </span>
+              <span className="sniper-shockwave" />
+              <span className="sniper-shockwave-inner" />
+            </span>
+          )}
         </div>
 
         {hitCallouts.map((callout, idx) => (
@@ -710,40 +715,6 @@ export function OpenMarketChart({
             );
           })}
 
-          {laserShot && (
-            <g key={laserShot.id} className="arena-laser-group">
-              <line
-                className="arena-laser-aura"
-                x1={plotW}
-                y1={plotH * 0.44}
-                x2={latestX.toFixed(1)}
-                y2={latestY.toFixed(1)}
-                stroke={beamColor}
-                strokeWidth="10"
-                strokeLinecap="round"
-              />
-              <line
-                className="arena-laser-core"
-                x1={plotW}
-                y1={plotH * 0.44}
-                x2={latestX.toFixed(1)}
-                y2={latestY.toFixed(1)}
-                stroke="#ffffff"
-                strokeWidth="2.8"
-                strokeLinecap="round"
-              />
-              <circle
-                className="arena-laser-impact"
-                cx={latestX.toFixed(1)}
-                cy={latestY.toFixed(1)}
-                r="14"
-                fill={beamColor}
-                fillOpacity="0.45"
-                stroke="#ffffff"
-                strokeWidth="2"
-              />
-            </g>
-          )}
         </svg>
       </div>
 
