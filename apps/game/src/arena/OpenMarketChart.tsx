@@ -234,6 +234,7 @@ export function OpenMarketChart({
   const [combatPopups, setCombatPopups] = useState<readonly SmcCombatEvent[]>([]);
   const [shatterGhosts, setShatterGhosts] = useState<readonly SmcCombatEvent[]>([]);
   const seenCombatIdsRef = useRef<Set<string>>(new Set());
+  const prevVisibleZoneIdsRef = useRef<Set<string>>(new Set());
   const combatRoundRef = useRef<string>('');
   const combatTimersRef = useRef<number[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -327,12 +328,21 @@ export function OpenMarketChart({
     };
   }, []);
 
-  // Trigger live-only SMC combat callouts, zone shatter ghosts & subtle SFX (zero historical spam)
+  // Trigger live-only SMC combat callouts, zone shatter ghosts & subtle SFX (strictly for zones visible on the previous frame)
   useEffect(() => {
-    if (!smcResult) return;
+    if (!smcResult) {
+      prevVisibleZoneIdsRef.current = new Set();
+      return;
+    }
+    const currentVisibleIds = new Set<string>([
+      ...smcResult.swingOrderBlocks.map((ob) => ob.id),
+      ...smcResult.internalOrderBlocks.map((ob) => ob.id),
+      ...smcResult.fairValueGaps.map((fvg) => fvg.id),
+    ]);
     if (combatRoundRef.current !== round.round_id) {
       combatRoundRef.current = round.round_id;
       seenCombatIdsRef.current = new Set(smcResult.combatEvents.map((e) => e.id));
+      prevVisibleZoneIdsRef.current = currentVisibleIds;
       for (const t of combatTimersRef.current) {
         window.clearTimeout(t);
       }
@@ -341,6 +351,9 @@ export function OpenMarketChart({
       setShatterGhosts([]);
       return;
     }
+    const prevVisibleIds = prevVisibleZoneIdsRef.current;
+    prevVisibleZoneIdsRef.current = currentVisibleIds;
+
     if (!combatFxEnabled) {
       for (const ev of smcResult.combatEvents) {
         seenCombatIdsRef.current.add(ev.id);
@@ -348,12 +361,18 @@ export function OpenMarketChart({
       return;
     }
     const latestIdx = allCandles.length - 1;
-    // Deduplicate same-bar events of the same kind+bias so stacked zones emit one clean callout
+    // Deduplicate same-bar events and strictly require the broken zone to have been visibly rendered on the previous frame
     const dedupMap = new Map<string, SmcCombatEvent>();
     for (const ev of smcResult.combatEvents) {
       if (seenCombatIdsRef.current.has(ev.id)) continue;
       seenCombatIdsRef.current.add(ev.id);
       if (ev.barIndex < latestIdx - 2) continue;
+      const wasVisible = prevVisibleIds.has(ev.zoneId);
+      if (ev.kind === 'FVG_CLEARED' || ev.kind === 'OB_BROKEN') {
+        if (!wasVisible) continue;
+      } else if (!wasVisible && !currentVisibleIds.has(ev.zoneId)) {
+        continue;
+      }
       const key = `${ev.kind}:${ev.bias}:${ev.barIndex}`;
       const existing = dedupMap.get(key);
       if (!existing || ev.notionalUsd > existing.notionalUsd) {
@@ -1244,7 +1263,11 @@ export function OpenMarketChart({
                 shatterGhosts.map((ghost) => {
                   if (ghost.top < minP || ghost.bottom > maxP) return null;
                   const x1 = Math.max(0, xForGlobalIdx(ghost.startIndex) - candleW * 0.5);
-                  const x2 = Math.min(plotW - 2, Math.max(x1 + slotW, xForGlobalIdx(ghost.endIndex) + candleW * 0.5));
+                  const rawRight =
+                    ghost.kind === 'OB_BROKEN'
+                      ? latestX + slotW * 1.4
+                      : xForGlobalIdx(ghost.endIndex) + candleW * 0.5;
+                  const x2 = Math.min(plotW - 2, Math.max(x1 + slotW, rawRight));
                   const yTop = Math.max(0, Math.min(plotH, yForPrice(ghost.top)));
                   const yBot = Math.max(0, Math.min(plotH, yForPrice(ghost.bottom)));
                   const flashColor = ghost.bias === 'bullish' ? '#c8ff3d' : '#ff5d45';

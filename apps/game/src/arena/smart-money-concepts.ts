@@ -246,6 +246,7 @@ export interface SmcFairValueGapBox {
 
 export interface SmcCombatEvent {
   readonly id: string;
+  readonly zoneId: string;
   readonly kind: 'FVG_CLEARED' | 'OB_BROKEN' | 'OB_DEFENDED';
   readonly bias: 'bullish' | 'bearish';
   readonly barIndex: number;
@@ -315,6 +316,7 @@ interface MutableOrderBlock {
   readonly barHigh: number;
   readonly barLow: number;
   readonly barIndex: number;
+  readonly createdAtBar: number;
   readonly bias: 1 | -1;
   readonly impulseUsd: number;
   eatenUsd: number;
@@ -620,6 +622,7 @@ export function computeSmartMoneyConcepts(
       barHigh: obTop,
       barLow: obBot,
       barIndex: parsedIndex,
+      createdAtBar: currentIdx,
       bias,
       impulseUsd: (() => {
         let sum = barNotionalUsd(bars[parsedIndex]);
@@ -692,9 +695,11 @@ export function computeSmartMoneyConcepts(
             fvg.eatenUsd += opposingNotionalUsd(bar, true);
           }
           if (bar.high > fvg.top) {
-            combatEvents.push({
-              id: `fvg-clear-${fvg.id}`,
-              kind: 'FVG_CLEARED',
+            if (i > fvg.startIndex + 1) {
+              combatEvents.push({
+                id: `fvg-clear-${fvg.id}`,
+                zoneId: fvg.id,
+                kind: 'FVG_CLEARED',
               bias: 'bullish',
               barIndex: i,
               price: fvg.top,
@@ -703,8 +708,9 @@ export function computeSmartMoneyConcepts(
               bottom: fvg.bottom,
               startIndex: fvg.startIndex,
               endIndex: Math.max(i, fvg.endIndex),
-              color: fvg.color,
-            });
+                color: fvg.color,
+              });
+            }
             activeFvgs.splice(fIdx, 1);
           }
         } else {
@@ -717,9 +723,11 @@ export function computeSmartMoneyConcepts(
             fvg.eatenUsd += opposingNotionalUsd(bar, false);
           }
           if (bar.low < fvg.bottom) {
-            combatEvents.push({
-              id: `fvg-clear-${fvg.id}`,
-              kind: 'FVG_CLEARED',
+            if (i > fvg.startIndex + 1) {
+              combatEvents.push({
+                id: `fvg-clear-${fvg.id}`,
+                zoneId: fvg.id,
+                kind: 'FVG_CLEARED',
               bias: 'bearish',
               barIndex: i,
               price: fvg.bottom,
@@ -728,8 +736,9 @@ export function computeSmartMoneyConcepts(
               bottom: fvg.bottom,
               startIndex: fvg.startIndex,
               endIndex: Math.max(i, fvg.endIndex),
-              color: fvg.color,
-            });
+                color: fvg.color,
+              });
+            }
             activeFvgs.splice(fIdx, 1);
           }
         }
@@ -1044,8 +1053,13 @@ export function computeSmartMoneyConcepts(
     const bearMitSrc = config.orderBlockMitigation === 'Close' ? bar.close : bar.high;
     const bullMitSrc = config.orderBlockMitigation === 'Close' ? bar.close : bar.low;
     const stepObList = (list: MutableOrderBlock[], internal: boolean) => {
+      const visibleLimit = Math.max(
+        0,
+        Math.round(internal ? config.internalOrderBlocksSize : config.swingOrderBlocksSize),
+      );
       for (let idx = list.length - 1; idx >= 0; idx--) {
         const ob = list[idx];
+        const isVisibleOnChart = idx < visibleLimit && i > ob.createdAtBar;
         const height = Math.max(1e-9, ob.barHigh - ob.barLow);
         const obColor = isMono
           ? ob.bias === BEARISH
@@ -1069,9 +1083,11 @@ export function computeSmartMoneyConcepts(
             ob.eatenUsd += opposingNotionalUsd(bar, true);
           }
           if (bearMitSrc > ob.barHigh) {
-            combatEvents.push({
-              id: `ob-break-${ob.id}-${i}`,
-              kind: 'OB_BROKEN',
+            if (isVisibleOnChart) {
+              combatEvents.push({
+                id: `ob-break-${ob.id}-${i}`,
+                zoneId: ob.id,
+                kind: 'OB_BROKEN',
               bias: 'bullish',
               barIndex: i,
               price: ob.barHigh,
@@ -1080,10 +1096,12 @@ export function computeSmartMoneyConcepts(
               bottom: ob.barLow,
               startIndex: ob.barIndex,
               endIndex: i,
-              color: obColor,
-            });
+                color: obColor,
+              });
+            }
             list.splice(idx, 1);
           } else if (
+            isVisibleOnChart &&
             bar.high >= ob.barLow &&
             bar.close < ob.barLow &&
             (bar.flow ?? 0) < 0 &&
@@ -1092,6 +1110,7 @@ export function computeSmartMoneyConcepts(
             ob.lastDefendBar = i;
             combatEvents.push({
               id: `ob-defend-${ob.id}-${i}`,
+              zoneId: ob.id,
               kind: 'OB_DEFENDED',
               bias: 'bearish',
               barIndex: i,
@@ -1114,9 +1133,11 @@ export function computeSmartMoneyConcepts(
             ob.eatenUsd += opposingNotionalUsd(bar, false);
           }
           if (bullMitSrc < ob.barLow) {
-            combatEvents.push({
-              id: `ob-break-${ob.id}-${i}`,
-              kind: 'OB_BROKEN',
+            if (isVisibleOnChart) {
+              combatEvents.push({
+                id: `ob-break-${ob.id}-${i}`,
+                zoneId: ob.id,
+                kind: 'OB_BROKEN',
               bias: 'bearish',
               barIndex: i,
               price: ob.barLow,
@@ -1125,10 +1146,12 @@ export function computeSmartMoneyConcepts(
               bottom: ob.barLow,
               startIndex: ob.barIndex,
               endIndex: i,
-              color: obColor,
-            });
+                color: obColor,
+              });
+            }
             list.splice(idx, 1);
           } else if (
+            isVisibleOnChart &&
             bar.low <= ob.barHigh &&
             bar.close > ob.barHigh &&
             (bar.flow ?? 0) > 0 &&
@@ -1137,6 +1160,7 @@ export function computeSmartMoneyConcepts(
             ob.lastDefendBar = i;
             combatEvents.push({
               id: `ob-defend-${ob.id}-${i}`,
+              zoneId: ob.id,
               kind: 'OB_DEFENDED',
               bias: 'bullish',
               barIndex: i,
