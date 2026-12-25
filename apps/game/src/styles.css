@@ -1240,3 +1240,82 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
     min-height: 300px;
   }
 }
+
+
+/* ==========================================================================
+   ADAPTIVE FULL-VIEWPORT LOCK (100dvh) + K-LINE OHLC OVERLAY
+   ========================================================================== */
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.dl-runtime-shell {
+  height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #060911;
+}
+
+.dl-runtime-bar {
+  flex: 0 0 auto;
+}
+
+.arena-shell {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.arena-clock.timer-warn {
+  border-color: rgba(251, 191, 36, 0.7);
+}
+
+.arena-clock.timer-warn strong {
+  color: #fbbf24;
+}
+
+.arena-clock.timer-critical {
+  border-color: rgba(244, 63, 94, 0.85);
+  background: rgba(127, 29, 29, 0.35);
+}
+
+.arena-clock.timer-critical strong {
+  color: #fb7185;
+}
+
+.arena-chart-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.arena-ohlc-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #cbd5e1;
+  background: rgba(6, 9, 17, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  padding: 0.14rem 0.48rem;
+  border-radius: 2px;
+}
+
+@media (max-width: 1024px), (max-height: 640px) {
+  .dl-runtime-shell {
+    height: auto;
+    min-height: 100dvh;
+    overflow: auto;
+  }
+
+  .arena-shell {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+}

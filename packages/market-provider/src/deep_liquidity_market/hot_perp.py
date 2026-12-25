@@ -44,6 +44,9 @@ _MAX_AGE_MS = 5000
 @dataclass(frozen=True, slots=True)
 class _PerpBar:
     ts_ns: int
+    open_price: Decimal
+    high_price: Decimal
+    low_price: Decimal
     price: Decimal
     buy_vol: Decimal
     sell_vol: Decimal
@@ -167,6 +170,9 @@ class HotParquetPerpMarketProvider:
 
         bars: list[_PerpBar] = []
         current_bucket: int | None = None
+        open_price = _ZERO
+        high_price = _ZERO
+        low_price = _ZERO
         last_price = _ZERO
         buy_vol = _ZERO
         sell_vol = _ZERO
@@ -187,6 +193,9 @@ class HotParquetPerpMarketProvider:
                 bars.append(
                     _PerpBar(
                         ts_ns=current_bucket * self._bucket_ns,
+                        open_price=open_price,
+                        high_price=high_price,
+                        low_price=low_price,
                         price=last_price,
                         buy_vol=buy_vol,
                         sell_vol=sell_vol,
@@ -196,8 +205,20 @@ class HotParquetPerpMarketProvider:
                 )
                 if len(bars) >= self._max_bars:
                     break
+                open_price = price_dec
+                high_price = price_dec
+                low_price = price_dec
                 buy_vol = _ZERO
                 sell_vol = _ZERO
+            elif current_bucket is None:
+                open_price = price_dec
+                high_price = price_dec
+                low_price = price_dec
+            else:
+                if price_dec > high_price:
+                    high_price = price_dec
+                if price_dec < low_price:
+                    low_price = price_dec
 
             current_bucket = bucket
             last_price = price_dec
@@ -212,6 +233,9 @@ class HotParquetPerpMarketProvider:
             bars.append(
                 _PerpBar(
                     ts_ns=current_bucket * self._bucket_ns,
+                    open_price=open_price,
+                    high_price=high_price,
+                    low_price=low_price,
                     price=last_price,
                     buy_vol=buy_vol,
                     sell_vol=sell_vol,
@@ -248,6 +272,18 @@ class HotParquetPerpMarketProvider:
         return bars[start:] + bars[: idx + 1]
 
 
+    def _bar_to_candle(self, bar: _PerpBar) -> dict[str, float]:
+        total = bar.buy_vol + bar.sell_vol
+        flow = float((bar.buy_vol - bar.sell_vol) / total) if total > _ZERO else 0.0
+        return {
+            "open": float(bar.open_price),
+            "high": float(bar.high_price),
+            "low": float(bar.low_price),
+            "close": float(bar.price),
+            "flow": max(-1.0, min(1.0, flow)),
+            "volume": float(total),
+        }
+
     def get_recent_bars(self, symbol: str, count: int = 30) -> list[tuple[float, float]]:
         window = self._window_bars(symbol, window=max(1, count))
         out: list[tuple[float, float]] = []
@@ -256,6 +292,16 @@ class HotParquetPerpMarketProvider:
             flow = float((bar.buy_vol - bar.sell_vol) / total) if total > _ZERO else 0.0
             out.append((float(bar.price), max(-1.0, min(1.0, flow))))
         return out
+
+    def get_recent_candles(self, symbol: str, count: int = 48) -> list[dict[str, float]]:
+        window = self._window_bars(symbol, window=max(1, count))
+        return [self._bar_to_candle(bar) for bar in window]
+
+    def get_latest_candle(self, symbol: str) -> dict[str, float] | None:
+        window = self._window_bars(symbol, window=1)
+        if not window:
+            return None
+        return self._bar_to_candle(window[-1])
 
     def _unavailable(self, symbol: str, now: datetime) -> MarketRead:
         return MarketRead(

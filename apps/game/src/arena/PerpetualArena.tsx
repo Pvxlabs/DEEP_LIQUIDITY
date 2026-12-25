@@ -479,63 +479,65 @@ export function PerpetualArena({
 }
 
 function ArenaPriceChart({ round }: { readonly round: ArenaRoundSnapshot }) {
-  const width = 640;
-  const height = 200;
-  const padTop = 30;
-  const padBottom = 26;
+  const width = 720;
+  const height = 280;
+  const padTop = 34;
+  const padBottom = 38;
   const padLeft = 10;
-  const padRight = 76;
+  const padRight = 78;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
   const history = round.history;
-  const prices = history.map((pt) => pt.price);
-  const rawMin = Math.min(...prices);
-  const rawMax = Math.max(...prices);
-  const lastPrice = round.mark_price;
-  const firstPrice = history[0].price;
+  const candles = history.map((pt, idx) => {
+    const prevClose = idx > 0 ? (history[idx - 1].close ?? history[idx - 1].price) : pt.price;
+    const close = pt.close ?? pt.price;
+    const open = pt.open ?? prevClose;
+    const high = pt.high ?? Math.max(open, close);
+    const low = pt.low ?? Math.min(open, close);
+    return {
+      open,
+      high,
+      low,
+      close,
+      flow: pt.flow,
+      volume: pt.volume ?? Math.abs(pt.flow),
+      isBull: close >= open,
+    };
+  });
 
-  // Include entry price in scale so the Entry line is always cleanly visible
-  const scaleValues = [...prices];
+  const rawMin = Math.min(...candles.map((c) => c.low));
+  const rawMax = Math.max(...candles.map((c) => c.high));
+  const lastCandle = candles[candles.length - 1];
+  const lastPrice = round.mark_price;
+  const firstOpen = candles[0].open;
+
+  // Include entry price in vertical scale so the Entry line is always clearly anchored
+  const scaleValues = candles.flatMap((c) => [c.high, c.low]);
   if (round.entry_price !== null) scaleValues.push(round.entry_price);
   const sMin = Math.min(...scaleValues);
   const sMax = Math.max(...scaleValues);
   const spread = sMax - sMin;
-  const padPrice = spread > 0 ? spread * 0.22 : Math.max(0.05, lastPrice * 0.0008);
+  const padPrice = spread > 0 ? spread * 0.18 : Math.max(0.05, lastPrice * 0.0006);
   const minP = sMin - padPrice;
   const maxP = sMax + padPrice;
   const rangeP = Math.max(1e-9, maxP - minP);
 
   const yForPrice = (p: number) => padTop + (1 - (p - minP) / rangeP) * plotH;
-  const clampPct = (y: number) => `${Math.max(8, Math.min(90, (y / height) * 100)).toFixed(2)}%`;
+  const clampPct = (y: number) => `${Math.max(8, Math.min(89, (y / height) * 100)).toFixed(2)}%`;
 
-  const deltaBps = firstPrice > 0 ? ((lastPrice - firstPrice) / firstPrice) * 10000 : 0;
+  const deltaBps = firstOpen > 0 ? ((lastPrice - firstOpen) / firstOpen) * 10000 : 0;
   const isUp = deltaBps >= 0;
-  const strokeColor =
-    round.position_side === 'LONG'
-      ? '#c8ff3d'
-      : round.position_side === 'SHORT'
-        ? '#ff5d45'
-        : isUp
-          ? '#57e3d2'
-          : '#ff5d45';
 
-  const coords = history.map((pt, idx) => ({
-    x: history.length === 1 ? padLeft + plotW : padLeft + (idx / (history.length - 1)) * plotW,
-    y: yForPrice(pt.price),
-    pt,
-  }));
+  const slotCount = Math.max(candles.length, 24);
+  const slotW = plotW / slotCount;
+  const candleW = Math.max(3, Math.min(11, slotW * 0.66));
+  const startOffset = (slotCount - candles.length) * slotW;
+  const maxVol = Math.max(1e-6, ...candles.map((c) => c.volume));
+  const volBaseY = height - 6;
+  const volMaxH = 26;
 
-  const polylinePoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-  const areaPath =
-    coords.length > 1
-      ? `M ${coords[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} ` +
-        coords.map((c) => `L ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ') +
-        ` L ${coords[coords.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`
-      : '';
-
-  const latest = coords[coords.length - 1];
-  const barWidth = Math.max(3, Math.min(10, plotW / Math.max(12, history.length) - 2));
+  const latestY = yForPrice(lastPrice);
   const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
   const tpY =
     round.target_price !== null && round.target_price >= minP && round.target_price <= maxP
@@ -551,11 +553,16 @@ function ArenaPriceChart({ round }: { readonly round: ArenaRoundSnapshot }) {
   return (
     <div className="market-chart-wrap arena-chart-wrap" data-testid="arena-price-chart">
       <div className="market-chart-overlay">
-        <span className="market-chart-tag">
-          {`${round.symbol} PERP · ${round.position_side === 'FLAT' ? 'FLAT' : `${round.position_side} ${round.effective_leverage}x`}`}
-        </span>
+        <div className="arena-chart-title-group">
+          <span className="market-chart-tag">
+            {`${round.symbol} PERP K-LINE · ${round.position_side === 'FLAT' ? 'FLAT' : `${round.position_side} ${round.effective_leverage}x`}`}
+          </span>
+          <span className="arena-ohlc-readout">
+            {`O ${fmtPrice(lastCandle.open)} · H ${fmtPrice(lastCandle.high)} · L ${fmtPrice(lastCandle.low)} · C ${fmtPrice(lastCandle.close)}`}
+          </span>
+        </div>
         <span className={`market-chart-delta ${isUp ? 'delta-up' : 'delta-down'}`}>
-          {`${isUp ? '+' : ''}${deltaBps.toFixed(1)} bps · ${history.length} TICKS`}
+          {`${isUp ? '+' : ''}${deltaBps.toFixed(1)} bps · ${candles.length} BARS`}
         </span>
       </div>
 
@@ -582,78 +589,99 @@ function ArenaPriceChart({ round }: { readonly round: ArenaRoundSnapshot }) {
       )}
 
       <span
-        className={`market-chart-live-price ${isUp ? 'delta-up' : 'delta-down'}`}
-        style={{ top: clampPct(latest.y) }}
+        className={`market-chart-live-price ${lastCandle.isBull ? 'delta-up' : 'delta-down'}`}
+        style={{ top: clampPct(latestY) }}
       >
         {fmtPrice(lastPrice)}
       </span>
 
       <svg
-        className="market-chart-svg"
+        className="market-chart-svg arena-price-chart"
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
         role="img"
-        aria-label={`${round.symbol} perpetual live chart`}
+        aria-label={`${round.symbol} perpetual live candlestick chart`}
       >
-        <defs>
-          <linearGradient id="arenaAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
+        {/* Horizontal price grid */}
+        <line x1={padLeft} y1={padTop} x2={padLeft + plotW} y2={padTop} stroke="rgba(148,163,184,0.12)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+        <line x1={padLeft} y1={padTop + plotH * 0.5} x2={padLeft + plotW} y2={padTop + plotH * 0.5} stroke="rgba(148,163,184,0.08)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
+        <line x1={padLeft} y1={padTop + plotH} x2={padLeft + plotW} y2={padTop + plotH} stroke="rgba(148,163,184,0.12)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
 
-        <line x1={padLeft} y1={padTop} x2={padLeft + plotW} y2={padTop} stroke="rgba(233,231,222,0.1)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
-        <line x1={padLeft} y1={padTop + plotH / 2} x2={padLeft + plotW} y2={padTop + plotH / 2} stroke="rgba(233,231,222,0.07)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
-        <line x1={padLeft} y1={padTop + plotH} x2={padLeft + plotW} y2={padTop + plotH} stroke="rgba(233,231,222,0.1)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
-
+        {/* Position reference levels */}
         {entryY !== null && (
-          <line x1={padLeft} y1={entryY} x2={padLeft + plotW} y2={entryY} stroke="#e9e7de" strokeWidth="1.5" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+          <line x1={padLeft} y1={entryY} x2={padLeft + plotW} y2={entryY} stroke="#f8fafc" strokeWidth="1.4" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
         )}
         {tpY !== null && (
-          <line x1={padLeft} y1={tpY} x2={padLeft + plotW} y2={tpY} stroke="#c8ff3d" strokeWidth="1.5" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+          <line x1={padLeft} y1={tpY} x2={padLeft + plotW} y2={tpY} stroke="#b7ff3c" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
         )}
         {liqY !== null && (
-          <line x1={padLeft} y1={liqY} x2={padLeft + plotW} y2={liqY} stroke="#ff5d45" strokeWidth="1.5" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+          <line x1={padLeft} y1={liqY} x2={padLeft + plotW} y2={liqY} stroke="#fb7185" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
         )}
 
-        {coords.map((c, idx) => {
-          const barH = Math.max(2, Math.abs(c.pt.flow) * 20);
-          const barY = height - 4 - barH;
+        {/* Live mark price dashed guideline */}
+        <line
+          x1={padLeft}
+          y1={latestY}
+          x2={padLeft + plotW}
+          y2={latestY}
+          stroke={lastCandle.isBull ? 'rgba(74,222,128,0.55)' : 'rgba(251,113,133,0.55)'}
+          strokeWidth="1"
+          strokeDasharray="2 3"
+          vectorEffect="non-scaling-stroke"
+        />
+
+        {/* Bottom Volume / Orderflow Histogram */}
+        {candles.map((c, idx) => {
+          const cx = padLeft + startOffset + (idx + 0.5) * slotW;
+          const vh = Math.max(2, (c.volume / maxVol) * volMaxH);
+          const color = c.flow >= 0 ? 'rgba(34,197,94,0.34)' : 'rgba(239,68,68,0.34)';
           return (
             <rect
-              key={`${c.pt.timestamp}-${idx}`}
-              x={c.x - barWidth / 2}
-              y={barY}
-              width={barWidth}
-              height={barH}
-              fill={c.pt.flow >= 0 ? 'rgba(200, 255, 61, 0.34)' : 'rgba(255, 93, 69, 0.34)'}
+              key={`v-${idx}`}
+              x={(cx - candleW / 2).toFixed(1)}
+              y={(volBaseY - vh).toFixed(1)}
+              width={candleW.toFixed(1)}
+              height={vh.toFixed(1)}
+              fill={color}
             />
           );
         })}
 
-        {areaPath && <path d={areaPath} fill="url(#arenaAreaGrad)" />}
-        {coords.length > 1 && (
-          <polyline
-            fill="none"
-            stroke={strokeColor}
-            strokeWidth="2"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-            points={polylinePoints}
-          />
-        )}
-
-        <line
-          x1={padLeft}
-          y1={latest.y}
-          x2={padLeft + plotW}
-          y2={latest.y}
-          stroke={strokeColor}
-          strokeOpacity="0.45"
-          strokeDasharray="2 3"
-          vectorEffect="non-scaling-stroke"
-        />
+        {/* OHLC Candlesticks (Wicks + Bodies) */}
+        {candles.map((c, idx) => {
+          const cx = padLeft + startOffset + (idx + 0.5) * slotW;
+          const yHigh = yForPrice(c.high);
+          const yLow = yForPrice(c.low);
+          const yOpen = yForPrice(c.open);
+          const yClose = yForPrice(c.close);
+          const bodyTop = Math.min(yOpen, yClose);
+          const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
+          const wickColor = c.isBull ? '#4ade80' : '#fb7185';
+          const fillColor = c.isBull ? '#22c55e' : '#ef4444';
+          return (
+            <g key={`k-${idx}`} data-candle={c.isBull ? 'bull' : 'bear'}>
+              <line
+                x1={cx.toFixed(1)}
+                y1={yHigh.toFixed(1)}
+                x2={cx.toFixed(1)}
+                y2={yLow.toFixed(1)}
+                stroke={wickColor}
+                strokeWidth="1.25"
+                vectorEffect="non-scaling-stroke"
+              />
+              <rect
+                x={(cx - candleW / 2).toFixed(1)}
+                y={bodyTop.toFixed(1)}
+                width={candleW.toFixed(1)}
+                height={bodyH.toFixed(1)}
+                fill={fillColor}
+                stroke={wickColor}
+                strokeWidth="0.6"
+                rx="0.5"
+              />
+            </g>
+          );
+        })}
       </svg>
     </div>
   );

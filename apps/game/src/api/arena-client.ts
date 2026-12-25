@@ -23,7 +23,12 @@ export interface ArenaSkillSnapshot {
 
 export interface ArenaTickPoint {
   readonly price: number;
+  readonly open?: number;
+  readonly high?: number;
+  readonly low?: number;
+  readonly close?: number;
   readonly flow: number;
+  readonly volume?: number;
   readonly timestamp: string;
 }
 
