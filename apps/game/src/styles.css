@@ -55,7 +55,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .top-rail, .tactical-assist, .session-strip, .game-workspace, .score-display, .transport-error { position: relative; z-index: 1; }
 .top-rail { display: grid; grid-template-columns: minmax(230px, 1fr) 1fr auto; min-height: 40px; color: #070a0b; background: #e9e7de; border-bottom: 1px solid #070a0b; }
 .brand { display: flex; align-items: center; gap: 11px; padding: 0 14px; font-size: 17px; font-weight: 900; }
-.brand-mark { display: inline-block; width: 22px; height: 22px; flex-shrink: 0; background: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%227.5%22%20fill=%22none%22%20stroke=%22%23e9e7de%22%20stroke-width=%221.6%22/%3E%3Cg%20stroke=%22%23c8ff3d%22%20stroke-width=%221.75%22%20stroke-linecap=%22square%22%3E%3Cline%20x1=%2212%22%20y1=%221.5%22%20x2=%2212%22%20y2=%227.2%22/%3E%3Cline%20x1=%2212%22%20y1=%2216.8%22%20x2=%2212%22%20y2=%2222.5%22/%3E%3Cline%20x1=%221.5%22%20y1=%2212%22%20x2=%227.2%22%20y2=%2212%22/%3E%3Cline%20x1=%2216.8%22%20y1=%2212%22%20x2=%2222.5%22%20y2=%2212%22/%3E%3C/g%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%221.8%22%20fill=%22%23c8ff3d%22/%3E%3C/svg%3E") center / contain no-repeat; }
+.brand-mark { display: inline-block; width: 24px; height: 24px; flex-shrink: 0; background: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2024%2024%22%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%2210.2%22%20fill=%22none%22%20stroke=%22%23c8ff3d%22%20stroke-width=%222.1%22/%3E%3Ccircle%20cx=%2212%22%20cy=%2212%22%20r=%225.9%22%20fill=%22none%22%20stroke=%22%23c8ff3d%22%20stroke-width=%221.1%22%20opacity=%220.65%22/%3E%3Cg%20stroke=%22%23c8ff3d%22%20stroke-width=%222.2%22%20stroke-linecap=%22butt%22%3E%3Cline%20x1=%2212%22%20y1=%221.8%22%20x2=%2212%22%20y2=%227.6%22/%3E%3Cline%20x1=%2212%22%20y1=%2216.4%22%20x2=%2212%22%20y2=%2222.2%22/%3E%3Cline%20x1=%221.8%22%20y1=%2212%22%20x2=%227.6%22%20y2=%2212%22/%3E%3Cline%20x1=%2216.4%22%20y1=%2212%22%20x2=%2222.2%22%20y2=%2212%22/%3E%3C/g%3E%3Cg%20stroke=%22%23c8ff3d%22%20stroke-width=%221.8%22%20stroke-linecap=%22square%22%3E%3Cline%20x1=%229.8%22%20y1=%229.8%22%20x2=%2214.2%22%20y2=%2214.2%22/%3E%3Cline%20x1=%2214.2%22%20y1=%229.8%22%20x2=%229.8%22%20y2=%2214.2%22/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
 .rail-statement, .rail-status { display: flex; align-items: center; padding: 0 14px; border-left: 1px solid #070a0b; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-weight: 800; }
 .rail-status { background: #c8ff3d; font-size: 9px; }
 .rail-status::before { width: 7px; height: 7px; margin-right: 8px; content: ''; background: #070a0b; animation: terminal-blink 1.3s steps(1) infinite; }
@@ -888,8 +888,8 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-topbar .brand-mark {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
 }
 
 .arena-rule-strip {
