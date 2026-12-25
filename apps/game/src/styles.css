@@ -1922,12 +1922,14 @@ body,
 }
 
 .sniper-reticle.reticle-locked-long,
-.sniper-reticle.reticle-long {
+.sniper-reticle.reticle-long,
+.sniper-reticle.reticle-strike-long {
   --reticle-color: #c8ff3d;
 }
 
 .sniper-reticle.reticle-locked-short,
-.sniper-reticle.reticle-short {
+.sniper-reticle.reticle-short,
+.sniper-reticle.reticle-strike-short {
   --reticle-color: #ff5d45;
 }
 
@@ -2230,4 +2232,118 @@ body,
 
 .control-vol-strip.vol-spike .control-vol-badge {
   color: #ff5d45;
+}
+
+/* 4-Lamp Fire-Control Confluence Strip & Exit Risk Highlights */
+.control-confluence-strip {
+  margin-top: 6px;
+  padding: 6px 9px;
+  background: #0a0e10;
+  border: 1px solid #323b3f;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.conf-lamps {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.conf-lamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #545e62;
+}
+
+.conf-lamp i {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  background: #323b3f;
+}
+
+.conf-lamp.is-on.tone-long {
+  color: #c8ff3d;
+}
+
+.conf-lamp.is-on.tone-long i {
+  background: #c8ff3d;
+}
+
+.conf-lamp.is-on.tone-short {
+  color: #ff5d45;
+}
+
+.conf-lamp.is-on.tone-short i {
+  background: #ff5d45;
+}
+
+.conf-lamp.is-on.tone-neutral {
+  color: #ffd74a;
+}
+
+.conf-lamp.is-on.tone-neutral i {
+  background: #ffd74a;
+}
+
+.conf-verdict {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #899194;
+  white-space: nowrap;
+}
+
+.control-confluence-strip.is-long {
+  border-color: rgba(200, 255, 61, 0.55);
+}
+
+.control-confluence-strip.is-long .conf-verdict {
+  color: #c8ff3d;
+}
+
+.control-confluence-strip.is-short {
+  border-color: rgba(255, 93, 69, 0.6);
+}
+
+.control-confluence-strip.is-short .conf-verdict {
+  color: #ff5d45;
+}
+
+.primary-command.command-exfil.is-cut-alert {
+  border-color: #ff5d45 !important;
+  background: rgba(38, 13, 11, 0.96) !important;
+  color: #ff5d45 !important;
+}
+
+.primary-command.command-exfil.is-cut-alert small {
+  color: #ff5d45 !important;
+}
+
+.primary-command.command-exfil.is-tp-alert {
+  border-color: #c8ff3d !important;
+  background: rgba(16, 26, 11, 0.96) !important;
+  color: #c8ff3d !important;
+}
+
+.primary-command.command-exfil.is-tp-alert small {
+  color: #c8ff3d !important;
+}
+
+.protocol-button.is-lock-rec {
+  border-color: #c8ff3d !important;
+  background: rgba(16, 26, 11, 0.96) !important;
+}
+
+.protocol-button.is-lock-rec small {
+  color: #c8ff3d !important;
 }

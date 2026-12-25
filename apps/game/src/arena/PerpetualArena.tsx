@@ -7,6 +7,7 @@ import {
   type ArenaRoundSnapshot,
 } from '../api/arena-client.ts';
 import { arenaSfx } from './arena-sfx.ts';
+import { computeFireControl } from './fire-control.ts';
 import { OpenMarketChart } from './OpenMarketChart.tsx';
 import './openmarket-arena.css';
 
@@ -292,53 +293,10 @@ export function PerpetualArena({
 
   const isRunning = round?.status === 'RUNNING';
 
-  const telemetry15s = useMemo(() => {
-    const history = round?.history ?? [];
-    const win = history.slice(-15);
-    if (win.length === 0) {
-      return {
-        delta15s: 0,
-        deltaLabel: 'BALANCED',
-        vol15sBps: 0,
-        volRegime: 'CALM' as 'CALM' | 'ACTIVE' | 'SPIKE',
-        volHint: '200x SNIPE',
-      };
-    }
-    let weightedFlow = 0;
-    let totalVol = 0;
-    let winHigh = -Infinity;
-    let winLow = Infinity;
-    for (const pt of win) {
-      const vol = Math.max(0.05, pt.volume ?? Math.abs(pt.flow) * 10);
-      weightedFlow += pt.flow * vol;
-      totalVol += vol;
-      const hi = pt.high ?? pt.price;
-      const lo = pt.low ?? pt.price;
-      if (hi > winHigh) winHigh = hi;
-      if (lo < winLow) winLow = lo;
-    }
-    const delta15s = totalVol > 0 ? weightedFlow / totalVol : (round?.flow ?? 0);
-    const deltaLabel = delta15s >= 0.12 ? 'BUY TREND' : delta15s <= -0.12 ? 'SELL TREND' : 'BALANCED';
-    const refPrice = round?.mark_price || win[win.length - 1].price;
-    const vol15sBps = refPrice > 0 && Number.isFinite(winHigh) && Number.isFinite(winLow)
-      ? ((winHigh - winLow) / refPrice) * 10000
-      : 0;
-    const activeLev = round?.effective_leverage ?? leverageChoice;
-    const liqDistBps = activeLev > 0 ? 10000 / activeLev : 100;
-    const volRegime: 'CALM' | 'ACTIVE' | 'SPIKE' =
-      vol15sBps >= 25 || vol15sBps >= liqDistBps * 0.35
-        ? 'SPIKE'
-        : vol15sBps >= 10
-          ? 'ACTIVE'
-          : 'CALM';
-    const volHint =
-      volRegime === 'SPIKE'
-        ? '50x / AEGIS'
-        : volRegime === 'ACTIVE'
-          ? '100x OPTIMAL'
-          : '200x SNIPE';
-    return { delta15s, deltaLabel, vol15sBps, volRegime, volHint };
-  }, [round?.history, round?.flow, round?.mark_price, round?.effective_leverage, leverageChoice]);
+  const fireControl = useMemo(
+    () => computeFireControl(round, leverageChoice),
+    [round, leverageChoice],
+  );
   const margin = round?.initial_margin ?? marginChoice;
   const winEquity = margin * 2;
   const equity = round?.equity ?? margin;
@@ -485,12 +443,12 @@ export function PerpetualArena({
               </div>
               <div className="arena-mh-telemetry arena-mh-flow">
                 <span className="arena-mh-kicker">DELTA // 15S · 1S</span>
-                <strong className={telemetry15s.delta15s >= 0 ? 'txt-up' : 'txt-down'}>
-                  {round ? `${telemetry15s.delta15s >= 0 ? '+' : ''}${(telemetry15s.delta15s * 100).toFixed(1)}%` : '--'}
+                <strong className={fireControl.delta15s >= 0 ? 'txt-up' : 'txt-down'}>
+                  {round ? `${fireControl.delta15s >= 0 ? '+' : ''}${(fireControl.delta15s * 100).toFixed(1)}%` : '--'}
                 </strong>
-                <small className={telemetry15s.delta15s >= 0.12 ? 'txt-up' : telemetry15s.delta15s <= -0.12 ? 'txt-down' : ''}>
+                <small className={fireControl.delta15s >= 0.12 ? 'txt-up' : fireControl.delta15s <= -0.12 ? 'txt-down' : ''}>
                   {round
-                    ? `1S ${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(0)}% · ${telemetry15s.deltaLabel}`
+                    ? `1S ${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(0)}% · ${fireControl.deltaLabel}`
                     : 'BITGET PERP'}
                 </small>
               </div>
@@ -498,7 +456,7 @@ export function PerpetualArena({
 
             <div className={`arena-chart-stage${laserShot ? ' is-recoil' : ''}`}>
               {round && round.history.length > 0 ? (
-                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} />
+                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} fireControl={fireControl} />
               ) : (
                 <div className="arena-chart-empty">
                   {accessToken ? (
@@ -647,7 +605,13 @@ export function PerpetualArena({
 
             <button
               type="button"
-              className="primary-command command-exfil"
+              className={`primary-command command-exfil${
+                fireControl.exitAlert?.type === 'CUT_LOSS'
+                  ? ' is-cut-alert'
+                  : fireControl.exitAlert?.type === 'TAKE_PROFIT'
+                    ? ' is-tp-alert'
+                    : ''
+              }`}
               disabled={!isRunning || side === 'FLAT' || busyAction !== null}
               onClick={() => void sendAction('CLOSE')}
             >
@@ -658,7 +622,11 @@ export function PerpetualArena({
                     ? 'CLOSE // FLAT'
                     : `CLOSE // ${fmtSignedUsd(round?.unrealized_pnl ?? 0)}`}
                 </strong>
-                <small>LOCK UNREALIZED PnL TO MARGIN</small>
+                <small>
+                  {fireControl.exitAlert
+                    ? `${fireControl.exitAlert.label} · ${fireControl.exitAlert.sub}`
+                    : 'LOCK UNREALIZED PnL TO MARGIN'}
+                </small>
               </span>
             </button>
           </div>
@@ -682,18 +650,54 @@ export function PerpetualArena({
                 </strong>
               </div>
             </div>
-            <div className={`control-vol-strip vol-${telemetry15s.volRegime.toLowerCase()}`}>
+            <div className={`control-vol-strip vol-${fireControl.volRegime.toLowerCase()}`}>
               <div className="control-vol-left">
                 <span className="control-vol-kicker">VOL // 15S</span>
-                <strong>{round ? `${telemetry15s.vol15sBps.toFixed(1)} bps` : '--'}</strong>
+                <strong>{round ? `${fireControl.vol15sBps.toFixed(1)} bps` : '--'}</strong>
               </div>
               <div className="control-vol-right">
                 <span className="control-vol-badge">
                   <i className="control-vol-lamp" aria-hidden="true" />
-                  {telemetry15s.volRegime}
+                  {fireControl.volRegime}
                 </span>
-                <small>{telemetry15s.volHint}</small>
+                <small>{fireControl.volHint}</small>
               </div>
+            </div>
+            <div
+              className={`control-confluence-strip ${
+                fireControl.exitAlert
+                  ? fireControl.exitAlert.type === 'CUT_LOSS'
+                    ? 'is-short'
+                    : 'is-long'
+                  : fireControl.strikeAction === 'STRIKE_LONG'
+                    ? 'is-long'
+                    : fireControl.strikeAction === 'STRIKE_SHORT'
+                      ? 'is-short'
+                      : 'is-wait'
+              }`}
+            >
+              <div className="conf-lamps">
+                {fireControl.lamps.map((lamp) => (
+                  <span
+                    key={lamp.key}
+                    className={`conf-lamp${lamp.active ? ` is-on tone-${lamp.tone}` : ''}`}
+                  >
+                    <i aria-hidden="true" />
+                    {lamp.key}
+                  </span>
+                ))}
+              </div>
+              <strong className="conf-verdict">
+                {fireControl.exitAlert
+                  ? fireControl.exitAlert.label
+                  : fireControl.strikeAction === 'STRIKE_LONG'
+                    ? `LONG ${fireControl.score}/4`
+                    : fireControl.strikeAction === 'STRIKE_SHORT'
+                      ? `SHORT ${fireControl.score}/4`
+                      : fireControl.strikeAction === 'HOLD_FIRE'
+                        ? 'HOLD FIRE'
+                        : `WAIT ${fireControl.score}/4`}
+              </strong>
             </div>
           </section>
 
@@ -717,7 +721,9 @@ export function PerpetualArena({
                   <button
                     key={skill.code}
                     type="button"
-                    className="protocol-button"
+                    className={`protocol-button${
+                      skill.code === 'LOCK' && fireControl.exitAlert?.recommendLock ? ' is-lock-rec' : ''
+                    }`}
                     data-availability={skill.status}
                     disabled={!clickable}
                     onClick={() => void sendAction(skill.code)}

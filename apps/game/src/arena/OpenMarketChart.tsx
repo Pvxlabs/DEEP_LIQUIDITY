@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { ArenaRoundSnapshot } from '../api/arena-client.ts';
+import type { FireControlTelemetry } from './fire-control.ts';
 
 export interface HitCalloutItem {
   readonly id: number;
@@ -26,10 +27,12 @@ export function OpenMarketChart({
   round,
   laserShot,
   hitCallouts,
+  fireControl,
 }: {
   readonly round: ArenaRoundSnapshot;
   readonly laserShot: { readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null;
   readonly hitCallouts: readonly HitCalloutItem[];
+  readonly fireControl?: FireControlTelemetry;
 }) {
   // Pure plot coordinate space (right price axis & bottom time axis are native HTML so text NEVER distorts)
   const plotW = 900;
@@ -168,10 +171,18 @@ export function OpenMarketChart({
     laserShot !== null
       ? `reticle-fire reticle-${laserShot.side.toLowerCase()}`
       : round.position_side === 'LONG'
-        ? 'reticle-locked-long'
-        : round.position_side === 'SHORT'
+        ? fireControl?.exitAlert?.type === 'CUT_LOSS'
           ? 'reticle-locked-short'
-          : 'reticle-aiming';
+          : 'reticle-locked-long'
+        : round.position_side === 'SHORT'
+          ? fireControl?.exitAlert?.type === 'TAKE_PROFIT'
+            ? 'reticle-locked-long'
+            : 'reticle-locked-short'
+          : fireControl?.strikeAction === 'STRIKE_LONG'
+            ? 'reticle-strike-long'
+            : fireControl?.strikeAction === 'STRIKE_SHORT'
+              ? 'reticle-strike-short'
+              : 'reticle-aiming';
   const beamColor =
     laserShot?.side === 'LONG'
       ? '#c8ff3d'
@@ -277,8 +288,10 @@ export function OpenMarketChart({
             {laserShot
               ? 'FIRE!'
               : round.position_side === 'FLAT'
-                ? 'AIM // READY'
-                : `LOCK // ${round.position_side}`}
+                ? (fireControl?.reticleLabel ?? 'AIM // READY')
+                : fireControl?.exitAlert
+                  ? fireControl.exitAlert.label
+                  : `LOCK // ${round.position_side}`}
           </span>
           {laserShot && <span key={laserShot.id} className="sniper-shockwave" />}
         </div>
