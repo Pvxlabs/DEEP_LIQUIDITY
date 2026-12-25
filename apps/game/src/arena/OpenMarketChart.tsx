@@ -9,6 +9,16 @@ import {
   type SmcConfig,
   type SmcLineStyle,
 } from './smart-money-concepts.ts';
+import {
+  CUSTOM_INDICATOR_COLORS,
+  DEFAULT_CUSTOM_INDICATORS,
+  evaluateCustomIndicator,
+  formatCustomIndicatorLabel,
+  loadCustomIndicators,
+  saveCustomIndicators,
+  type CustomIndicatorKind,
+  type CustomIndicatorSpec,
+} from './custom-indicators.ts';
 
 function fmtNotionalUsd(usd: number): string {
   const abs = Math.max(0, usd);
@@ -288,6 +298,12 @@ export function OpenMarketChart({
   readonly smcConfig?: SmcConfig;
 }) {
   const [indicators, setIndicators] = useState<ChartIndicatorsState>(() => readStoredIndicators());
+  const [customIndicators, setCustomIndicators] = useState<CustomIndicatorSpec[]>(() =>
+    loadCustomIndicators(),
+  );
+  const [newIndKind, setNewIndKind] = useState<CustomIndicatorKind>('EMA');
+  const [newIndPeriod, setNewIndPeriod] = useState<string>('14');
+  const [newIndColor, setNewIndColor] = useState<string>(CUSTOM_INDICATOR_COLORS[0]);
   const [fallbackSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
   const smcConfig = externalSmcConfig ?? fallbackSmcConfig;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -311,6 +327,46 @@ export function OpenMarketChart({
       }
       return next;
     });
+  };
+
+  const toggleCustomIndicator = (id: string) => {
+    setCustomIndicators((prev) => {
+      const next = prev.map((item) =>
+        item.id === id ? { ...item, enabled: !item.enabled } : item,
+      );
+      saveCustomIndicators(next);
+      return next;
+    });
+  };
+
+  const removeCustomIndicator = (id: string) => {
+    setCustomIndicators((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      saveCustomIndicators(next);
+      return next;
+    });
+  };
+
+  const addCustomIndicator = () => {
+    const parsed = Number.parseInt(newIndPeriod, 10);
+    const period = Number.isFinite(parsed) ? Math.max(2, Math.min(200, parsed)) : 14;
+    const spec: CustomIndicatorSpec = {
+      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      kind: newIndKind,
+      period,
+      mult: newIndKind === 'BBANDS' ? 2.0 : undefined,
+      color: newIndColor,
+      enabled: true,
+    };
+    setCustomIndicators((prev) => {
+      const next = [...prev, spec];
+      saveCustomIndicators(next);
+      return next;
+    });
+    const nextColorIdx =
+      (CUSTOM_INDICATOR_COLORS.indexOf(newIndColor as (typeof CUSTOM_INDICATOR_COLORS)[number]) + 1) %
+      CUSTOM_INDICATOR_COLORS.length;
+    setNewIndColor(CUSTOM_INDICATOR_COLORS[nextColorIdx]);
   };
 
   useEffect(() => {
@@ -566,6 +622,37 @@ export function OpenMarketChart({
   const latestVwap = vwapPoints[vwapPoints.length - 1]?.vwap ?? lastPrice;
   const vwapDiffBps = latestVwap > 0 ? ((lastPrice - latestVwap) / latestVwap) * 10000 : 0;
 
+  const evaluatedCustomIndicators = useMemo(
+    () => customIndicators.map((spec) => evaluateCustomIndicator(spec, allCandles, visibleStart)),
+    [allCandles, customIndicators, visibleStart],
+  );
+  const activeCustomCount = customIndicators.filter((c) => c.enabled).length;
+  const buildSeriesPath = (series: readonly (number | null)[] | undefined): string => {
+    if (!series) return '';
+    let d = '';
+    let penDown = false;
+    for (let idx = 0; idx < candles.length; idx++) {
+      const v = series[idx];
+      if (v === null || v === undefined || !Number.isFinite(v)) {
+        penDown = false;
+        continue;
+      }
+      const x = startOffset + (idx + 0.5) * slotW;
+      const y = yForPrice(v);
+      d += `${penDown ? ' L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
+      penDown = true;
+    }
+    return d.trim();
+  };
+  const customIndicatorOverlays = evaluatedCustomIndicators
+    .filter((ev) => ev.spec.enabled)
+    .map((ev) => ({
+      ev,
+      midPath: buildSeriesPath(ev.mid),
+      upperPath: buildSeriesPath(ev.upper),
+      lowerPath: buildSeriesPath(ev.lower),
+    }));
+
   // Cumulative Volume Delta (CVD) + 14-bar EMA Baseline for OpenMarket-style sub-pane
   const cvdH = 120;
   const cvdPadTop = 14;
@@ -800,7 +887,7 @@ export function OpenMarketChart({
               onClick={() => setMenuOpen((prev) => !prev)}
             >
               <span>INDICATORS</span>
-              <b>{activeIndicatorCount}/{INDICATOR_META.length}</b>
+              <b>{activeIndicatorCount + activeCustomCount}/{INDICATOR_META.length + customIndicators.length}</b>
             </button>
           </div>
           {menuOpen && (
@@ -847,6 +934,108 @@ export function OpenMarketChart({
                   </button>
                 );
               })}
+
+              <div className="om-ind-custom-section" data-testid="custom-indicators-section">
+                <div className="om-ind-popover-head om-ind-custom-head">
+                  <span>CUSTOM INDICATORS</span>
+                  <button
+                    type="button"
+                    className="om-ind-reset"
+                    onClick={() => {
+                      const next = [...DEFAULT_CUSTOM_INDICATORS];
+                      setCustomIndicators(next);
+                      saveCustomIndicators(next);
+                    }}
+                  >
+                    RESET
+                  </button>
+                </div>
+
+                <div className="om-ind-custom-builder">
+                  <select
+                    aria-label="Indicator Type"
+                    className="om-ind-custom-select"
+                    data-testid="custom-ind-kind"
+                    value={newIndKind}
+                    onChange={(e) => setNewIndKind(e.target.value as CustomIndicatorKind)}
+                  >
+                    <option value="EMA">EMA</option>
+                    <option value="SMA">SMA</option>
+                    <option value="BBANDS">BBANDS</option>
+                    <option value="DONCHIAN">DONCHIAN</option>
+                  </select>
+                  <input
+                    aria-label="Indicator Period"
+                    type="number"
+                    min={2}
+                    max={200}
+                    className="om-ind-custom-period"
+                    data-testid="custom-ind-period"
+                    value={newIndPeriod}
+                    onChange={(e) => setNewIndPeriod(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="om-ind-custom-add"
+                    data-testid="custom-ind-add"
+                    onClick={addCustomIndicator}
+                  >
+                    + ADD
+                  </button>
+                </div>
+
+                <div className="om-ind-custom-colors" role="radiogroup" aria-label="Indicator Color">
+                  {CUSTOM_INDICATOR_COLORS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`om-ind-color-dot${newIndColor === hex ? ' is-selected' : ''}`}
+                      style={{ backgroundColor: hex }}
+                      aria-label={`Color ${hex}`}
+                      aria-checked={newIndColor === hex}
+                      onClick={() => setNewIndColor(hex)}
+                    />
+                  ))}
+                </div>
+
+                <div className="om-ind-custom-list">
+                  {evaluatedCustomIndicators.map((ev) => {
+                    const { spec, label, latestMid } = ev;
+                    return (
+                      <div
+                        key={spec.id}
+                        className={`om-ind-custom-row${spec.enabled ? ' is-on' : ''}`}
+                        data-testid={`custom-ind-row-${spec.id}`}
+                      >
+                        <button
+                          type="button"
+                          className="om-ind-custom-toggle"
+                          onClick={() => toggleCustomIndicator(spec.id)}
+                        >
+                          <span className="om-ind-custom-swatch" style={{ backgroundColor: spec.color }} />
+                          <span className="om-ind-custom-label">
+                            <strong>{label}</strong>
+                            {spec.enabled && latestMid !== null && (
+                              <small>${latestMid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</small>
+                            )}
+                          </span>
+                          <span className={`om-ind-switch${spec.enabled ? ' is-on' : ''}`}>
+                            {spec.enabled ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="om-ind-custom-del"
+                          aria-label={`Remove ${formatCustomIndicatorLabel(spec)}`}
+                          onClick={() => removeCustomIndicator(spec.id)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -1509,6 +1698,47 @@ export function OpenMarketChart({
               strokeDasharray="4 3"
               vectorEffect="non-scaling-stroke"
             />
+          )}
+
+          {customIndicatorOverlays.length > 0 && (
+            <g className="om-custom-indicators-layer" data-testid="custom-indicators-svg">
+              {customIndicatorOverlays.map(({ ev, midPath, upperPath, lowerPath }) => (
+                <g key={ev.spec.id}>
+                  {upperPath && (
+                    <path
+                      d={upperPath}
+                      fill="none"
+                      stroke={ev.spec.color}
+                      strokeWidth="1.1"
+                      strokeOpacity="0.56"
+                      strokeDasharray="3 3"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                  {lowerPath && (
+                    <path
+                      d={lowerPath}
+                      fill="none"
+                      stroke={ev.spec.color}
+                      strokeWidth="1.1"
+                      strokeOpacity="0.56"
+                      strokeDasharray="3 3"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                  {midPath && (
+                    <path
+                      d={midPath}
+                      fill="none"
+                      stroke={ev.spec.color}
+                      strokeWidth={ev.spec.kind === 'BBANDS' || ev.spec.kind === 'DONCHIAN' ? '1.2' : '1.45'}
+                      strokeOpacity="0.9"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                </g>
+              ))}
+            </g>
           )}
 
           {entryY !== null && (

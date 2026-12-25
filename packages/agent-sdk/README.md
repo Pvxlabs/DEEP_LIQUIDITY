@@ -1,47 +1,71 @@
-# SNIPED — Dual-Speed AI Agent Stack (`S2 MCP` + `S1 Orion-MicroFM v0.4`)
+# SNIPED Open Agent SDK
 
-Architecture for running **Gemini Desktop / Claude / Loop** as the macro **System 2 Strategic Commander** alongside **Orion-MicroFM v0.4 (`best_hotpath_v04.omfm`, AVX2 8-channel readout)** as the sub-millisecond **System 1 Hot-Path Executor** on P620, while monitoring or co-piloting live in the Web Terminal from iMac or MacBook Air.
+Build your own trading bot, plug in custom indicators, or connect any LLM Agent (Claude / Gemini / OpenAI via MCP) to **SNIPED** — while keeping full manual control at any time.
 
-## 1. Mint Your 30-Day Arena Agent Key (`dl_ak_...`)
-1. Open the SNIPED Web Terminal (`http://100.77.218.95:5173`) and log in.
-2. Click **`MENU`** (top-right hamburger) -> **`AI Agent & MCP`** -> **`MINT 30D KEY`**.
-3. Copy `dl_ak_...` (or store in `~/.config/sniped/agent.json` with `chmod 600`; both `server.py` and `arena_microfm_runner.py` auto-discover `~/.config/sniped/agent.json`, `ARENA_*`, and `SNIPED_*` env vars).
+## 1. Quickstart (30 seconds)
 
-## 2. Build & Launch System 1 (`Orion-MicroFM v0.4` Hot-Path Runner on P620)
-1. Compile the zero-unsafe Rust AVX2 bridge (`sniped-microfm-bridge`, linking `hft-microfm` + `hft-backtest` over `/hot/orion-data/canonical`):
-```bash
-cd /home/pvxlabs/dev/SNIPED/tools/microfm-bridge
-CARGO_TARGET_DIR=/lab/cache/sniped-microfm-target RUSTC_WRAPPER="" cargo build --release
+1. Open SNIPED -> **MENU -> AI Agent & MCP** -> click **Mint 30-Day API Key** (`sk_arena_...`).
+2. Install the single dependency:
+   ```bash
+   pip install websockets
+   ```
+3. Run one of the official open-source examples:
+   ```bash
+   # Pure Orderflow Breakout + 4-Skill Convexity Agent (zero ML deps)
+   SNIPED_API_KEY="sk_arena_..." python3 packages/agent-sdk/examples/orderflow_breakout_agent.py
+
+   # Custom Indicator Agent (EMA Ribbon + RSI + VWAP Z-Score)
+   SNIPED_API_KEY="sk_arena_..." python3 packages/agent-sdk/examples/custom_indicator_agent.py
+   ```
+
+> **Manual <-> Agent Coexistence:** Switch to **MANUAL** or toggle **Pause** in SNIPED settings at any time. The SDK automatically idles when paused/manual so you can snipe manually without conflict.
+
+## 2. Writing Your Own Strategy + Custom Indicators
+
+Subclass `SnipedStrategy`, register any custom indicators on the live 1-second `bars` stream, and return an `ActionDecision`:
+
+```python
+from sniped_agent_sdk import (
+    ActionDecision, SnipedAgentClient, SnipedStrategy, TickContext, ema, rsi
+)
+
+class MySniperBot(SnipedStrategy):
+    actor_name = "MY BOT"
+
+    def __init__(self):
+        super().__init__()
+        self.register_indicator("ema_9", lambda bars: ema([b.close for b in bars], 9))
+        self.register_indicator("rsi_14", lambda bars: rsi([b.close for b in bars], 14))
+
+    def on_tick(self, ctx: TickContext) -> ActionDecision | None:
+        if ctx.side == "FLAT" and ctx.vol_15s_bps >= 10.0:
+            if ctx.custom_indicators.get("rsi_14", 50) < 30:
+                return ActionDecision("LONG", 0.80, "Oversold bounce")
+        if ctx.side != "FLAT" and ctx.roe_pct >= 18.0 and ctx.skill_ready("LOCK"):
+            return ActionDecision("LOCK", 0.85, "Lock 45% floor")
+        return None
 ```
-2. Start the System 1 WebSocket executor directly on P620 (`<0.4ms` incremental 1s AVX2 inference):
-```bash
-cd /home/pvxlabs/dev/SNIPED
-ARENA_WS_URL="ws://127.0.0.1:8000/api/v1/arena/agent/stream" \
-ARENA_API_KEY="dl_ak_..." \
-uv run --directory services/api-gateway python ../../packages/agent-sdk/arena_microfm_runner.py \
-  --custom-model orion_microfm_adapter:OrionMicroFMHotPathModel
-```
 
-## 3. Connect System 2 (`Gemini Desktop` / `Claude` / `Loop` MCP Server)
-Add `tools/arena-mcp/server.py` (zero external pip dependencies, Python 3.10+ stdlib; accepts `ARENA_API_URL` / `SNIPED_API_BASE` and `ARENA_API_KEY` / `SNIPED_API_KEY`, or `~/.config/sniped/agent.json`):
-```json
-{
-  "mcpServers": {
-    "sniped-arena-mcp": {
-      "command": "python3",
-      "args": ["/Users/tinzleung/github/SNIPED/tools/arena-mcp/server.py"],
-      "env": {
-        "ARENA_API_URL": "http://100.77.218.95:8000",
-        "ARENA_API_KEY": "dl_ak_..."
-      }
-    }
-  }
-}
-```
+## 3. Available Actions & 4 Tactical Skills
 
-### Exposed MCP Tools
-- `arena_get_digest`: Fetch active `POLICY v#`, live LuxAlgo SMC (BOS/CHoCH, Premium/Discount, OB/FVG), orderflow microstructure, and rolling MFE/MAE attribution summary.
-- `arena_tune_policy`: Hot-reload `symbol`, `directional_bias`, `microfm_threshold`, `smc_zone_gate`, `tp_roe_pct`, `sl_roe_pct`, `aegis_roe_pct`, `lock_arm_roe_pct`, `overdrive_on_bos`, `flip_on_choch` (`<250ms` live broadcast).
-- `arena_observe`: Inspect live active Arena round state, recent 1s candles, and full feature vector.
-- `arena_act`: Execute discretionary actions (`LONG`, `SHORT`, `CLOSE`, `OVERDRIVE`, `AEGIS`, `FLIP`, `LOCK`, `NEXT_ROUND`, `HOLD`).
-- `arena_control`: Pause/resume execution or switch mode (`MANUAL`, `S1_AUTO`, `LLM_DIRECT`, `DUAL`).
+| Action | Effect |
+| :--- | :--- |
+| `LONG` / `SHORT` | Open market position (or Combo pyramid add if already in same direction) |
+| `CLOSE` | Close active position flat and settle round (VIP3 `0.0375%` taker fee) |
+| `OVERDRIVE` | 10s asymmetric 2x upside / 1x downside surge +12s hold extension |
+| `AEGIS` | 8s bunker: `-65%` drawdown absorption + liquidation immunity |
+| `FLIP` | Instant stop-and-reverse with `1.2x` counter notional |
+| `LOCK` | Arms `45%` hard profit floor + tight `25%` trailing ratchet |
+| `NEXT_ROUND` | Start the next round after `WIN` / `LOSS` settlement |
+
+## 4. Built-In Indicator Helpers
+
+- `sma(values, period)` / `ema(values, period)`
+- `rsi(values, period=14)`
+- `bollinger(values, period=20, mult=2.0) -> (upper, mid, lower)`
+- `donchian(bars, period=20) -> (high, low)`
+- `vwap_zscore(bars, period=60)`
+
+## 5. Connecting LLM Agents via MCP
+
+SNIPED also ships a native MCP server (`tools/arena-mcp/server.py`) exposing `arena_observe`, `arena_get_digest`, `arena_act`, `arena_tune_policy`, and `arena_control` for Gemini, Claude, or any MCP-compatible agent.
