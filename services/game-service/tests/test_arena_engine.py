@@ -67,18 +67,18 @@ def test_wait_entry_100x_and_200x_win_loss_settlement() -> None:
     )
     assert r1.position_side is ArenaPositionSide.LONG
     assert r1.timer_active is True
-    # $10 @ 100x ($1,000 notional) -> 0.06% open taker fee = $0.60 -> balance $9.40
-    assert r1.liquidation_price == 990.6
-    assert r1.target_price == 1010.6
-    assert r1.fees_paid == 0.6
+    # $10 @ 100x ($1,000 notional) -> VIP3 0.0375% open taker fee = $0.375 -> balance $9.625
+    assert r1.liquidation_price == 990.375
+    assert r1.target_price == 1010.375
+    assert r1.fees_paid == 0.38
 
-    provider.price = 1010.6
+    provider.price = 1010.375
     now[0] += 5.0
     r1 = engine.get_round(user_id=user_id, round_id=r1.round_id, market_provider=provider)
     assert r1.status is ArenaRoundStatus.WIN
     assert r1.end_reason is ArenaEndReason.TARGET_HIT
-    assert r1.equity < 20.0 and r1.equity > 19.0  # close 0.06% taker fee deducted from $20 target
-    assert r1.fees_paid > 1.2
+    assert r1.equity < 20.0 and r1.equity > 19.5  # close VIP3 0.0375% taker fee deducted from $20 target
+    assert r1.fees_paid >= 0.75
     assert r1.stats.wins == 1
 
     # Round 2: $5 margin @ 200x -> -0.5% liquidates immediately
@@ -91,9 +91,9 @@ def test_wait_entry_100x_and_200x_win_loss_settlement() -> None:
     r2 = engine.execute_action(
         user_id=user_id, round_id=r2.round_id, action_type=ArenaActionType.LONG, market_provider=provider
     )
-    # $5 @ 200x ($1,000 notional) -> 0.06% open taker fee = $0.60 -> balance $4.40
-    assert r2.liquidation_price == 995.6
-    assert r2.target_price == 1005.6
+    # $5 @ 200x ($1,000 notional) -> VIP3 0.0375% open taker fee = $0.375 -> balance $4.625
+    assert r2.liquidation_price == 995.375
+    assert r2.target_price == 1005.375
     provider.price = 995.0
     now[0] += 3.0
     r2 = engine.get_round(user_id=user_id, round_id=r2.round_id, market_provider=provider)
@@ -303,7 +303,7 @@ def test_v1_skills_asymmetric_overdrive_bunker_flip_and_ratchet() -> None:
     assert r.balance > 10.0
 
 
-def test_taker_fee_006_pct_exact_accounting() -> None:
+def test_taker_fee_vip3_00375_pct_exact_accounting() -> None:
     now = [2000.0]
     engine = PerpetualArenaEngine(monotonic_clock=lambda: now[0])
     user_id = uuid4()
@@ -312,26 +312,26 @@ def test_taker_fee_006_pct_exact_accounting() -> None:
     r = engine.start_round(
         user_id=user_id, symbol="ETH-USDT", initial_margin=10.0, base_leverage=100, market_provider=provider
     )
-    assert r.taker_fee_rate == 0.0006
+    assert r.taker_fee_rate == 0.000375
     assert r.fees_paid == 0.0
     assert r.stats.cumulative_fees == 0.0
 
-    # Open LONG $10 @ 100x -> $1,000 notional -> open fee = $0.60
+    # Open LONG $10 @ 100x -> $1,000 notional -> VIP3 0.0375% open fee = $0.375
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LONG, market_provider=provider
     )
-    assert r.fees_paid == 0.6
-    assert r.balance == 9.4
-    assert r.net_pnl == -0.6
+    assert r.fees_paid == 0.38
+    assert r.balance == 9.62
+    assert r.net_pnl == -0.38
     # Unsettled round fees stay in fees_paid and must NOT pollute settled stats.cumulative_fees
     assert r.stats.cumulative_fees == 0.0
 
-    # Flat close at entry price ($1,000) -> close fee = $0.60 -> total round-trip fee = $1.20
+    # Flat close at entry price ($1,000) -> close fee = $0.375 -> total round-trip fee = $0.75
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.CLOSE, market_provider=provider
     )
     assert r.stats.rounds_played == 1
     assert r.stats.losses == 1
-    assert r.stats.cumulative_pnl == -1.2
-    assert r.stats.cumulative_fees == 1.2
+    assert r.stats.cumulative_pnl == -0.75
+    assert r.stats.cumulative_fees == 0.75
     assert r.fees_paid == 0.0  # reset cleanly for next round

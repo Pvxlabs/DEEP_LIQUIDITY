@@ -272,10 +272,10 @@ def decide_hot_path_action(
         if roe <= float(policy.get("sl_roe_pct", -35.0)):
             return ("CLOSE", pred.confidence, f"SL guard {roe:.1f}% <= {policy.get('sl_roe_pct')}%")
 
-        # Pure Taker close-fee ROE cushion (0.06% per side: 3% @ 50x, 6% @ 100x, 12% @ 200x).
+        # Pure Taker close-fee ROE cushion (VIP3 0.0375% per side: 1.875% @ 50x, 3.75% @ 100x, 7.5% @ 200x).
         # Note: `roe` already reflects the entry taker fee, so closing at roe > close_fee_roe guarantees net profit.
         eff_lev = int(round_summary.get("effective_leverage") or round_summary.get("base_leverage") or policy.get("base_leverage", 100))
-        fee_rate = float(round_summary.get("taker_fee_rate") or 0.0006)
+        fee_rate = float(round_summary.get("taker_fee_rate") or 0.000375)
         close_fee_roe = eff_lev * fee_rate * 100.0
 
         # S1 fee-aware peak-ROE ratchet: arm only after clearing close fee + margin, never exit into net fee burn

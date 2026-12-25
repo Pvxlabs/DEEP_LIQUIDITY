@@ -978,7 +978,7 @@ export function PerpetualArena({
           <section className="arena-session-panel" aria-label="Session Net PnL">
             <div className="session-panel-head">
               <strong>SESSION NET PnL</strong>
-              <span>{((round?.taker_fee_rate ?? 0.0006) * 100).toFixed(2)}% TAKER · {lev}x</span>
+              <span>VIP3 {((round?.taker_fee_rate ?? 0.000375) * 100).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}% · {lev}x</span>
             </div>
             <div className="session-panel-rows">
               <div className="session-stat-row is-hero">

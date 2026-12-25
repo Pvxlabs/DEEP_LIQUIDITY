@@ -113,7 +113,7 @@ class ArenaRoundSnapshot(BaseModel):
     equity: float
     net_pnl: float
     peak_pnl: float
-    taker_fee_rate: float = 0.0006
+    taker_fee_rate: float = 0.000375
     fees_paid: float = 0.0
     trade_count: int
     position_side: ArenaPositionSide
@@ -230,7 +230,7 @@ DEFAULT_LEVERAGE = 100
 MAX_HOLD_SECONDS = 60.0
 MAX_COMBO_STACKS = 5
 MAX_EXCHANGE_LEVERAGE = 200
-TAKER_FEE_RATE = 0.0006  # 0.06% (6 bps) regular VIP0 perpetual taker fee per side
+TAKER_FEE_RATE = 0.000375  # 0.0375% (3.75 bps) VIP3 partner perpetual taker fee per side
 OVERDRIVE_200X_GAIN_MULT = 1.5
 OVERDRIVE_DURATION_SECONDS = 10.0
 OVERDRIVE_HOLD_EXTENSION_SECONDS = 12.0
