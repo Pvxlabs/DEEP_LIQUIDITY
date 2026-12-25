@@ -2,12 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
 import { SmcConfigDrawer } from './SmcConfigDrawer.tsx';
+import { arenaSfx } from './arena-sfx.ts';
 import {
   computeSmartMoneyConcepts,
   DEFAULT_SMC_CONFIG,
+  type SmcCombatEvent,
   type SmcConfig,
   type SmcLineStyle,
 } from './smart-money-concepts.ts';
+
+function fmtNotionalUsd(usd: number): string {
+  const abs = Math.max(0, usd);
+  if (abs >= 1_000_000) return `${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 1_000) return `${(abs / 1_000).toFixed(1)}K`;
+  return `${Math.round(abs)}`;
+}
 
 export interface ChartIndicatorsState {
   readonly smc: boolean;
@@ -141,6 +150,10 @@ export function OpenMarketChart({
   const [smcConfig, setSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
   const [menuOpen, setMenuOpen] = useState(false);
   const [smcConfigOpen, setSmcConfigOpen] = useState(false);
+  const [combatPopups, setCombatPopups] = useState<readonly SmcCombatEvent[]>([]);
+  const [shatterGhosts, setShatterGhosts] = useState<readonly SmcCombatEvent[]>([]);
+  const seenCombatIdsRef = useRef<Set<string>>(new Set());
+  const combatRoundRef = useRef<string>('');
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const updateSmcConfig = (next: SmcConfig) => {
@@ -219,6 +232,60 @@ export function OpenMarketChart({
     () => (indicators.smc ? computeSmartMoneyConcepts(allCandles, smcConfig) : null),
     [allCandles, indicators.smc, smcConfig],
   );
+
+  const combatFxEnabled = indicators.smc && smcConfig.showCombatFx !== false;
+
+  // Trigger live-only SMC combat callouts, zone shatter ghosts & subtle SFX (zero historical spam)
+  useEffect(() => {
+    if (!smcResult) return;
+    if (combatRoundRef.current !== round.round_id) {
+      combatRoundRef.current = round.round_id;
+      seenCombatIdsRef.current = new Set(smcResult.combatEvents.map((e) => e.id));
+      setCombatPopups([]);
+      setShatterGhosts([]);
+      return;
+    }
+    if (!combatFxEnabled) {
+      for (const ev of smcResult.combatEvents) {
+        seenCombatIdsRef.current.add(ev.id);
+      }
+      return;
+    }
+    const latestIdx = allCandles.length - 1;
+    const fresh: SmcCombatEvent[] = [];
+    for (const ev of smcResult.combatEvents) {
+      if (seenCombatIdsRef.current.has(ev.id)) continue;
+      seenCombatIdsRef.current.add(ev.id);
+      if (ev.barIndex >= latestIdx - 3) {
+        fresh.push(ev);
+      }
+    }
+    if (fresh.length === 0) return;
+
+    const latestEv = fresh[fresh.length - 1];
+    arenaSfx.playZoneCombat(latestEv.kind, latestEv.bias === 'bullish');
+
+    setCombatPopups((prev) => [...prev, ...fresh].slice(-3));
+    const shatterFresh = fresh.filter((e) => e.kind === 'FVG_CLEARED' || e.kind === 'OB_BROKEN');
+    if (shatterFresh.length > 0) {
+      setShatterGhosts((prev) => [...prev, ...shatterFresh].slice(-4));
+    }
+
+    const freshIds = new Set(fresh.map((e) => e.id));
+    const popupTimer = window.setTimeout(() => {
+      setCombatPopups((prev) => prev.filter((item) => !freshIds.has(item.id)));
+    }, 1080);
+    const ghostTimer =
+      shatterFresh.length > 0
+        ? window.setTimeout(() => {
+            setShatterGhosts((prev) => prev.filter((item) => !freshIds.has(item.id)));
+          }, 300)
+        : null;
+    return () => {
+      window.clearTimeout(popupTimer);
+      if (ghostTimer !== null) window.clearTimeout(ghostTimer);
+    };
+  }, [allCandles.length, combatFxEnabled, round.round_id, smcResult]);
 
   const visibleStart = Math.max(0, allCandles.length - VISIBLE_BAR_WINDOW);
   const candles = allCandles.slice(visibleStart);
@@ -760,6 +827,57 @@ export function OpenMarketChart({
           </div>
         ))}
 
+        {combatFxEnabled &&
+          smcResult?.fairValueGaps.map((fvg) => {
+            if (fvg.fillPct < 0.04 || fvg.top < minP || fvg.bottom > maxP) return null;
+            const rawX1 = xForGlobalIdx(fvg.startIndex) - candleW * 0.5;
+            const rawX2 = xForGlobalIdx(fvg.endIndex) + candleW * 0.5;
+            if (rawX2 < 0 || rawX1 > plotW) return null;
+            const x2 = Math.min(plotW - 6, Math.max(Math.max(0, rawX1) + slotW, rawX2));
+            const yTop = Math.max(0, Math.min(plotH, yForPrice(fvg.top)));
+            const yBot = Math.max(0, Math.min(plotH, yForPrice(fvg.bottom)));
+            if (Math.abs(yBot - yTop) < 14) return null;
+            const hpPct = Math.max(1, Math.round((1 - fvg.fillPct) * 100));
+            const yBadge = fvg.bias === 'bearish' ? Math.min(yTop, yBot) + 8 : Math.max(yTop, yBot) - 8;
+            return (
+              <span
+                key={`hp-${fvg.id}`}
+                className={`smc-fvg-hp-tag is-${fvg.bias}`}
+                style={{ left: xPct(x2), top: yPct(yBadge) }}
+                aria-hidden="true"
+              >
+                HP {hpPct}%{fvg.eatenUsd >= 100 ? ` · ${fmtNotionalUsd(fvg.eatenUsd)}` : ''}
+              </span>
+            );
+          })}
+
+        {combatFxEnabled &&
+          combatPopups.map((ev, idx) => {
+            const sign = ev.bias === 'bullish' ? '+' : '-';
+            const tag =
+              ev.kind === 'FVG_CLEARED'
+                ? 'FVG CLEARED'
+                : ev.kind === 'OB_BROKEN'
+                  ? 'OB BROKEN'
+                  : 'OB DEFENDED';
+            const xPos = xPct(Math.min(plotW - 44, Math.max(44, xForGlobalIdx(ev.barIndex))));
+            const yPos = yPct(yForPrice(ev.price) - idx * 24);
+            return (
+              <div
+                key={ev.id}
+                className={`smc-combat-float is-${ev.bias}${ev.kind === 'OB_BROKEN' ? ' is-heavy' : ''}${ev.kind === 'OB_DEFENDED' ? ' is-defend' : ''}`}
+                style={{ left: xPos, top: yPos }}
+                aria-hidden="true"
+              >
+                <strong>
+                  {sign}
+                  {fmtNotionalUsd(ev.notionalUsd)} USDT
+                </strong>
+                <span>{tag}</span>
+              </div>
+            );
+          })}
+
         <svg
           className="om-chart-svg"
           viewBox={`0 0 ${plotW} ${plotH}`}
@@ -839,12 +957,60 @@ export function OpenMarketChart({
                 if (x2 <= x1) return null;
                 const yTop = Math.max(0, Math.min(plotH, yForPrice(ob.top)));
                 const yBot = Math.max(0, Math.min(plotH, yForPrice(ob.bottom)));
+                const w = x2 - x1;
+                if (combatFxEnabled && ob.fillPct > 0.03 && ob.fillPct < 0.99) {
+                  const yCut = Math.max(0, Math.min(plotH, yForPrice(ob.eatenEdge)));
+                  const intactY = ob.bias === 'bearish' ? Math.min(yTop, yCut) : Math.min(yCut, yBot);
+                  const intactH = ob.bias === 'bearish' ? Math.abs(yCut - yTop) : Math.abs(yBot - yCut);
+                  const eatenY = ob.bias === 'bearish' ? Math.min(yCut, yBot) : Math.min(yTop, yCut);
+                  const eatenH = ob.bias === 'bearish' ? Math.abs(yBot - yCut) : Math.abs(yCut - yTop);
+                  const cutColor = ob.bias === 'bearish' ? '#c8ff3d' : '#ff5d45';
+                  return (
+                    <g key={ob.id}>
+                      <rect
+                        x={x1.toFixed(1)}
+                        y={eatenY.toFixed(1)}
+                        width={w.toFixed(1)}
+                        height={Math.max(1, eatenH).toFixed(1)}
+                        fill={ob.color}
+                        fillOpacity="0.06"
+                        stroke={ob.color}
+                        strokeOpacity="0.22"
+                        strokeWidth="0.7"
+                        strokeDasharray="2 2"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <rect
+                        x={x1.toFixed(1)}
+                        y={intactY.toFixed(1)}
+                        width={w.toFixed(1)}
+                        height={Math.max(1.5, intactH).toFixed(1)}
+                        fill={ob.color}
+                        fillOpacity={ob.bordered ? '0.26' : '0.21'}
+                        stroke={ob.bordered ? ob.color : 'none'}
+                        strokeOpacity={ob.bordered ? '0.72' : undefined}
+                        strokeWidth={ob.bordered ? '1' : undefined}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <line
+                        x1={x1.toFixed(1)}
+                        y1={yCut.toFixed(1)}
+                        x2={x2.toFixed(1)}
+                        y2={yCut.toFixed(1)}
+                        stroke={cutColor}
+                        strokeWidth="1.2"
+                        strokeOpacity="0.85"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    </g>
+                  );
+                }
                 return (
                   <rect
                     key={ob.id}
                     x={x1.toFixed(1)}
                     y={Math.min(yTop, yBot).toFixed(1)}
-                    width={(x2 - x1).toFixed(1)}
+                    width={w.toFixed(1)}
                     height={Math.max(2.2, Math.abs(yBot - yTop)).toFixed(1)}
                     fill={ob.color}
                     fillOpacity={ob.bordered ? '0.22' : '0.18'}
@@ -866,6 +1032,53 @@ export function OpenMarketChart({
                 const yMid = Math.max(0, Math.min(plotH, yForPrice(fvg.mid)));
                 const yBot = Math.max(0, Math.min(plotH, yForPrice(fvg.bottom)));
                 const w = Math.max(4, x2 - x1);
+                if (combatFxEnabled && fvg.fillPct > 0.03 && fvg.fillPct < 0.99) {
+                  const yCut = Math.max(0, Math.min(plotH, yForPrice(fvg.eatenEdge)));
+                  const intactY = fvg.bias === 'bearish' ? Math.min(yTop, yCut) : Math.min(yCut, yBot);
+                  const intactH = fvg.bias === 'bearish' ? Math.abs(yCut - yTop) : Math.abs(yBot - yCut);
+                  const eatenY = fvg.bias === 'bearish' ? Math.min(yCut, yBot) : Math.min(yTop, yCut);
+                  const eatenH = fvg.bias === 'bearish' ? Math.abs(yBot - yCut) : Math.abs(yCut - yTop);
+                  const cutColor = fvg.bias === 'bearish' ? '#c8ff3d' : '#ff5d45';
+                  return (
+                    <g key={fvg.id}>
+                      <rect
+                        x={x1.toFixed(1)}
+                        y={eatenY.toFixed(1)}
+                        width={w.toFixed(1)}
+                        height={Math.max(1, eatenH).toFixed(1)}
+                        fill={fvg.color}
+                        fillOpacity="0.06"
+                        stroke={fvg.color}
+                        strokeOpacity="0.22"
+                        strokeWidth="0.7"
+                        strokeDasharray="2 2"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <rect
+                        x={x1.toFixed(1)}
+                        y={intactY.toFixed(1)}
+                        width={w.toFixed(1)}
+                        height={Math.max(1.5, intactH).toFixed(1)}
+                        fill={fvg.color}
+                        fillOpacity="0.28"
+                        stroke={fvg.color}
+                        strokeOpacity="0.62"
+                        strokeWidth="0.9"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <line
+                        x1={x1.toFixed(1)}
+                        y1={yCut.toFixed(1)}
+                        x2={x2.toFixed(1)}
+                        y2={yCut.toFixed(1)}
+                        stroke={cutColor}
+                        strokeWidth="1.3"
+                        strokeOpacity="0.92"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    </g>
+                  );
+                }
                 return (
                   <g key={fvg.id}>
                     <rect
@@ -895,6 +1108,29 @@ export function OpenMarketChart({
                   </g>
                 );
               })}
+              {combatFxEnabled &&
+                shatterGhosts.map((ghost) => {
+                  if (ghost.top < minP || ghost.bottom > maxP) return null;
+                  const x1 = Math.max(0, xForGlobalIdx(ghost.startIndex) - candleW * 0.5);
+                  const x2 = Math.min(plotW - 2, Math.max(x1 + slotW, xForGlobalIdx(ghost.endIndex) + candleW * 0.5));
+                  const yTop = Math.max(0, Math.min(plotH, yForPrice(ghost.top)));
+                  const yBot = Math.max(0, Math.min(plotH, yForPrice(ghost.bottom)));
+                  const flashColor = ghost.bias === 'bullish' ? '#c8ff3d' : '#ff5d45';
+                  return (
+                    <rect
+                      key={`shatter-${ghost.id}`}
+                      className="smc-shatter-rect"
+                      x={x1.toFixed(1)}
+                      y={Math.min(yTop, yBot).toFixed(1)}
+                      width={Math.max(4, x2 - x1).toFixed(1)}
+                      height={Math.max(2, Math.abs(yBot - yTop)).toFixed(1)}
+                      fill={flashColor}
+                      stroke={flashColor}
+                      strokeWidth="1.5"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                })}
               {smcResult.mtfLevels.map((lvl) => {
                 if (lvl.price < minP || lvl.price > maxP) return null;
                 const x1 = Math.max(0, xForGlobalIdx(lvl.startIndex));

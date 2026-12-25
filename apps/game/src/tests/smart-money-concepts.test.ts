@@ -79,4 +79,51 @@ describe('Smart Money Concepts [LuxAlgo] engine', () => {
     expect(prem?.color).toBe(MONO_BEARISH);
     expect(disc?.color).toBe(MONO_BULLISH);
   });
+
+  it('tracks live FVG HP depletion and emits FVG_CLEARED combat notional on full breach', () => {
+    const baseTime = Date.parse('2026-12-25T00:00:00Z');
+    const mkBar = (idx: number, open: number, high: number, low: number, close: number, volume: number, flow: number) => ({
+      open,
+      high,
+      low,
+      close,
+      volume,
+      flow,
+      timestamp: new Date(baseTime + idx * 1000).toISOString(),
+    });
+    // Bar 0..2 creates a clean Bearish FVG between bottom=2000 and top=2010
+    const partialBars = [
+      mkBar(0, 2012, 2014, 2010, 2011, 2.0, -0.5),
+      mkBar(1, 2011, 2011, 1998, 1999, 8.0, -6.0),
+      mkBar(2, 1999, 2000, 1995, 1996, 3.0, -1.5),
+      // Bar 3 rallies halfway into the Bearish FVG (high=2005 -> 50% filled)
+      mkBar(3, 1996, 2005, 1996, 2004, 5.0, 4.0),
+    ];
+    const partialRes = computeSmartMoneyConcepts(partialBars, {
+      ...LUXALGO_ORIGINAL_SMC_CONFIG,
+      showFairValueGaps: true,
+      fairValueGapsThreshold: false,
+    });
+    expect(partialRes.fairValueGaps.length).toBe(1);
+    expect(partialRes.fairValueGaps[0].bias).toBe('bearish');
+    expect(partialRes.fairValueGaps[0].fillPct).toBeCloseTo(0.5, 2);
+    expect(partialRes.fairValueGaps[0].eatenUsd).toBeGreaterThan(5000);
+
+    // Bar 4 blasts completely through the top (2010) -> Bearish FVG wiped by bulls!
+    const clearedBars = [
+      ...partialBars,
+      mkBar(4, 2004, 2013, 2003, 2012, 6.0, 5.0),
+    ];
+    const clearedRes = computeSmartMoneyConcepts(clearedBars, {
+      ...LUXALGO_ORIGINAL_SMC_CONFIG,
+      showFairValueGaps: true,
+      fairValueGapsThreshold: false,
+    });
+    expect(clearedRes.fairValueGaps.filter((f) => f.bias === 'bearish').length).toBe(0);
+    const clearEv = clearedRes.combatEvents.find((e) => e.kind === 'FVG_CLEARED');
+    expect(clearEv).toBeDefined();
+    expect(clearEv?.bias).toBe('bullish');
+    expect(clearEv?.barIndex).toBe(4);
+    expect(clearEv?.notionalUsd).toBeGreaterThan(15000);
+  });
 });

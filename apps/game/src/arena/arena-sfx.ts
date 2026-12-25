@@ -182,6 +182,45 @@ class ArenaSfxEngine {
       osc.stop(t + 0.3);
     });
   }
+
+  /** Subtle crystalline shield-break or defense cue for SMC FVG/OB combat events. */
+  playZoneCombat(kind: 'FVG_CLEARED' | 'OB_BROKEN' | 'OB_DEFENDED', isBullish: boolean): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    if (kind === 'OB_DEFENDED') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(isBullish ? 920 : 620, now);
+      osc.frequency.exponentialRampToValueAtTime(isBullish ? 1240 : 480, now + 0.08);
+      gain.gain.setValueAtTime(0.065, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+      return;
+    }
+
+    const isOb = kind === 'OB_BROKEN';
+    const freqs = isBullish ? (isOb ? [760, 1480] : [980, 1620]) : isOb ? [540, 290] : [720, 410];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + idx * 0.038;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * (isBullish ? 1.18 : 0.84), t + 0.09);
+      gain.gain.setValueAtTime(isOb ? 0.105 : 0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    });
+  }
 }
 
 export const arenaSfx = new ArenaSfxEngine();

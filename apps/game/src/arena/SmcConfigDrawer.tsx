@@ -453,6 +453,16 @@ export function SmcConfigDrawer({ config, onChange, onClose }: SmcConfigDrawerPr
               onChange={(e) => patch('fairValueGapsExtend', Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
             />
           </div>
+          <div className="om-smc-field">
+            <label>Combat Flow FX (FVG/OB)</label>
+            <button
+              type="button"
+              className={`om-ind-switch${config.showCombatFx !== false ? ' is-on' : ''}`}
+              onClick={() => patch('showCombatFx', config.showCombatFx === false)}
+            >
+              {config.showCombatFx !== false ? 'ON' : 'OFF'}
+            </button>
+          </div>
         </section>
 
         {/* 7. HIGHS & LOWS MTF */}

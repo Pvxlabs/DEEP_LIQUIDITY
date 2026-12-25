@@ -1691,3 +1691,134 @@
     transition: none;
   }
 }
+
+/* SMC Combat Telemetry: Live FVG HP Badge, Zone Shatter & Floating Notional Callouts */
+@keyframes smcCombatFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 4px) scale(0.94);
+  }
+  14% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -20px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -30px) scale(0.98);
+  }
+}
+
+@keyframes smcZoneShatter {
+  0% {
+    fill-opacity: 0.48;
+    stroke-opacity: 1;
+  }
+  45% {
+    fill-opacity: 0.2;
+    stroke-opacity: 0.85;
+  }
+  100% {
+    fill-opacity: 0;
+    stroke-opacity: 0;
+  }
+}
+
+.smc-shatter-rect {
+  pointer-events: none;
+  animation: smcZoneShatter 280ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+
+.smc-fvg-hp-tag {
+  position: absolute;
+  transform: translate(-100%, -50%);
+  z-index: 9;
+  pointer-events: none;
+  padding: 1px 4px;
+  border: 1px solid rgba(50, 59, 63, 0.9);
+  background: rgba(10, 14, 16, 0.92);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.smc-fvg-hp-tag.is-bearish {
+  border-color: rgba(255, 93, 69, 0.55);
+  color: #ff9e8e;
+}
+
+.smc-fvg-hp-tag.is-bullish {
+  border-color: rgba(200, 255, 61, 0.55);
+  color: #c8ff3d;
+}
+
+.smc-combat-float {
+  position: absolute;
+  z-index: 19;
+  pointer-events: none;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 7px;
+  border: 1px solid #323b3f;
+  background: rgba(10, 14, 16, 0.96);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  animation: smcCombatFloat 1040ms cubic-bezier(0.18, 0.86, 0.24, 1) forwards;
+}
+
+.smc-combat-float strong {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+}
+
+.smc-combat-float span {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #8f9ba0;
+  line-height: 1;
+}
+
+.smc-combat-float.is-bullish {
+  border-color: rgba(200, 255, 61, 0.72);
+}
+
+.smc-combat-float.is-bullish strong {
+  color: #c8ff3d;
+}
+
+.smc-combat-float.is-bearish {
+  border-color: rgba(255, 93, 69, 0.72);
+}
+
+.smc-combat-float.is-bearish strong {
+  color: #ff5d45;
+}
+
+.smc-combat-float.is-heavy strong {
+  font-size: 12px;
+}
+
+.smc-combat-float.is-defend {
+  border-color: rgba(255, 215, 74, 0.65);
+}
+
+.smc-combat-float.is-defend span {
+  color: #ffd74a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smc-combat-float,
+  .smc-shatter-rect {
+    animation: none;
+  }
+}

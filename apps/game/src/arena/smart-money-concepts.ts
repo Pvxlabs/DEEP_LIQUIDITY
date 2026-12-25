@@ -56,6 +56,7 @@ export interface SmcConfig {
   readonly fairValueGapsBullColor: string;
   readonly fairValueGapsBearColor: string;
   readonly fairValueGapsExtend: number;
+  readonly showCombatFx?: boolean;
 
   readonly showMtf1mLevels: boolean;
   readonly mtf1mLevelsStyle: SmcLineStyle;
@@ -157,6 +158,7 @@ export const DEFAULT_SMC_CONFIG: SmcConfig = {
   fairValueGapsBullColor: '#c8ff3d',
   fairValueGapsBearColor: '#ff5d45',
   fairValueGapsExtend: 6,
+  showCombatFx: true,
   showMtf1mLevels: true,
   mtf1mLevelsStyle: 'Dashed',
   mtf1mLevelsColor: '#ffd74a',
@@ -171,6 +173,8 @@ export interface SmcInputBar {
   readonly high: number;
   readonly low: number;
   readonly close: number;
+  readonly volume?: number;
+  readonly flow?: number;
   readonly timestamp: string;
 }
 
@@ -219,6 +223,10 @@ export interface SmcOrderBlockBox {
   readonly bottom: number;
   readonly color: string;
   readonly bordered: boolean;
+  readonly impulseUsd: number;
+  readonly eatenUsd: number;
+  readonly fillPct: number;
+  readonly eatenEdge: number;
 }
 
 export interface SmcFairValueGapBox {
@@ -229,6 +237,24 @@ export interface SmcFairValueGapBox {
   readonly top: number;
   readonly mid: number;
   readonly bottom: number;
+  readonly color: string;
+  readonly impulseUsd: number;
+  readonly eatenUsd: number;
+  readonly fillPct: number;
+  readonly eatenEdge: number;
+}
+
+export interface SmcCombatEvent {
+  readonly id: string;
+  readonly kind: 'FVG_CLEARED' | 'OB_BROKEN' | 'OB_DEFENDED';
+  readonly bias: 'bullish' | 'bearish';
+  readonly barIndex: number;
+  readonly price: number;
+  readonly notionalUsd: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly startIndex: number;
+  readonly endIndex: number;
   readonly color: string;
 }
 
@@ -273,6 +299,7 @@ export interface SmcComputationResult {
   readonly candleColors: readonly (string | null)[];
   readonly internalTrendBias: 1 | -1 | 0;
   readonly swingTrendBias: 1 | -1 | 0;
+  readonly combatEvents: readonly SmcCombatEvent[];
 }
 
 interface MutablePivot {
@@ -284,10 +311,16 @@ interface MutablePivot {
 }
 
 interface MutableOrderBlock {
+  readonly id: string;
   readonly barHigh: number;
   readonly barLow: number;
   readonly barIndex: number;
   readonly bias: 1 | -1;
+  readonly impulseUsd: number;
+  eatenUsd: number;
+  fillPct: number;
+  eatenEdge: number;
+  lastDefendBar: number;
 }
 
 interface MutableFvg {
@@ -298,6 +331,10 @@ interface MutableFvg {
   readonly startIndex: number;
   readonly endIndex: number;
   readonly color: string;
+  readonly impulseUsd: number;
+  eatenUsd: number;
+  fillPct: number;
+  eatenEdge: number;
 }
 
 interface LegTracker {
@@ -447,6 +484,7 @@ export function computeSmartMoneyConcepts(
       candleColors: [],
       internalTrendBias: 0,
       swingTrendBias: 0,
+      combatEvents: [],
     };
   }
 
@@ -492,6 +530,24 @@ export function computeSmartMoneyConcepts(
   const swingOrderBlocks: MutableOrderBlock[] = [];
   const internalOrderBlocks: MutableOrderBlock[] = [];
   const activeFvgs: MutableFvg[] = [];
+  const combatEvents: SmcCombatEvent[] = [];
+  const barNotionalUsd = (b: SmcInputBar | undefined): number => {
+    if (!b) return 0;
+    const vol = b.volume !== undefined ? Math.max(0, b.volume) : Math.abs(b.flow ?? 0) * 10;
+    return vol * b.close;
+  };
+  const opposingNotionalUsd = (b: SmcInputBar, attackerIsBull: boolean): number => {
+    const total = barNotionalUsd(b);
+    if (total <= 0) return 0;
+    if (b.flow !== undefined) {
+      const alignedFlow = attackerIsBull ? Math.max(0, b.flow) : Math.max(0, -b.flow);
+      if (alignedFlow > 0) {
+        return Math.max(alignedFlow * b.close, total * 0.55);
+      }
+    }
+    const barBull = b.close >= b.open;
+    return barBull === attackerIsBull ? total * 0.7 : total * 0.35;
+  };
 
   const historicalStructures: SmcStructureLine[] = [];
   const presentStructureBySlot: Record<'ibull' | 'ibear' | 'sbull' | 'sbear', SmcStructureLine | null> = {
@@ -557,11 +613,19 @@ export function computeSmartMoneyConcepts(
         }
       }
     }
+    const obTop = Math.max(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
+    const obBot = Math.min(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
     const ob: MutableOrderBlock = {
-      barHigh: parsedHighs[parsedIndex],
-      barLow: parsedLows[parsedIndex],
+      id: `${internal ? 'iob' : 'sob'}-${bias === BULLISH ? 'bull' : 'bear'}-${parsedIndex}`,
+      barHigh: obTop,
+      barLow: obBot,
       barIndex: parsedIndex,
       bias,
+      impulseUsd: barNotionalUsd(bars[parsedIndex]),
+      eatenUsd: 0,
+      fillPct: 0,
+      eatenEdge: bias === BEARISH ? obBot : obTop,
+      lastDefendBar: -999,
     };
     const target = internal ? internalOrderBlocks : swingOrderBlocks;
     if (target.length >= 100) {
@@ -609,8 +673,57 @@ export function computeSmartMoneyConcepts(
     if (config.showFairValueGaps) {
       for (let fIdx = activeFvgs.length - 1; fIdx >= 0; fIdx--) {
         const fvg = activeFvgs[fIdx];
-        if ((bar.low < fvg.bottom && fvg.bias === BULLISH) || (bar.high > fvg.top && fvg.bias === BEARISH)) {
-          activeFvgs.splice(fIdx, 1);
+        const height = Math.max(1e-9, fvg.top - fvg.bottom);
+        if (fvg.bias === BEARISH) {
+          if (bar.high > fvg.bottom) {
+            const pen = Math.min(fvg.top, bar.high);
+            if (pen > fvg.eatenEdge) {
+              fvg.eatenEdge = pen;
+              fvg.fillPct = Math.max(0, Math.min(1, (fvg.eatenEdge - fvg.bottom) / height));
+            }
+            fvg.eatenUsd += opposingNotionalUsd(bar, true);
+          }
+          if (bar.high > fvg.top) {
+            combatEvents.push({
+              id: `fvg-clear-${fvg.id}`,
+              kind: 'FVG_CLEARED',
+              bias: 'bullish',
+              barIndex: i,
+              price: fvg.top,
+              notionalUsd: Math.max(fvg.eatenUsd, fvg.impulseUsd),
+              top: fvg.top,
+              bottom: fvg.bottom,
+              startIndex: fvg.startIndex,
+              endIndex: Math.max(i, fvg.endIndex),
+              color: fvg.color,
+            });
+            activeFvgs.splice(fIdx, 1);
+          }
+        } else {
+          if (bar.low < fvg.top) {
+            const pen = Math.max(fvg.bottom, bar.low);
+            if (pen < fvg.eatenEdge) {
+              fvg.eatenEdge = pen;
+              fvg.fillPct = Math.max(0, Math.min(1, (fvg.top - fvg.eatenEdge) / height));
+            }
+            fvg.eatenUsd += opposingNotionalUsd(bar, false);
+          }
+          if (bar.low < fvg.bottom) {
+            combatEvents.push({
+              id: `fvg-clear-${fvg.id}`,
+              kind: 'FVG_CLEARED',
+              bias: 'bearish',
+              barIndex: i,
+              price: fvg.bottom,
+              notionalUsd: Math.max(fvg.eatenUsd, fvg.impulseUsd),
+              top: fvg.top,
+              bottom: fvg.bottom,
+              startIndex: fvg.startIndex,
+              endIndex: Math.max(i, fvg.endIndex),
+              color: fvg.color,
+            });
+            activeFvgs.splice(fIdx, 1);
+          }
         }
       }
     }
@@ -919,24 +1032,123 @@ export function computeSmartMoneyConcepts(
       }
     }
 
-    // Order Block mitigation
+    // Order Block mitigation & combat telemetry
     const bearMitSrc = config.orderBlockMitigation === 'Close' ? bar.close : bar.high;
     const bullMitSrc = config.orderBlockMitigation === 'Close' ? bar.close : bar.low;
-    if (config.showInternalOrderBlocks) {
-      for (let idx = internalOrderBlocks.length - 1; idx >= 0; idx--) {
-        const ob = internalOrderBlocks[idx];
-        if ((ob.bias === BEARISH && bearMitSrc > ob.barHigh) || (ob.bias === BULLISH && bullMitSrc < ob.barLow)) {
-          internalOrderBlocks.splice(idx, 1);
+    const stepObList = (list: MutableOrderBlock[], internal: boolean) => {
+      for (let idx = list.length - 1; idx >= 0; idx--) {
+        const ob = list[idx];
+        const height = Math.max(1e-9, ob.barHigh - ob.barLow);
+        const obColor = isMono
+          ? ob.bias === BEARISH
+            ? MONO_BEARISH
+            : MONO_BULLISH
+          : internal
+            ? ob.bias === BEARISH
+              ? config.internalBearishOrderBlockColor
+              : config.internalBullishOrderBlockColor
+            : ob.bias === BEARISH
+              ? config.swingBearishOrderBlockColor
+              : config.swingBullishOrderBlockColor;
+
+        if (ob.bias === BEARISH) {
+          if (bar.high > ob.barLow) {
+            const pen = Math.min(ob.barHigh, bar.high);
+            if (pen > ob.eatenEdge) {
+              ob.eatenEdge = pen;
+              ob.fillPct = Math.max(0, Math.min(1, (ob.eatenEdge - ob.barLow) / height));
+            }
+            ob.eatenUsd += opposingNotionalUsd(bar, true);
+          }
+          if (bearMitSrc > ob.barHigh) {
+            combatEvents.push({
+              id: `ob-break-${ob.id}-${i}`,
+              kind: 'OB_BROKEN',
+              bias: 'bullish',
+              barIndex: i,
+              price: ob.barHigh,
+              notionalUsd: Math.max(ob.eatenUsd, ob.impulseUsd),
+              top: ob.barHigh,
+              bottom: ob.barLow,
+              startIndex: ob.barIndex,
+              endIndex: i,
+              color: obColor,
+            });
+            list.splice(idx, 1);
+          } else if (
+            bar.high >= ob.barLow &&
+            bar.close < ob.barLow &&
+            (bar.flow ?? 0) < 0 &&
+            i - ob.lastDefendBar >= 5
+          ) {
+            ob.lastDefendBar = i;
+            combatEvents.push({
+              id: `ob-defend-${ob.id}-${i}`,
+              kind: 'OB_DEFENDED',
+              bias: 'bearish',
+              barIndex: i,
+              price: ob.barLow,
+              notionalUsd: opposingNotionalUsd(bar, false),
+              top: ob.barHigh,
+              bottom: ob.barLow,
+              startIndex: ob.barIndex,
+              endIndex: i,
+              color: obColor,
+            });
+          }
+        } else {
+          if (bar.low < ob.barHigh) {
+            const pen = Math.max(ob.barLow, bar.low);
+            if (pen < ob.eatenEdge) {
+              ob.eatenEdge = pen;
+              ob.fillPct = Math.max(0, Math.min(1, (ob.barHigh - ob.eatenEdge) / height));
+            }
+            ob.eatenUsd += opposingNotionalUsd(bar, false);
+          }
+          if (bullMitSrc < ob.barLow) {
+            combatEvents.push({
+              id: `ob-break-${ob.id}-${i}`,
+              kind: 'OB_BROKEN',
+              bias: 'bearish',
+              barIndex: i,
+              price: ob.barLow,
+              notionalUsd: Math.max(ob.eatenUsd, ob.impulseUsd),
+              top: ob.barHigh,
+              bottom: ob.barLow,
+              startIndex: ob.barIndex,
+              endIndex: i,
+              color: obColor,
+            });
+            list.splice(idx, 1);
+          } else if (
+            bar.low <= ob.barHigh &&
+            bar.close > ob.barHigh &&
+            (bar.flow ?? 0) > 0 &&
+            i - ob.lastDefendBar >= 5
+          ) {
+            ob.lastDefendBar = i;
+            combatEvents.push({
+              id: `ob-defend-${ob.id}-${i}`,
+              kind: 'OB_DEFENDED',
+              bias: 'bullish',
+              barIndex: i,
+              price: ob.barHigh,
+              notionalUsd: opposingNotionalUsd(bar, true),
+              top: ob.barHigh,
+              bottom: ob.barLow,
+              startIndex: ob.barIndex,
+              endIndex: i,
+              color: obColor,
+            });
+          }
         }
       }
+    };
+    if (config.showInternalOrderBlocks) {
+      stepObList(internalOrderBlocks, true);
     }
     if (config.showSwingOrderBlocks) {
-      for (let idx = swingOrderBlocks.length - 1; idx >= 0; idx--) {
-        const ob = swingOrderBlocks[idx];
-        if ((ob.bias === BEARISH && bearMitSrc > ob.barHigh) || (ob.bias === BULLISH && bullMitSrc < ob.barLow)) {
-          swingOrderBlocks.splice(idx, 1);
-        }
-      }
+      stepObList(swingOrderBlocks, false);
     }
 
     // Fair Value Gaps
@@ -958,6 +1170,10 @@ export function computeSmartMoneyConcepts(
               startIndex: i - 1,
               endIndex: i + Math.max(0, Math.round(config.fairValueGapsExtend)),
               color: fvgBullColor,
+              impulseUsd: barNotionalUsd(last),
+              eatenUsd: 0,
+              fillPct: 0,
+              eatenEdge: bar.low,
             });
           }
           if (bar.high < last2.low && last.close < last2.low && -barDeltaPct > threshold) {
@@ -969,6 +1185,10 @@ export function computeSmartMoneyConcepts(
               startIndex: i - 1,
               endIndex: i + Math.max(0, Math.round(config.fairValueGapsExtend)),
               color: fvgBearColor,
+              impulseUsd: barNotionalUsd(last),
+              eatenUsd: 0,
+              fillPct: 0,
+              eatenEdge: bar.high,
             });
           }
         }
@@ -1004,6 +1224,10 @@ export function computeSmartMoneyConcepts(
               startIndex: last.startIndex,
               endIndex: i + extendBars,
               color: fvgBullColor,
+              impulseUsd: barNotionalUsd(bars[last.startIndex]),
+              eatenUsd: 0,
+              fillPct: 0,
+              eatenEdge: formingHtf.low,
             });
           }
           if (formingHtf.high < last2.low && last.close < last2.low && -barDeltaPct > threshold) {
@@ -1015,6 +1239,10 @@ export function computeSmartMoneyConcepts(
               startIndex: last.startIndex,
               endIndex: i + extendBars,
               color: fvgBearColor,
+              impulseUsd: barNotionalUsd(bars[last.startIndex]),
+              eatenUsd: 0,
+              fillPct: 0,
+              eatenEdge: formingHtf.high,
             });
           }
         }
@@ -1063,6 +1291,10 @@ export function computeSmartMoneyConcepts(
         bottom: Math.min(ob.barHigh, ob.barLow),
         color,
         bordered: !internal,
+        impulseUsd: ob.impulseUsd,
+        eatenUsd: ob.eatenUsd,
+        fillPct: ob.fillPct,
+        eatenEdge: ob.eatenEdge,
       };
     });
   };
@@ -1084,6 +1316,10 @@ export function computeSmartMoneyConcepts(
         mid: 0.5 * (f.top + f.bottom),
         bottom: f.bottom,
         color: f.color,
+        impulseUsd: f.impulseUsd,
+        eatenUsd: f.eatenUsd,
+        fillPct: f.fillPct,
+        eatenEdge: f.eatenEdge,
       }))
     : [];
 
@@ -1177,5 +1413,6 @@ export function computeSmartMoneyConcepts(
     candleColors,
     internalTrendBias,
     swingTrendBias,
+    combatEvents,
   };
 }
