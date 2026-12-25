@@ -293,7 +293,6 @@ export function PerpetualArena({
         : 'timer-ok';
   const lev = round?.effective_leverage ?? leverageChoice;
   const canConfigure = !isRunning || ((round?.trade_count ?? 0) === 0 && side === 'FLAT');
-  const dims = round?.market_dimensions;
 
   const handleSelectMargin = (nextMargin: 1 | 5 | 10) => {
     setMarginChoice(nextMargin);
@@ -406,21 +405,32 @@ export function PerpetualArena({
 
           {/* Real-time Perpetual Chart with Entry / TP / Liq lines */}
           <section className="arena-chart-panel">
-            <header className="market-header">
-              <div>
+            <header className="market-header arena-market-header">
+              <div className="arena-mh-contract">
                 <span>PERPETUAL CONTRACT</span>
                 <strong>{round?.symbol ?? symbol} · PERP</strong>
               </div>
-              <div>
-                <span>MARK PRICE</span>
+              <div className="arena-mh-telemetry arena-mh-mark">
+                <span className="arena-mh-kicker">
+                  <i className="arena-live-dot" aria-hidden="true" />
+                  MARK // LIVE
+                </span>
                 <strong>{round ? `$${fmtPrice(round.mark_price)}` : '--'}</strong>
               </div>
-              <div>
-                <span>ORDER FLOW</span>
+              <div className="arena-mh-telemetry arena-mh-flow">
+                <span className="arena-mh-kicker">ORDER FLOW // 1S</span>
                 <strong className={(round?.flow ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
                   {round ? `${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(1)}%` : '--'}
                 </strong>
-                <small>{dims ? `${dims.condition} · ${dims.regime}` : 'HOT PERP STREAM'}</small>
+                <small className={(round?.flow ?? 0) >= 0.08 ? 'txt-up' : (round?.flow ?? 0) <= -0.08 ? 'txt-down' : ''}>
+                  {round
+                    ? round.flow >= 0.08
+                      ? 'BUY PRESSURE'
+                      : round.flow <= -0.08
+                        ? 'SELL PRESSURE'
+                        : 'BALANCED TAPE'
+                    : 'BITGET PERP'}
+                </small>
               </div>
             </header>
 
