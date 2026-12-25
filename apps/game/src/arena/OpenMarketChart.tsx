@@ -154,6 +154,7 @@ export function OpenMarketChart({
   const [shatterGhosts, setShatterGhosts] = useState<readonly SmcCombatEvent[]>([]);
   const seenCombatIdsRef = useRef<Set<string>>(new Set());
   const combatRoundRef = useRef<string>('');
+  const combatTimersRef = useRef<number[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const updateSmcConfig = (next: SmcConfig) => {
@@ -235,12 +236,26 @@ export function OpenMarketChart({
 
   const combatFxEnabled = indicators.smc && smcConfig.showCombatFx !== false;
 
+  // Cleanup pending combat FX timers on unmount
+  useEffect(() => {
+    return () => {
+      for (const t of combatTimersRef.current) {
+        window.clearTimeout(t);
+      }
+      combatTimersRef.current = [];
+    };
+  }, []);
+
   // Trigger live-only SMC combat callouts, zone shatter ghosts & subtle SFX (zero historical spam)
   useEffect(() => {
     if (!smcResult) return;
     if (combatRoundRef.current !== round.round_id) {
       combatRoundRef.current = round.round_id;
       seenCombatIdsRef.current = new Set(smcResult.combatEvents.map((e) => e.id));
+      for (const t of combatTimersRef.current) {
+        window.clearTimeout(t);
+      }
+      combatTimersRef.current = [];
       setCombatPopups([]);
       setShatterGhosts([]);
       return;
@@ -252,39 +267,44 @@ export function OpenMarketChart({
       return;
     }
     const latestIdx = allCandles.length - 1;
-    const fresh: SmcCombatEvent[] = [];
+    // Deduplicate same-bar events of the same kind+bias so stacked zones emit one clean callout
+    const dedupMap = new Map<string, SmcCombatEvent>();
     for (const ev of smcResult.combatEvents) {
       if (seenCombatIdsRef.current.has(ev.id)) continue;
       seenCombatIdsRef.current.add(ev.id);
-      if (ev.barIndex >= latestIdx - 3) {
-        fresh.push(ev);
+      if (ev.barIndex < latestIdx - 2) continue;
+      const key = `${ev.kind}:${ev.bias}:${ev.barIndex}`;
+      const existing = dedupMap.get(key);
+      if (!existing || ev.notionalUsd > existing.notionalUsd) {
+        dedupMap.set(key, ev);
       }
     }
+    const fresh = Array.from(dedupMap.values());
     if (fresh.length === 0) return;
 
     const latestEv = fresh[fresh.length - 1];
     arenaSfx.playZoneCombat(latestEv.kind, latestEv.bias === 'bullish');
 
-    setCombatPopups((prev) => [...prev, ...fresh].slice(-3));
+    setCombatPopups((prev) => [...prev, ...fresh].slice(-2));
     const shatterFresh = fresh.filter((e) => e.kind === 'FVG_CLEARED' || e.kind === 'OB_BROKEN');
     if (shatterFresh.length > 0) {
-      setShatterGhosts((prev) => [...prev, ...shatterFresh].slice(-4));
+      setShatterGhosts((prev) => [...prev, ...shatterFresh].slice(-2));
     }
 
     const freshIds = new Set(fresh.map((e) => e.id));
     const popupTimer = window.setTimeout(() => {
       setCombatPopups((prev) => prev.filter((item) => !freshIds.has(item.id)));
-    }, 1080);
-    const ghostTimer =
-      shatterFresh.length > 0
-        ? window.setTimeout(() => {
-            setShatterGhosts((prev) => prev.filter((item) => !freshIds.has(item.id)));
-          }, 300)
-        : null;
-    return () => {
-      window.clearTimeout(popupTimer);
-      if (ghostTimer !== null) window.clearTimeout(ghostTimer);
-    };
+      combatTimersRef.current = combatTimersRef.current.filter((id) => id !== popupTimer);
+    }, 640);
+    combatTimersRef.current.push(popupTimer);
+
+    if (shatterFresh.length > 0) {
+      const ghostTimer = window.setTimeout(() => {
+        setShatterGhosts((prev) => prev.filter((item) => !freshIds.has(item.id)));
+        combatTimersRef.current = combatTimersRef.current.filter((id) => id !== ghostTimer);
+      }, 200);
+      combatTimersRef.current.push(ghostTimer);
+    }
   }, [allCandles.length, combatFxEnabled, round.round_id, smcResult]);
 
   const visibleStart = Math.max(0, allCandles.length - VISIBLE_BAR_WINDOW);
@@ -973,7 +993,7 @@ export function OpenMarketChart({
                         width={w.toFixed(1)}
                         height={Math.max(1, eatenH).toFixed(1)}
                         fill={ob.color}
-                        fillOpacity="0.06"
+                        fillOpacity="0.035"
                         stroke={ob.color}
                         strokeOpacity="0.22"
                         strokeWidth="0.7"
@@ -986,9 +1006,9 @@ export function OpenMarketChart({
                         width={w.toFixed(1)}
                         height={Math.max(1.5, intactH).toFixed(1)}
                         fill={ob.color}
-                        fillOpacity={ob.bordered ? '0.26' : '0.21'}
+                        fillOpacity={ob.bordered ? '0.16' : '0.12'}
                         stroke={ob.bordered ? ob.color : 'none'}
-                        strokeOpacity={ob.bordered ? '0.72' : undefined}
+                        strokeOpacity={ob.bordered ? '0.48' : undefined}
                         strokeWidth={ob.bordered ? '1' : undefined}
                         vectorEffect="non-scaling-stroke"
                       />
@@ -998,8 +1018,8 @@ export function OpenMarketChart({
                         x2={x2.toFixed(1)}
                         y2={yCut.toFixed(1)}
                         stroke={cutColor}
-                        strokeWidth="1.2"
-                        strokeOpacity="0.85"
+                        strokeWidth="1"
+                        strokeOpacity="0.58"
                         vectorEffect="non-scaling-stroke"
                       />
                     </g>
@@ -1047,7 +1067,7 @@ export function OpenMarketChart({
                         width={w.toFixed(1)}
                         height={Math.max(1, eatenH).toFixed(1)}
                         fill={fvg.color}
-                        fillOpacity="0.06"
+                        fillOpacity="0.035"
                         stroke={fvg.color}
                         strokeOpacity="0.22"
                         strokeWidth="0.7"
@@ -1060,9 +1080,9 @@ export function OpenMarketChart({
                         width={w.toFixed(1)}
                         height={Math.max(1.5, intactH).toFixed(1)}
                         fill={fvg.color}
-                        fillOpacity="0.28"
+                        fillOpacity="0.15"
                         stroke={fvg.color}
-                        strokeOpacity="0.62"
+                        strokeOpacity="0.42"
                         strokeWidth="0.9"
                         vectorEffect="non-scaling-stroke"
                       />
@@ -1072,8 +1092,8 @@ export function OpenMarketChart({
                         x2={x2.toFixed(1)}
                         y2={yCut.toFixed(1)}
                         stroke={cutColor}
-                        strokeWidth="1.3"
-                        strokeOpacity="0.92"
+                        strokeWidth="1"
+                        strokeOpacity="0.62"
                         vectorEffect="non-scaling-stroke"
                       />
                     </g>
@@ -1126,7 +1146,7 @@ export function OpenMarketChart({
                       height={Math.max(2, Math.abs(yBot - yTop)).toFixed(1)}
                       fill={flashColor}
                       stroke={flashColor}
-                      strokeWidth="1.5"
+                      strokeWidth="1"
                       vectorEffect="non-scaling-stroke"
                     />
                   );

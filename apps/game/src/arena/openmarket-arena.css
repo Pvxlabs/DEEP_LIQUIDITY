@@ -1696,30 +1696,22 @@
 @keyframes smcCombatFloat {
   0% {
     opacity: 0;
-    transform: translate(-50%, 4px) scale(0.94);
+    transform: translate(-50%, 0);
   }
-  14% {
-    opacity: 1;
-    transform: translate(-50%, -4px) scale(1);
-  }
-  72% {
-    opacity: 1;
-    transform: translate(-50%, -20px) scale(1);
+  12% {
+    opacity: 0.88;
+    transform: translate(-50%, -6px);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -30px) scale(0.98);
+    transform: translate(-50%, -44px);
   }
 }
 
 @keyframes smcZoneShatter {
   0% {
-    fill-opacity: 0.48;
-    stroke-opacity: 1;
-  }
-  45% {
-    fill-opacity: 0.2;
-    stroke-opacity: 0.85;
+    fill-opacity: 0.16;
+    stroke-opacity: 0.55;
   }
   100% {
     fill-opacity: 0;
@@ -1729,7 +1721,7 @@
 
 .smc-shatter-rect {
   pointer-events: none;
-  animation: smcZoneShatter 280ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  animation: smcZoneShatter 190ms ease-out forwards;
 }
 
 .smc-fvg-hp-tag {
@@ -1737,24 +1729,21 @@
   transform: translate(-100%, -50%);
   z-index: 9;
   pointer-events: none;
-  padding: 1px 4px;
-  border: 1px solid rgba(50, 59, 63, 0.9);
-  background: rgba(10, 14, 16, 0.92);
-  font-size: 8.5px;
-  font-weight: 900;
+  padding: 0 3px;
+  background: rgba(10, 14, 16, 0.72);
+  font-size: 8px;
+  font-weight: 800;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .smc-fvg-hp-tag.is-bearish {
-  border-color: rgba(255, 93, 69, 0.55);
-  color: #ff9e8e;
+  color: rgba(255, 158, 142, 0.78);
 }
 
 .smc-fvg-hp-tag.is-bullish {
-  border-color: rgba(200, 255, 61, 0.55);
-  color: #c8ff3d;
+  color: rgba(200, 255, 61, 0.78);
 }
 
 .smc-combat-float {
@@ -1765,55 +1754,42 @@
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  padding: 3px 7px;
-  border: 1px solid #323b3f;
-  background: rgba(10, 14, 16, 0.96);
+  padding: 1px 4px;
+  background: transparent;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  animation: smcCombatFloat 1040ms cubic-bezier(0.18, 0.86, 0.24, 1) forwards;
+  animation: smcCombatFloat 620ms cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
 }
 
 .smc-combat-float strong {
   font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.04em;
+  font-weight: 800;
+  letter-spacing: 0.03em;
   line-height: 1.1;
 }
 
 .smc-combat-float span {
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #8f9ba0;
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: rgba(168, 179, 184, 0.72);
   line-height: 1;
 }
 
-.smc-combat-float.is-bullish {
-  border-color: rgba(200, 255, 61, 0.72);
-}
-
 .smc-combat-float.is-bullish strong {
-  color: #c8ff3d;
-}
-
-.smc-combat-float.is-bearish {
-  border-color: rgba(255, 93, 69, 0.72);
+  color: rgba(200, 255, 61, 0.82);
 }
 
 .smc-combat-float.is-bearish strong {
-  color: #ff5d45;
+  color: rgba(255, 93, 69, 0.84);
 }
 
 .smc-combat-float.is-heavy strong {
-  font-size: 12px;
-}
-
-.smc-combat-float.is-defend {
-  border-color: rgba(255, 215, 74, 0.65);
+  font-size: 11.5px;
 }
 
 .smc-combat-float.is-defend span {
-  color: #ffd74a;
+  color: rgba(255, 215, 74, 0.76);
 }
 
 @media (prefers-reduced-motion: reduce) {
