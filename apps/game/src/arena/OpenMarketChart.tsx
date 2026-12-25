@@ -159,7 +159,19 @@ function readStoredSmcConfig(): SmcConfig {
     const raw = window.localStorage.getItem(SMC_CONFIG_STORAGE_KEY);
     if (!raw) return DEFAULT_SMC_CONFIG;
     const parsed = JSON.parse(raw) as Partial<SmcConfig>;
-    return { ...DEFAULT_SMC_CONFIG, ...parsed };
+    const merged: SmcConfig = { ...DEFAULT_SMC_CONFIG, ...parsed };
+    // Auto-migrate legacy TradingView blue/pink OB defaults to SNIPED Obsidian palette
+    return {
+      ...merged,
+      internalBullishOrderBlockColor:
+        merged.internalBullishOrderBlockColor === '#3179f5' ? '#c8ff3d' : merged.internalBullishOrderBlockColor,
+      internalBearishOrderBlockColor:
+        merged.internalBearishOrderBlockColor === '#f77c80' ? '#ff5d45' : merged.internalBearishOrderBlockColor,
+      swingBullishOrderBlockColor:
+        merged.swingBullishOrderBlockColor === '#1848cc' ? '#c8ff3d' : merged.swingBullishOrderBlockColor,
+      swingBearishOrderBlockColor:
+        merged.swingBearishOrderBlockColor === '#b22833' ? '#ff5d45' : merged.swingBearishOrderBlockColor,
+    };
   } catch {
     return DEFAULT_SMC_CONFIG;
   }
@@ -1165,10 +1177,10 @@ export function OpenMarketChart({
                     width={w.toFixed(1)}
                     height={Math.max(2.2, Math.abs(yBot - yTop)).toFixed(1)}
                     fill={ob.color}
-                    fillOpacity={ob.bordered ? '0.09' : '0.07'}
-                    stroke={ob.bordered ? ob.color : 'none'}
-                    strokeOpacity={ob.bordered ? '0.38' : undefined}
-                    strokeWidth={ob.bordered ? '1' : undefined}
+                    fillOpacity={ob.bordered ? '0.09' : '0.06'}
+                    stroke={ob.color}
+                    strokeOpacity={ob.bordered ? '0.46' : '0.28'}
+                    strokeWidth={ob.bordered ? '1' : '0.75'}
                     vectorEffect="non-scaling-stroke"
                   />
                 );
