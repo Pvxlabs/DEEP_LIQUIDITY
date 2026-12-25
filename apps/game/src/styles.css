@@ -761,14 +761,23 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-rule-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: #334155;
   text-transform: uppercase;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.arena-rule-strip span + span::before {
+  content: '·';
+  margin-right: 0.75rem;
+  color: #94a3b8;
 }
 
 .arena-status-pill {
@@ -956,6 +965,19 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   font-size: 0.78rem;
   font-weight: 700;
   color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.arena-pos-metrics strong.arena-entry-val {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: #38bdf8;
+  text-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.arena-pos-metrics strong.arena-entry-val.is-cost {
+  color: #facc15;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
 }
 
 .txt-up {
@@ -1029,9 +1051,42 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-level-tag.tag-entry {
-  background: rgba(248, 250, 252, 0.14);
-  border: 1px solid rgba(248, 250, 252, 0.45);
+  background: rgba(8, 36, 58, 0.94);
+  border: 1.5px solid #38bdf8;
   color: #f8fafc;
+  font-size: 0.74rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  padding: 0.2rem 0.56rem;
+  border-radius: 3px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+  transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 4;
+}
+
+.arena-level-tag.tag-entry.tag-cost {
+  background: rgba(39, 27, 4, 0.96);
+  border-color: #facc15;
+  color: #fef08a;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+  animation: arenaCostPulse 420ms ease-out;
+}
+
+.arena-cost-line-glow,
+.arena-cost-line-core {
+  transition: all 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes arenaCostPulse {
+  0% {
+    transform: translateY(-50%) scale(1.12);
+    box-shadow: 0 0 24px rgba(250, 204, 21, 0.9);
+  }
+  100% {
+    transform: translateY(-50%) scale(1);
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+  }
 }
 
 .arena-level-tag.tag-tp {

@@ -383,8 +383,10 @@ export function PerpetualArena({
               </div>
               <div className="arena-pos-metrics">
                 <div>
-                  <span>ENTRY</span>
-                  <strong>{round?.entry_price ? `$${fmtPrice(round.entry_price)}` : '--'}</strong>
+                  <span>{stacks > 1 ? `AVG COST (x${stacks})` : 'ENTRY'}</span>
+                  <strong className={round?.entry_price ? (stacks > 1 ? 'arena-entry-val is-cost' : 'arena-entry-val') : ''}>
+                    {round?.entry_price ? `$${fmtPrice(round.entry_price)}` : '--'}
+                  </strong>
                 </div>
                 <div>
                   <span>UNREALIZED</span>
@@ -760,6 +762,8 @@ function ArenaPriceChart({
         ? '#fb7185'
         : '#38bdf8';
   const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
+  const isAvgCost = (round.position_stacks ?? 0) > 1;
+  const costLineColor = isAvgCost ? '#facc15' : '#38bdf8';
   const tpY =
     round.target_price !== null && round.target_price >= minP && round.target_price <= maxP
       ? yForPrice(round.target_price)
@@ -794,8 +798,14 @@ function ArenaPriceChart({
       </div>
 
       {entryY !== null && round.entry_price !== null && (
-        <span className="arena-level-tag tag-entry" style={{ top: clampPct(entryY) }}>
-          ENTRY {fmtPrice(round.entry_price)}
+        <span
+          key={`cost-${round.position_stacks ?? 1}`}
+          className={`arena-level-tag tag-entry${isAvgCost ? ' tag-cost' : ''}`}
+          style={{ top: clampPct(entryY) }}
+        >
+          {isAvgCost
+            ? `AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
+            : `ENTRY $${fmtPrice(round.entry_price)}`}
         </span>
       )}
       {tpY !== null && round.target_price !== null && (
@@ -865,9 +875,32 @@ function ArenaPriceChart({
         <line x1={padLeft} y1={padTop + plotH * 0.5} x2={padLeft + plotW} y2={padTop + plotH * 0.5} stroke="rgba(148,163,184,0.08)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
         <line x1={padLeft} y1={padTop + plotH} x2={padLeft + plotW} y2={padTop + plotH} stroke="rgba(148,163,184,0.12)" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />
 
-        {/* Position reference levels */}
+        {/* Position reference levels (Entry -> real-time weighted AVG COST line on combo add) */}
         {entryY !== null && (
-          <line x1={padLeft} y1={entryY} x2={padLeft + plotW} y2={entryY} stroke="#f8fafc" strokeWidth="1.4" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+          <g className="arena-cost-line-group">
+            <line
+              className="arena-cost-line-glow"
+              x1={padLeft}
+              y1={entryY}
+              x2={padLeft + plotW}
+              y2={entryY}
+              stroke={costLineColor}
+              strokeWidth={isAvgCost ? '6.5' : '5'}
+              strokeOpacity={isAvgCost ? '0.26' : '0.18'}
+              vectorEffect="non-scaling-stroke"
+            />
+            <line
+              className="arena-cost-line-core"
+              x1={padLeft}
+              y1={entryY}
+              x2={padLeft + plotW}
+              y2={entryY}
+              stroke={costLineColor}
+              strokeWidth={isAvgCost ? '2.4' : '2'}
+              strokeDasharray={isAvgCost ? '8 3' : '6 4'}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
         )}
         {tpY !== null && (
           <line x1={padLeft} y1={tpY} x2={padLeft + plotW} y2={tpY} stroke="#b7ff3c" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
