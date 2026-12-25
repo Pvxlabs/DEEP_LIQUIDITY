@@ -431,30 +431,6 @@ export function PerpetualArena({
 
           {/* Real-time Perpetual Chart with Entry / TP / Liq lines */}
           <section className="arena-chart-panel">
-            <header className="market-header arena-market-header">
-              <div className="arena-mh-contract">
-                <span>PERPETUAL CONTRACT</span>
-                <strong>{round?.symbol ?? symbol} · PERP</strong>
-              </div>
-              <div className="arena-mh-telemetry arena-mh-mark">
-                <span className="arena-mh-kicker">
-                  <i className="arena-live-dot" aria-hidden="true" />
-                  MARK // LIVE
-                </span>
-                <strong>{round ? `$${fmtPrice(round.mark_price)}` : '--'}</strong>
-              </div>
-              <div className="arena-mh-telemetry arena-mh-flow">
-                <span className="arena-mh-kicker">DELTA // 15S · 1S</span>
-                <strong className={fireControl.delta15s >= 0 ? 'txt-up' : 'txt-down'}>
-                  {round ? `${fireControl.delta15s >= 0 ? '+' : ''}${(fireControl.delta15s * 100).toFixed(1)}%` : '--'}
-                </strong>
-                <small className={fireControl.delta15s >= 0.12 ? 'txt-up' : fireControl.delta15s <= -0.12 ? 'txt-down' : ''}>
-                  {round
-                    ? `1S ${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(0)}% · ${fireControl.deltaLabel}`
-                    : 'BITGET PERP'}
-                </small>
-              </div>
-            </header>
 
             <div className={`arena-chart-stage${laserShot ? ' is-recoil' : ''}`}>
               {round && round.history.length > 0 ? (
@@ -663,6 +639,30 @@ export function PerpetualArena({
                   {fireControl.volRegime}
                 </span>
                 <small>{fireControl.volHint}</small>
+              </div>
+            </div>
+            <div className="control-vol-strip control-delta-strip">
+              <div className="control-vol-left">
+                <span className="control-vol-kicker">DELTA // 15S · 1S</span>
+                <strong className={fireControl.delta15s >= 0 ? 'txt-up' : 'txt-down'}>
+                  {round ? `${fireControl.delta15s >= 0 ? '+' : ''}${(fireControl.delta15s * 100).toFixed(1)}%` : '--'}
+                </strong>
+              </div>
+              <div className="control-vol-right">
+                <span
+                  className={`control-delta-badge ${
+                    fireControl.delta15s >= 0.12
+                      ? 'txt-up'
+                      : fireControl.delta15s <= -0.12
+                        ? 'txt-down'
+                        : ''
+                  }`}
+                >
+                  {round ? fireControl.deltaLabel : 'BITGET PERP'}
+                </span>
+                <small>
+                  {round ? `1S ${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(0)}%` : '--'}
+                </small>
               </div>
             </div>
             <div

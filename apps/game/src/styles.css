@@ -2234,6 +2234,34 @@ body,
   color: #ff5d45;
 }
 
+.control-delta-strip {
+  margin-top: 6px;
+}
+
+.control-delta-strip .control-vol-left strong.txt-up {
+  color: #c8ff3d;
+}
+
+.control-delta-strip .control-vol-left strong.txt-down {
+  color: #ff5d45;
+}
+
+.control-delta-badge {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #899194;
+}
+
+.control-delta-badge.txt-up {
+  color: #c8ff3d;
+}
+
+.control-delta-badge.txt-down {
+  color: #ff5d45;
+}
+
+
 /* 4-Lamp Fire-Control Confluence Strip & Exit Risk Highlights */
 .control-confluence-strip {
   margin-top: 6px;
