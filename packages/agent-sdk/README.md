@@ -1,4 +1,4 @@
-# DEEP//LIQUIDITY — Dual-Speed AI Agent Stack (`S2 MCP` + `S1 MicroFM`)
+# SNIPED — Dual-Speed AI Agent Stack (`S2 MCP` + `S1 MicroFM`)
 
 Architecture for running **Gemini / Claude / Loop** as the macro **System 2 Strategic Commander** alongside **Orion-MicroFM** as the millisecond **System 1 Hot-Path Executor**, while watching or co-piloting live in the Web Terminal.
 
@@ -32,7 +32,7 @@ Add `tools/arena-mcp/server.py` (zero external pip dependencies, Python 3.10+ st
 ```json
 {
   "mcpServers": {
-    "deep-liquidity-arena": {
+    "sniped-arena": {
       "command": "python3",
       "args": ["/Users/tinzleung/github/DEEP_LIQUIDITY/tools/arena-mcp/server.py"],
       "env": {

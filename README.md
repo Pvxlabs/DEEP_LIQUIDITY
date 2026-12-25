@@ -1,6 +1,6 @@
-# DEEP//LIQUIDITY
+# SNIPED
 
-DEEP//LIQUIDITY is a crypto trading game platform for server-authoritative
+SNIPED is a crypto trading game platform for server-authoritative
 competitive gameplay and paper trading. Development Edition v1.0 excludes AWS,
 Kubernetes, exchange credentials, real-money trading, and live order execution.
 

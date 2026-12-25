@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DEEP//LIQUIDITY Perpetual Arena — System 1 Millisecond Hot-Path Runner (MicroFM).
+"""SNIPED Perpetual Arena — System 1 Millisecond Hot-Path Runner (MicroFM).
 
 Connects to the bidirectional Arena Agent WebSocket stream (`WS /api/v1/arena/agent/stream`),
 maintains a live 300-bar 1s causal OHLCV+flow ring buffer, evaluates a pluggable
@@ -427,7 +427,7 @@ async def run_hot_path(args: argparse.Namespace) -> int:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="DEEP//LIQUIDITY System 1 MicroFM Hot-Path Runner")
+    parser = argparse.ArgumentParser(description="SNIPED System 1 MicroFM Hot-Path Runner")
     parser.add_argument("--ws-url", default=None, help="Arena Agent WebSocket URL")
     parser.add_argument("--api-key", default=None, help="Arena Agent Bearer Key (dl_ak_...)")
     parser.add_argument("--actor", default="S1 · MICROFM", help="Actor label shown in Execution Tape")

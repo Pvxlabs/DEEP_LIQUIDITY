@@ -198,7 +198,7 @@ export function AuthenticatedApp() {
           className="dl-auth-modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="DEEP LIQUIDITY Sign In"
+          aria-label="SNIPED Sign In"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               setAuthModalOpen(false);
@@ -209,7 +209,7 @@ export function AuthenticatedApp() {
             <header className="dl-lobby-header">
               <div className="dl-lobby-brand">
                 <span className="brand-mark" aria-hidden="true" />
-                <h1>DEEP//LIQUIDITY</h1>
+                <h1>SNIPED</h1>
               </div>
               <button
                 type="button"

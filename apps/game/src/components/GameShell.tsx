@@ -39,7 +39,7 @@ export function GameShell({
       <header className="top-rail">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
-          <span>DEEP//LIQUIDITY</span>
+          <span>SNIPED</span>
         </div>
         <span className="rail-statement">READ FLOW / COMMIT RISK / EXIT ALIVE</span>
         <span className="rail-status">{transportNotice ?? 'SERVER STATE ONLY'}</span>

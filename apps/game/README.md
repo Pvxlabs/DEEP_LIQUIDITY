@@ -1,4 +1,4 @@
-# DEEP//LIQUIDITY Game Client
+# SNIPED Game Client
 
 `apps/game` is the production React and TypeScript client foundation. It
 renders server-authoritative game state and submits action intent. It does not
@@ -42,7 +42,7 @@ npm run build
 
 ## UI Migration
 
-DLQ-031 migrates the DEEP//LIQUIDITY terminal presentation into components for
+DLQ-031 migrates the SNIPED terminal presentation into components for
 the battle field, command rail, tactical assist, fire control, protocols, and
 score display. The migration parity decisions are recorded in
 `src/migration/ui-migration-parity.ts`.

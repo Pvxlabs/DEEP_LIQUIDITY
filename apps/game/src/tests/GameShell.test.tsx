@@ -79,7 +79,7 @@ describe('GameShell', () => {
       />,
     );
 
-    expect(screen.getByTestId('game-shell')).toHaveTextContent('DEEP//LIQUIDITY');
+    expect(screen.getByTestId('game-shell')).toHaveTextContent('SNIPED');
     expect(screen.getByText('DIVER-01 // INTEGRITY')).toBeVisible();
     expect(screen.getByText('87 HP')).toBeVisible();
     expect(screen.getByText('MAKER-OMEGA // CONTROL')).toBeVisible();

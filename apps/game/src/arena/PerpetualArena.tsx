@@ -425,7 +425,7 @@ export function PerpetualArena({
       <header className="arena-topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
-          <span>DEEP//LIQUIDITY</span>
+          <span>SNIPED</span>
         </div>
         <div className="arena-topbar-right">
           {accessToken && (

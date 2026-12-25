@@ -7,7 +7,7 @@ export interface UiMigrationParityDecision {
 
 export const UI_MIGRATION_PARITY: readonly UiMigrationParityDecision[] = [
   {
-    surface: 'DEEP//LIQUIDITY terminal identity',
+    surface: 'SNIPED terminal identity',
     source: 'DEEP_LIQUIDITY_demo_v1.2_tactical_assist.html',
     result: 'preserved',
     detail: 'Industrial field, datum grid, cream rail, blue marker, lime and red action channels.',

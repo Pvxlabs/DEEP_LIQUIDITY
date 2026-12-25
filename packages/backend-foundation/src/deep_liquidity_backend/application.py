@@ -6,7 +6,7 @@ from .schemas import ServiceStatus
 
 
 def create_application(*, service_name: str, settings: BackendSettings) -> FastAPI:
-    app = FastAPI(title=f"DEEP//LIQUIDITY {service_name}", version="0.1.0")
+    app = FastAPI(title=f"SNIPED {service_name}", version="0.1.0")
     app.state.settings = settings
     app.state.database = Database(
         settings.database_url,

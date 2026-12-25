@@ -7,7 +7,7 @@ export interface PrototypeMigrationBoundary {
 
 export const PROTOTYPE_MIGRATION_BOUNDARIES: readonly PrototypeMigrationBoundary[] = [
   {
-    source: 'DEEP//LIQUIDITY UI',
+    source: 'SNIPED UI',
     target: 'components/GameShell.tsx',
     ownership: 'visual',
     status: 'prepared',

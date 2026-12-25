@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DEEP//LIQUIDITY Perpetual Arena — System 2 Strategic Commander MCP Server.
+"""SNIPED Perpetual Arena — System 2 Strategic Commander MCP Server.
 
 Zero-dependency stdio MCP server (Python 3.10+ stdlib only) allowing Gemini Desktop,
 Claude Desktop, or Loop Agents to periodically audit Smart Money Concepts (SMC) +
@@ -7,7 +7,7 @@ microstructure regime + MFE/MAE round attribution, hot-tune System 1 (MicroFM) t
 policy parameters, or execute discretionary trades directly.
 
 Environment variables:
-  ARENA_API_URL   Base URL of DEEP//LIQUIDITY API Gateway (default: http://100.77.218.95:8000)
+  ARENA_API_URL   Base URL of SNIPED API Gateway (default: http://100.77.218.95:8000)
   ARENA_API_KEY   30-day Arena Agent Bearer key (dl_ak_...) minted from the Web HUD
 """
 
@@ -22,7 +22,7 @@ import urllib.request
 from typing import Any
 
 PROTOCOL_VERSION = "2024-11-05"
-SERVER_INFO = {"name": "deep-liquidity-arena-mcp", "version": "0.1.0"}
+SERVER_INFO = {"name": "sniped-arena-mcp", "version": "0.1.0"}
 
 TOOLS_SCHEMA: list[dict[str, Any]] = [
     {
