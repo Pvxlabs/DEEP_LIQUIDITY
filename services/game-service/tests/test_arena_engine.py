@@ -157,3 +157,30 @@ def test_overdrive_200x_cap_and_combo_margin_scaling() -> None:
     assert r.status is ArenaRoundStatus.WIN
     assert r.end_reason is ArenaEndReason.TIME_UP
     assert r.remaining_seconds == 0.0
+
+
+def test_50x_base_leverage_and_overdrive_boost_to_100x() -> None:
+    provider = _StubPerpProvider(price=2000.0)
+    engine = PerpetualArenaEngine()
+    user_id = uuid4()
+
+    r = engine.start_round(
+        user_id=user_id,
+        symbol="ETH-USDT",
+        initial_margin=10.0,
+        base_leverage=50,
+        market_provider=provider,
+    )
+    assert r.base_leverage == 50
+    assert r.effective_leverage == 50
+    od_skill = next(s for s in r.skills if s.code == "OVERDRIVE")
+    assert od_skill.name == "OVERDRIVE // 100x"
+    assert od_skill.description == "8s · BOOST TO 100x"
+
+    r_od = engine.execute_action(
+        user_id=user_id,
+        round_id=r.round_id,
+        action_type=ArenaActionType.OVERDRIVE,
+        market_provider=provider,
+    )
+    assert r_od.effective_leverage == 100

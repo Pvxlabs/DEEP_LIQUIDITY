@@ -134,7 +134,7 @@ export class ArenaApiClient {
   startRound(
     symbol: string,
     accessToken: string,
-    options?: { readonly initialMargin?: 1 | 5 | 10; readonly baseLeverage?: 100 | 200 },
+    options?: { readonly initialMargin?: 1 | 5 | 10; readonly baseLeverage?: 50 | 100 | 200 },
   ): Promise<ArenaRoundSnapshot> {
     return this.request<ArenaRoundSnapshot>('/api/v1/arena/rounds', accessToken, {
       method: 'POST',

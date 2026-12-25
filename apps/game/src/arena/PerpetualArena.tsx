@@ -30,7 +30,7 @@ export function PerpetualArena({
 }: PerpetualArenaProps) {
   const [round, setRound] = useState<ArenaRoundSnapshot | null>(null);
   const [marginChoice, setMarginChoice] = useState<1 | 5 | 10>(10);
-  const [leverageChoice, setLeverageChoice] = useState<100 | 200>(100);
+  const [leverageChoice, setLeverageChoice] = useState<50 | 100 | 200>(100);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
@@ -115,7 +115,7 @@ export function PerpetualArena({
     async (
       targetSymbol: string,
       targetMargin: 1 | 5 | 10 = marginChoice,
-      targetLeverage: 100 | 200 = leverageChoice,
+      targetLeverage: 50 | 100 | 200 = leverageChoice,
     ) => {
       setBusyAction('START');
       setErrorText(null);
@@ -302,7 +302,7 @@ export function PerpetualArena({
     }
   };
 
-  const handleSelectLeverage = (nextLev: 100 | 200) => {
+  const handleSelectLeverage = (nextLev: 50 | 100 | 200) => {
     setLeverageChoice(nextLev);
     if (isRunning && (round?.trade_count ?? 0) === 0 && side === 'FLAT') {
       void startFreshRound(symbol, marginChoice, nextLev);
@@ -506,7 +506,7 @@ export function PerpetualArena({
             <div className="arena-seg-group">
               <span className="arena-seg-label">LEVERAGE</span>
               <div className="arena-seg-pills">
-                {([100, 200] as const).map((lv) => (
+                {([50, 100, 200] as const).map((lv) => (
                   <button
                     key={lv}
                     type="button"

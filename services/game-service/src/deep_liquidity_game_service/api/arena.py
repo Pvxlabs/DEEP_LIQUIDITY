@@ -23,7 +23,7 @@ class StartArenaRoundRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(default="ETH-USDT", min_length=3, max_length=24)
     initial_margin: Literal[1, 5, 10] = 10
-    base_leverage: Literal[100, 200] = 100
+    base_leverage: Literal[50, 100, 200] = 100
 
 
 class ArenaActionRequest(BaseModel):

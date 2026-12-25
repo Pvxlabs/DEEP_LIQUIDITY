@@ -138,7 +138,7 @@ class ArenaRoundFinishedError(ValueError):
 
 
 ALLOWED_MARGINS = (1.0, 5.0, 10.0)
-ALLOWED_LEVERAGES = (100, 200)
+ALLOWED_LEVERAGES = (50, 100, 200)
 DEFAULT_MARGIN_USDT = 10.0
 DEFAULT_LEVERAGE = 100
 MAX_HOLD_SECONDS = 60.0
@@ -359,8 +359,9 @@ class PerpetualArenaEngine:
                     record.overdrive_until = now_mono + OVERDRIVE_DURATION_SECONDS
                     if record.position_side is not ArenaPositionSide.FLAT:
                         self._reanchor_notional(record, price, now_mono)
+                    boosted_lev = min(MAX_EXCHANGE_LEVERAGE, record.base_leverage * 2)
                     od_msg = (
-                        f"OVERDRIVE ACTIVATED · {MAX_EXCHANGE_LEVERAGE}x LEVERAGE BOOST (8s)"
+                        f"OVERDRIVE ACTIVATED · {boosted_lev}x LEVERAGE BOOST (8s)"
                         if record.base_leverage < MAX_EXCHANGE_LEVERAGE
                         else f"OVERDRIVE CRIT ACTIVE · {MAX_EXCHANGE_LEVERAGE}x MAX + 1.5x GAIN BOOST (8s)"
                     )
@@ -650,12 +651,13 @@ class PerpetualArenaEngine:
     def _build_skills(self, record: _ArenaRoundRecord, now_mono: float) -> list[ArenaSkillSnapshot]:
         od_rem = max(0.0, record.overdrive_until - now_mono)
         ag_rem = max(0.0, record.aegis_until - now_mono)
+        boosted_lev = min(MAX_EXCHANGE_LEVERAGE, record.base_leverage * 2)
         return [
             ArenaSkillSnapshot(
                 code="OVERDRIVE",
-                name=f"OVERDRIVE // {MAX_EXCHANGE_LEVERAGE}x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else f"OVERDRIVE // {MAX_EXCHANGE_LEVERAGE}x CRIT",
+                name=f"OVERDRIVE // {boosted_lev}x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else f"OVERDRIVE // {MAX_EXCHANGE_LEVERAGE}x CRIT",
                 hotkey="1",
-                description="8s · BOOST TO 200x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else "8s · 1.5X PROFIT BOOST",
+                description=f"8s · BOOST TO {boosted_lev}x" if record.base_leverage < MAX_EXCHANGE_LEVERAGE else "8s · 1.5X PROFIT BOOST",
                 status=ArenaSkillState.ACTIVE if od_rem > 0 else (ArenaSkillState.USED if record.overdrive_used else ArenaSkillState.READY),
                 remaining_seconds=round(od_rem, 1),
             ),
