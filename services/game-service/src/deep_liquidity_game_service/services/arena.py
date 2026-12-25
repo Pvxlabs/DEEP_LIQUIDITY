@@ -5,10 +5,10 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ArenaActionType(StrEnum):
@@ -133,6 +133,89 @@ class ArenaRoundNotFoundError(LookupError):
     """Raised when an arena round does not exist or belongs to another user."""
 
 
+
+class ArenaAgentMode(StrEnum):
+    MANUAL = "MANUAL"
+    S1_AUTO = "S1_AUTO"
+    LLM_DIRECT = "LLM_DIRECT"
+    DUAL = "DUAL"
+
+
+class ArenaAgentPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    policy_version: int = 1
+    updated_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    updated_by: str = "SYSTEM"
+    note: str = "Default dual-speed sniper policy"
+    mode: ArenaAgentMode = ArenaAgentMode.DUAL
+    paused: bool = False
+    symbol: str = "ETH-USDT"
+    initial_margin: Literal[1, 5, 10] = 10
+    base_leverage: Literal[50, 100, 200] = 100
+    directional_bias: Literal["BOTH", "LONG_ONLY", "SHORT_ONLY"] = "BOTH"
+    microfm_threshold: float = Field(default=0.60, ge=0.0, le=1.0)
+    min_fire_score: int = Field(default=2, ge=0, le=4)
+    smc_zone_gate: Literal["ANY", "DISCOUNT_PREMIUM", "OB_OR_FVG"] = "ANY"
+    max_vol_bps: float = Field(default=35.0, ge=1.0, le=500.0)
+    combo_max_stacks: int = Field(default=2, ge=1, le=5)
+    tp_roe_pct: float = Field(default=45.0, ge=2.0, le=200.0)
+    sl_roe_pct: float = Field(default=-35.0, ge=-100.0, le=-2.0)
+    aegis_roe_pct: float = Field(default=-60.0, ge=-98.0, le=-5.0)
+    lock_arm_roe_pct: float = Field(default=30.0, ge=5.0, le=150.0)
+    overdrive_on_bos: bool = True
+    flip_on_choch: bool = False
+    auto_next_round: bool = True
+
+
+class ArenaAgentPolicyPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: ArenaAgentMode | None = None
+    paused: bool | None = None
+    symbol: str | None = None
+    initial_margin: Literal[1, 5, 10] | None = None
+    base_leverage: Literal[50, 100, 200] | None = None
+    directional_bias: Literal["BOTH", "LONG_ONLY", "SHORT_ONLY"] | None = None
+    microfm_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    min_fire_score: int | None = Field(default=None, ge=0, le=4)
+    smc_zone_gate: Literal["ANY", "DISCOUNT_PREMIUM", "OB_OR_FVG"] | None = None
+    max_vol_bps: float | None = Field(default=None, ge=1.0, le=500.0)
+    combo_max_stacks: int | None = Field(default=None, ge=1, le=5)
+    tp_roe_pct: float | None = Field(default=None, ge=2.0, le=200.0)
+    sl_roe_pct: float | None = Field(default=None, ge=-100.0, le=-2.0)
+    aegis_roe_pct: float | None = Field(default=None, ge=-98.0, le=-5.0)
+    lock_arm_roe_pct: float | None = Field(default=None, ge=5.0, le=150.0)
+    overdrive_on_bos: bool | None = None
+    flip_on_choch: bool | None = None
+    auto_next_round: bool | None = None
+
+
+class ArenaRoundAttribution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    round_number: int
+    symbol: str
+    outcome: str
+    end_reason: str
+    initial_margin: float
+    base_leverage: int
+    net_pnl: float
+    net_roe_pct: float
+    mfe_roe_pct: float
+    mae_roe_pct: float
+    trade_count: int
+    hold_seconds: float
+    actor: str
+    policy_version: int
+    settled_at: str
+
+
+class ArenaSlippageExceededError(ValueError):
+    """Raised when live mark_price moved beyond max_slippage_bps relative to ref_price."""
+
+
+class ArenaAgentPausedError(ValueError):
+    """Raised when an automated agent submits an action while policy.paused is True."""
+
+
 class ArenaRoundFinishedError(ValueError):
     """Raised when an action is submitted to an already settled round."""
 
@@ -153,6 +236,7 @@ TRAILING_PULLBACK_RATIO = 0.15
 
 @dataclass
 class _PlayerStatsRecord:
+    rounds_started: int = 0
     rounds_played: int = 0
     wins: int = 0
     losses: int = 0
@@ -201,6 +285,10 @@ class _ArenaRoundRecord:
     history: list[ArenaTickPoint] = field(default_factory=list)
     last_bar_ts_ns: int | None = None
     last_tick_sec: int | None = None
+    mfe_roe_pct: float = 0.0
+    mae_roe_pct: float = 0.0
+    last_actor: str = "HUMAN"
+    policy_version_at_entry: int = 1
     events: list[ArenaEventItem] = field(default_factory=list)
     settled_in_stats: bool = False
 
@@ -212,6 +300,9 @@ class PerpetualArenaEngine:
         self._mono = monotonic_clock or time.monotonic
         self._lock = threading.Lock()
         self._rounds: dict[UUID, _ArenaRoundRecord] = {}
+        self._active_round_by_user: dict[UUID, UUID] = {}
+        self._policy_by_user: dict[UUID, ArenaAgentPolicy] = {}
+        self._attribution_by_user: dict[UUID, list[ArenaRoundAttribution]] = {}
         self._stats_by_user: dict[UUID, _PlayerStatsRecord] = {}
 
     def get_stats(self, user_id: UUID) -> ArenaPlayerStats:
@@ -227,6 +318,7 @@ class PerpetualArenaEngine:
         market_provider: Any,
         initial_margin: float = DEFAULT_MARGIN_USDT,
         base_leverage: int = DEFAULT_LEVERAGE,
+        actor: str | None = None,
     ) -> ArenaRoundSnapshot:
         normalized_symbol = symbol.strip().upper()
         margin = float(initial_margin) if float(initial_margin) in ALLOWED_MARGINS else DEFAULT_MARGIN_USDT
@@ -302,7 +394,8 @@ class PerpetualArenaEngine:
 
         with self._lock:
             stats = self._stats_by_user.setdefault(user_id, _PlayerStatsRecord())
-            round_number = stats.rounds_played + 1
+            stats.rounds_started = max(stats.rounds_started + 1, stats.rounds_played + 1)
+            round_number = stats.rounds_started
             record = _ArenaRoundRecord(
                 round_id=uuid4(),
                 user_id=user_id,
@@ -321,12 +414,18 @@ class PerpetualArenaEngine:
                 last_bar_ts_ns=last_bar_ts_ns,
                 last_tick_sec=int(now_mono),
             )
+            actor_tag = f"[{actor}] " if actor else ""
+            pol = self._policy_by_user.setdefault(user_id, ArenaAgentPolicy())
+            record.policy_version_at_entry = pol.policy_version
+            if actor:
+                record.last_actor = actor
             self._append_event(
                 record,
-                f"ROUND #{round_number:02d} READY · {normalized_symbol} · ${margin:.0f} MARGIN · {leverage}x · WAIT ENTRY",
+                f"{actor_tag}ROUND #{round_number:02d} READY · {normalized_symbol} · ${margin:.0f} MARGIN · {leverage}x · WAIT ENTRY",
                 "cyan",
             )
             self._rounds[record.round_id] = record
+            self._active_round_by_user[user_id] = record.round_id
             return self._snapshot(record, stats, now_mono)
 
     def get_round(self, *, user_id: UUID, round_id: UUID, market_provider: Any) -> ArenaRoundSnapshot:
@@ -338,6 +437,78 @@ class PerpetualArenaEngine:
                 self._tick_locked(record, stats, market_provider, now_mono)
             return self._snapshot(record, stats, now_mono)
 
+    def get_active_round(
+        self,
+        *,
+        user_id: UUID,
+        market_provider: Any,
+        auto_create: bool = False,
+    ) -> ArenaRoundSnapshot | None:
+        with self._lock:
+            active_id = self._active_round_by_user.get(user_id)
+            if active_id is not None and active_id in self._rounds:
+                record = self._rounds[active_id]
+                stats = self._stats_by_user.setdefault(user_id, _PlayerStatsRecord())
+                now_mono = self._mono()
+                if record.status is ArenaRoundStatus.RUNNING:
+                    self._tick_locked(record, stats, market_provider, now_mono)
+                return self._snapshot(record, stats, now_mono)
+        if auto_create:
+            pol = self.get_policy(user_id)
+            return self.start_round(
+                user_id=user_id,
+                symbol=pol.symbol,
+                initial_margin=float(pol.initial_margin),
+                base_leverage=int(pol.base_leverage),
+                market_provider=market_provider,
+                actor="AGENT",
+            )
+        return None
+
+    def get_policy(self, user_id: UUID) -> ArenaAgentPolicy:
+        with self._lock:
+            return self._policy_by_user.setdefault(user_id, ArenaAgentPolicy()).model_copy(deep=True)
+
+    def update_policy(
+        self,
+        *,
+        user_id: UUID,
+        patch: ArenaAgentPolicyPatch,
+        actor: str = "S2 · GEMINI",
+        reason: str | None = None,
+    ) -> ArenaAgentPolicy:
+        with self._lock:
+            current = self._policy_by_user.setdefault(user_id, ArenaAgentPolicy())
+            updates = patch.model_dump(exclude_none=True)
+            next_version = current.policy_version + (1 if updates or reason else 0)
+            merged = current.model_dump()
+            merged.update(updates)
+            merged["policy_version"] = next_version
+            merged["updated_at"] = datetime.now(UTC).isoformat()
+            merged["updated_by"] = actor
+            if reason:
+                merged["note"] = reason[:200]
+            updated = ArenaAgentPolicy(**merged)
+            self._policy_by_user[user_id] = updated
+
+            active_id = self._active_round_by_user.get(user_id)
+            if active_id is not None and active_id in self._rounds:
+                rec = self._rounds[active_id]
+                summary_parts = [f"{k}={v}" for k, v in updates.items() if k not in ("symbol",)]
+                diff_str = ", ".join(summary_parts[:5]) if summary_parts else f"MODE={updated.mode.value}"
+                note_sfx = f" · {reason[:120]}" if reason else ""
+                self._append_event(
+                    rec,
+                    f"[{actor}] POLICY v{updated.policy_version} -> {diff_str}{note_sfx}",
+                    "warning",
+                )
+            return updated.model_copy(deep=True)
+
+    def get_recent_attributions(self, user_id: UUID, limit: int = 15) -> list[ArenaRoundAttribution]:
+        with self._lock:
+            items = self._attribution_by_user.get(user_id, [])
+            return list(items[: max(1, limit)])
+
     def execute_action(
         self,
         *,
@@ -345,11 +516,20 @@ class PerpetualArenaEngine:
         round_id: UUID,
         action_type: ArenaActionType,
         market_provider: Any,
+        actor: str | None = None,
+        confidence: float | None = None,
+        reason: str | None = None,
+        ref_price: float | None = None,
+        max_slippage_bps: float | None = None,
     ) -> ArenaRoundSnapshot:
         with self._lock:
             record = self._get_owned_round(user_id, round_id)
             stats = self._stats_by_user.setdefault(user_id, _PlayerStatsRecord())
+            pol = self._policy_by_user.setdefault(user_id, ArenaAgentPolicy())
             now_mono = self._mono()
+
+            if actor and actor.upper() != "HUMAN" and pol.paused:
+                raise ArenaAgentPausedError("Agent execution is paused by operator.")
 
             if record.status is ArenaRoundStatus.RUNNING:
                 self._tick_locked(record, stats, market_provider, now_mono)
@@ -357,14 +537,64 @@ class PerpetualArenaEngine:
                 raise ArenaRoundFinishedError("Round has already settled.")
 
             price = record.last_price
+            if (
+                ref_price is not None
+                and ref_price > 0
+                and max_slippage_bps is not None
+                and action_type in (ArenaActionType.LONG, ArenaActionType.SHORT)
+            ):
+                adverse_diff = (price - ref_price) if action_type is ArenaActionType.LONG else (ref_price - price)
+                adverse_bps = (adverse_diff / ref_price) * 10000.0
+                if adverse_bps > max_slippage_bps:
+                    self._append_event(
+                        record,
+                        f"[{actor or 'AGENT'} SLIPPAGE GUARD] REJECTED {action_type.value} ({adverse_bps:.1f}bp > {max_slippage_bps:.1f}bp)",
+                        "warning",
+                    )
+                    raise ArenaSlippageExceededError(
+                        f"Adverse slippage {adverse_bps:.2f} bps exceeded max_slippage_bps {max_slippage_bps:.2f}."
+                    )
+
+            actor_label = ""
+            if actor:
+                record.last_actor = actor
+                record.policy_version_at_entry = pol.policy_version
+                conf_txt = f" {confidence * 100:.0f}%" if confidence is not None else ""
+                actor_label = f"[{actor}{conf_txt}] "
+            reason_sfx = f" · {reason[:110]}" if reason else ""
+
             if action_type is ArenaActionType.LONG:
-                self._enter_direction(record, ArenaPositionSide.LONG, price, now_mono)
+                self._enter_direction(record, ArenaPositionSide.LONG, price, now_mono, prefix=actor_label, suffix=reason_sfx)
             elif action_type is ArenaActionType.SHORT:
-                self._enter_direction(record, ArenaPositionSide.SHORT, price, now_mono)
+                self._enter_direction(record, ArenaPositionSide.SHORT, price, now_mono, prefix=actor_label, suffix=reason_sfx)
             elif action_type is ArenaActionType.CLOSE:
                 if record.position_side is not ArenaPositionSide.FLAT:
-                    self._close_position(record, price, now_mono, reason="MANUAL CLOSE")
-                    realized_net = round(record.balance - record.initial_margin, 4)
+                    close_tag = f"{actor_label}CLOSE" if actor else "MANUAL CLOSE"
+                    pre_margin = record.initial_margin
+                    pre_lev = record.base_leverage
+                    pre_trades = record.trade_count
+                    pre_mfe = record.mfe_roe_pct
+                    pre_mae = record.mae_roe_pct
+                    self._close_position(record, price, now_mono, reason=close_tag, suffix=reason_sfx)
+                    realized_net = round(record.balance - pre_margin, 4)
+                    roe_pct = round((realized_net / pre_margin) * 100.0, 2) if pre_margin > 0 else 0.0
+                    self._record_attribution_locked(
+                        user_id=user_id,
+                        round_number=record.round_number,
+                        symbol=record.symbol,
+                        outcome="WIN" if realized_net >= 0.0 else "LOSS",
+                        end_reason="AGENT_CLOSE" if actor else "MANUAL_CLOSE",
+                        initial_margin=pre_margin,
+                        base_leverage=pre_lev,
+                        net_pnl=round(realized_net, 2),
+                        net_roe_pct=roe_pct,
+                        mfe_roe_pct=round(max(pre_mfe, roe_pct), 2),
+                        mae_roe_pct=round(min(pre_mae, roe_pct), 2),
+                        trade_count=pre_trades,
+                        hold_seconds=round(record.hold_elapsed_seconds, 1),
+                        actor=record.last_actor,
+                        policy_version=record.policy_version_at_entry,
+                    )
                     stats.rounds_played += 1
                     stats.cumulative_pnl = round(stats.cumulative_pnl + realized_net, 2)
                     if realized_net >= 0.0:
@@ -373,12 +603,13 @@ class PerpetualArenaEngine:
                     else:
                         stats.losses += 1
                         stats.win_streak = 0
-                    # Reset state cleanly back to ready-to-snipe while keeping chart history & tape intact
                     record.round_number += 1
                     record.initial_margin = record.clip_margin
                     record.target_profit = record.clip_margin
                     record.balance = record.clip_margin
                     record.peak_pnl = 0.0
+                    record.mfe_roe_pct = 0.0
+                    record.mae_roe_pct = 0.0
                     record.trade_count = 0
                     record.hold_elapsed_seconds = 0.0
                     record.position_opened_mono = None
@@ -402,12 +633,12 @@ class PerpetualArenaEngine:
                         if record.base_leverage < MAX_EXCHANGE_LEVERAGE
                         else f"OVERDRIVE CRIT ACTIVE · {MAX_EXCHANGE_LEVERAGE}x MAX + 1.5x GAIN BOOST (8s)"
                     )
-                    self._append_event(record, od_msg, "warning")
+                    self._append_event(record, f"{actor_label}{od_msg}{reason_sfx}", "warning")
             elif action_type is ArenaActionType.AEGIS:
                 if not record.aegis_used:
                     record.aegis_used = True
                     record.aegis_until = now_mono + AEGIS_DURATION_SECONDS
-                    self._append_event(record, "AEGIS SHIELD ACTIVE · -50% LOSS / NO LIQ (6s)", "cyan")
+                    self._append_event(record, f"{actor_label}AEGIS SHIELD ACTIVE · -50% LOSS / NO LIQ (6s){reason_sfx}", "cyan")
             elif action_type is ArenaActionType.FLIP:
                 if not record.flip_used:
                     record.flip_used = True
@@ -417,13 +648,13 @@ class PerpetualArenaEngine:
                         target = ArenaPositionSide.LONG
                     else:
                         target = ArenaPositionSide.LONG if record.last_flow >= 0 else ArenaPositionSide.SHORT
-                    self._enter_direction(record, target, price, now_mono, prefix="FLIP -> ")
+                    self._enter_direction(record, target, price, now_mono, prefix=f"{actor_label}FLIP -> ", suffix=reason_sfx)
             elif action_type is ArenaActionType.LOCK:
                 if not record.lock_used:
                     record.lock_used = True
                     record.trailing_lock_armed = True
                     record.trailing_peak_pnl = max(0.0, self._compute_unrealized_pnl(record, price, now_mono))
-                    self._append_event(record, f"TRAILING LOCK ARMED · AUTO-CLOSE ON -${record.initial_margin * TRAILING_PULLBACK_RATIO:.2f} PULLBACK", "protocol")
+                    self._append_event(record, f"{actor_label}TRAILING LOCK ARMED · AUTO-CLOSE ON -${record.initial_margin * TRAILING_PULLBACK_RATIO:.2f} PULLBACK{reason_sfx}", "protocol")
 
             self._evaluate_settlement(record, stats, now_mono)
             return self._snapshot(record, stats, now_mono)
@@ -489,7 +720,7 @@ class PerpetualArenaEngine:
             pnl *= 0.5
         return pnl
 
-    def _enter_direction(self, record: _ArenaRoundRecord, side: ArenaPositionSide, price: float, now_mono: float, *, prefix: str = "") -> None:
+    def _enter_direction(self, record: _ArenaRoundRecord, side: ArenaPositionSide, price: float, now_mono: float, *, prefix: str = "", suffix: str = "") -> None:
         lev = self._effective_leverage(record, now_mono)
         tone = "long" if side is ArenaPositionSide.LONG else "short"
 
@@ -513,7 +744,7 @@ class PerpetualArenaEngine:
                 record.trade_count += 1
                 self._append_event(
                     record,
-                    f"COMBO x{record.position_stacks} · +${add_margin:.0f} {side.value} {lev}x @ ${price:,.2f} (TOTAL ${record.initial_margin:.0f} · AVG ${new_entry:,.2f} · 60s RESET)",
+                    f"{prefix}COMBO x{record.position_stacks} · +${add_margin:.0f} {side.value} {lev}x @ ${price:,.2f} (TOTAL ${record.initial_margin:.0f} · AVG ${new_entry:,.2f} · 60s RESET){suffix}",
                     tone,
                 )
             else:
@@ -535,7 +766,7 @@ class PerpetualArenaEngine:
         record.trade_count += 1
         if record.trailing_lock_armed:
             record.trailing_peak_pnl = 0.0
-        self._append_event(record, f"{prefix}SNIPED {side.value} {lev}x @ ${price:,.2f} (${record.entry_notional:,.0f})", tone)
+        self._append_event(record, f"{prefix}SNIPED {side.value} {lev}x @ ${price:,.2f} (${record.entry_notional:,.0f}){suffix}", tone)
 
     def _reanchor_notional(self, record: _ArenaRoundRecord, price: float, now_mono: float) -> None:
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
@@ -543,7 +774,7 @@ class PerpetualArenaEngine:
         record.entry_price = price
         record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono)
 
-    def _close_position(self, record: _ArenaRoundRecord, price: float, now_mono: float, *, reason: str) -> None:
+    def _close_position(self, record: _ArenaRoundRecord, price: float, now_mono: float, *, reason: str, suffix: str = "") -> None:
         if record.position_side is ArenaPositionSide.FLAT:
             return
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
@@ -559,7 +790,7 @@ class PerpetualArenaEngine:
         record.trailing_lock_armed = False
         record.trailing_peak_pnl = None
         sign = "+" if upnl >= 0 else ""
-        self._append_event(record, f"{reason} {old_side} @ ${price:,.2f} · LOCKED {sign}${upnl:.2f}", "long" if upnl >= 0 else "short")
+        self._append_event(record, f"{reason} {old_side} @ ${price:,.2f} · LOCKED {sign}${upnl:.2f}{suffix}", "long" if upnl >= 0 else "short")
 
     def _tick_locked(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, market_provider: Any, now_mono: float) -> None:
         price, flow, dims = self._sample_market(market_provider, record.symbol)
@@ -646,6 +877,12 @@ class PerpetualArenaEngine:
         net_pnl = equity - record.initial_margin
         if net_pnl > record.peak_pnl:
             record.peak_pnl = net_pnl
+        if record.position_side is not ArenaPositionSide.FLAT and record.initial_margin > 0:
+            roe_now = (net_pnl / record.initial_margin) * 100.0
+            if roe_now > record.mfe_roe_pct:
+                record.mfe_roe_pct = roe_now
+            if roe_now < record.mae_roe_pct:
+                record.mae_roe_pct = roe_now
 
         remaining = self._remaining_hold_seconds(record, now_mono)
         aegis_active = now_mono < record.aegis_until
@@ -688,6 +925,24 @@ class PerpetualArenaEngine:
         )
         if not record.settled_in_stats:
             record.settled_in_stats = True
+            roe_final = round((net_pnl / record.initial_margin) * 100.0, 2) if record.initial_margin > 0 else 0.0
+            self._record_attribution_locked(
+                user_id=record.user_id,
+                round_number=record.round_number,
+                symbol=record.symbol,
+                outcome=status.value,
+                end_reason=reason.value,
+                initial_margin=record.initial_margin,
+                base_leverage=record.base_leverage,
+                net_pnl=round(net_pnl, 2),
+                net_roe_pct=roe_final,
+                mfe_roe_pct=round(max(record.mfe_roe_pct, roe_final), 2),
+                mae_roe_pct=round(min(record.mae_roe_pct, roe_final), 2),
+                trade_count=record.trade_count,
+                hold_seconds=round(max(0.0, MAX_HOLD_SECONDS - remaining), 1),
+                actor=record.last_actor,
+                policy_version=record.policy_version_at_entry,
+            )
             stats.rounds_played += 1
             stats.cumulative_pnl = round(stats.cumulative_pnl + net_pnl, 2)
             if status is ArenaRoundStatus.WIN:
@@ -696,6 +951,50 @@ class PerpetualArenaEngine:
             else:
                 stats.losses += 1
                 stats.win_streak = 0
+
+
+    def _record_attribution_locked(
+        self,
+        *,
+        user_id: UUID,
+        round_number: int,
+        symbol: str,
+        outcome: str,
+        end_reason: str,
+        initial_margin: float,
+        base_leverage: int,
+        net_pnl: float,
+        net_roe_pct: float,
+        mfe_roe_pct: float,
+        mae_roe_pct: float,
+        trade_count: int,
+        hold_seconds: float,
+        actor: str,
+        policy_version: int,
+    ) -> None:
+        bucket = self._attribution_by_user.setdefault(user_id, [])
+        bucket.insert(
+            0,
+            ArenaRoundAttribution(
+                round_number=round_number,
+                symbol=symbol,
+                outcome=outcome,
+                end_reason=end_reason,
+                initial_margin=initial_margin,
+                base_leverage=base_leverage,
+                net_pnl=net_pnl,
+                net_roe_pct=net_roe_pct,
+                mfe_roe_pct=mfe_roe_pct,
+                mae_roe_pct=mae_roe_pct,
+                trade_count=trade_count,
+                hold_seconds=hold_seconds,
+                actor=actor,
+                policy_version=policy_version,
+                settled_at=datetime.now(UTC).isoformat(),
+            ),
+        )
+        if len(bucket) > 30:
+            del bucket[30:]
 
     def _append_event(self, record: _ArenaRoundRecord, message: str, tone: str) -> None:
         record.events.append(ArenaEventItem(id=str(uuid4()), timestamp=datetime.now(UTC).isoformat(), message=message, tone=tone))

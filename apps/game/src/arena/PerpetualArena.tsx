@@ -4,8 +4,10 @@ import {
   ArenaApiClient,
   ArenaApiError,
   type ArenaActionType,
+  type ArenaAgentPolicy,
   type ArenaRoundSnapshot,
 } from '../api/arena-client.ts';
+import { AgentControlPopover } from './AgentControlPopover.tsx';
 import { arenaSfx } from './arena-sfx.ts';
 import { computeFireControl } from './fire-control.ts';
 import { OpenMarketChart } from './OpenMarketChart.tsx';
@@ -25,6 +27,25 @@ const fmtPrice = (val: number) =>
 
 const fmtSignedUsd = (val: number) => `${val >= 0 ? '+' : '-'}$${Math.abs(val).toFixed(2)}`;
 
+function splitActorPrefix(msg: string): { actor: string | null; kind: 's1' | 's2' | 'other'; body: string } {
+  if (!msg.startsWith('[')) {
+    return { actor: null, kind: 'other', body: msg };
+  }
+  const closeIdx = msg.indexOf('] ');
+  if (closeIdx <= 1 || closeIdx > 46) {
+    return { actor: null, kind: 'other', body: msg };
+  }
+  const actor = msg.slice(1, closeIdx);
+  const upper = actor.toUpperCase();
+  const kind: 's1' | 's2' | 'other' =
+    upper.includes('S2') || upper.includes('GEMINI') || upper.includes('MCP')
+      ? 's2'
+      : upper.includes('S1') || upper.includes('MICROFM') || upper.includes('AGENT')
+        ? 's1'
+        : 'other';
+  return { actor, kind, body: msg.slice(closeIdx + 2) };
+}
+
 export function PerpetualArena({
   client,
   accessToken,
@@ -39,6 +60,10 @@ export function PerpetualArena({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
+  const [agentPolicy, setAgentPolicy] = useState<ArenaAgentPolicy | null>(null);
+  const [showAgentPanel, setShowAgentPanel] = useState<boolean>(false);
+  const busyActionRef = useRef<string | null>(null);
+  busyActionRef.current = busyAction;
   const [laserShot, setLaserShot] = useState<{ readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null>(null);
   const [hitCallouts, setHitCallouts] = useState<
     readonly {
@@ -145,42 +170,105 @@ export function PerpetualArena({
 
   const isAuthenticated = Boolean(accessToken);
 
-  // Auto-launch a round on mount, login, or when symbol changes (NOT on silent token refresh)
+  // Attach to active agent round if running, otherwise start a fresh round
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || !accessToken) {
       setRound(null);
+      setAgentPolicy(null);
       return;
+    }
+    if (typeof client.getActiveRound === 'function') {
+      let cancelled = false;
+      void client
+        .getActiveRound(accessToken, false)
+        .then((res) => {
+          if (cancelled) return;
+          setAgentPolicy(res.policy);
+          if (res.round && res.round.symbol === symbol && res.round.status === 'RUNNING') {
+            setRound(res.round);
+          } else {
+            void startFreshRound(symbol, marginChoice, leverageChoice);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            void startFreshRound(symbol, marginChoice, leverageChoice);
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
     }
     void startFreshRound(symbol, marginChoice, leverageChoice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, isAuthenticated]);
 
-  // 250ms live market & PnL sync loop while RUNNING
+  // 250ms live market, PnL & external S1/S2 Agent spectator sync loop
   useEffect(() => {
-    if (!accessToken || !round || round.status !== 'RUNNING') {
+    if (!accessToken || !round) {
+      return;
+    }
+    const hasActiveEndpoint = typeof client.getActiveRound === 'function';
+    if (!hasActiveEndpoint && round.status !== 'RUNNING') {
       return;
     }
     let cancelled = false;
     const roundId = round.round_id;
     const timer = window.setInterval(() => {
-      void client
-        .getRound(roundId, accessToken)
-        .then((next) => {
-          if (!cancelled) {
+      if (hasActiveEndpoint) {
+        void client
+          .getActiveRound(accessToken, false)
+          .then((res) => {
+            if (cancelled) return;
+            setAgentPolicy(res.policy);
+            const next = res.round;
+            if (!next) return;
+            const prev = roundRef.current;
+            if (
+              prev &&
+              prev.round_id === next.round_id &&
+              next.trade_count > prev.trade_count &&
+              busyActionRef.current === null &&
+              (next.position_side === 'LONG' || next.position_side === 'SHORT')
+            ) {
+              const sideNow = next.position_side;
+              const flipped = prev.position_side !== 'FLAT' && prev.position_side !== sideNow;
+              arenaSfx.playLaserFire(sideNow, next.position_stacks ?? 1);
+              triggerLaserFx(flipped ? 'FLIP' : sideNow);
+              pushCallout(
+                `AGENT ${sideNow} @ $${fmtPrice(next.mark_price)}`,
+                `POLICY v${res.policy.policy_version} · ${next.effective_leverage}x`,
+                flipped ? 'flip' : sideNow === 'LONG' ? 'long' : 'short',
+                next.mark_price,
+              );
+            }
             setRound(next);
-          }
-        })
-        .catch((err: unknown) => {
-          if (!cancelled) {
-            handleApiError(err);
-          }
-        });
+          })
+          .catch((err: unknown) => {
+            if (!cancelled) {
+              handleApiError(err);
+            }
+          });
+      } else {
+        void client
+          .getRound(roundId, accessToken)
+          .then((next) => {
+            if (!cancelled) {
+              setRound(next);
+            }
+          })
+          .catch((err: unknown) => {
+            if (!cancelled) {
+              handleApiError(err);
+            }
+          });
+      }
     }, 250);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [accessToken, client, handleApiError, round?.round_id, round?.status]);
+  }, [accessToken, client, handleApiError, pushCallout, round?.round_id, round?.status, triggerLaserFx]);
 
   const sendAction = useCallback(
     async (action: ArenaActionType) => {
@@ -340,6 +428,38 @@ export function PerpetualArena({
           <span>DEEP//LIQUIDITY</span>
         </div>
         <div className="arena-topbar-right">
+          {accessToken && (
+            <div className="om-agent-anchor">
+              <button
+                type="button"
+                className={`arena-agent-btn${agentPolicy?.paused ? ' is-paused' : ''}${showAgentPanel ? ' is-open' : ''}`}
+                onClick={() => setShowAgentPanel((v) => !v)}
+                title="Open Dual-Speed AI Agent Console (MCP + MicroFM)"
+              >
+                <i className="arena-agent-dot" aria-hidden="true" />
+                {agentPolicy
+                  ? agentPolicy.paused
+                    ? `AGENT // PAUSED`
+                    : `AGENT // v${agentPolicy.policy_version} · ${
+                        agentPolicy.directional_bias === 'BOTH'
+                          ? 'DUAL'
+                          : agentPolicy.directional_bias === 'LONG_ONLY'
+                            ? 'LONG'
+                            : 'SHORT'
+                      }`
+                  : 'AGENT // API'}
+              </button>
+              {showAgentPanel && (
+                <AgentControlPopover
+                  client={client}
+                  accessToken={accessToken}
+                  policy={agentPolicy}
+                  onPolicyUpdated={setAgentPolicy}
+                  onClose={() => setShowAgentPanel(false)}
+                />
+              )}
+            </div>
+          )}
           <button
             type="button"
             className={`arena-sfx-btn${sfxMuted ? ' is-muted' : ''}`}
@@ -484,15 +604,31 @@ export function PerpetualArena({
           <section className="event-surface arena-tape">
             <header>
               <strong>EXECUTION TAPE</strong>
-              <span>SERVER AUTHORITATIVE</span>
+              <span>
+                {agentPolicy
+                  ? `POLICY v${agentPolicy.policy_version} · ${
+                      agentPolicy.paused
+                        ? 'AGENT PAUSED'
+                        : `${agentPolicy.directional_bias} · P≥${Math.round(agentPolicy.microfm_threshold * 100)}%`
+                    }`
+                  : 'SERVER AUTHORITATIVE'}
+              </span>
             </header>
             <ol>
-              {(round?.events ?? []).map((ev) => (
-                <li className={`tone-${ev.tone}`} key={ev.id}>
-                  <time>{ev.timestamp.slice(11, 19)}</time>
-                  <span>{ev.message}</span>
-                </li>
-              ))}
+              {(round?.events ?? []).map((ev) => {
+                const parsed = splitActorPrefix(ev.message);
+                return (
+                  <li className={`tone-${ev.tone}`} key={ev.id}>
+                    <time>{ev.timestamp.slice(11, 19)}</time>
+                    <span>
+                      {parsed.actor && (
+                        <em className={`tape-actor-badge is-${parsed.kind}`}>{parsed.actor}</em>
+                      )}
+                      {parsed.body}
+                    </span>
+                  </li>
+                );
+              })}
             </ol>
           </section>
         </section>

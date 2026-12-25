@@ -11,6 +11,9 @@ export type ArenaRoundStatus = 'RUNNING' | 'WIN' | 'LOSS';
 export type ArenaEndReason = 'TARGET_HIT' | 'LIQUIDATED' | 'TIME_UP' | null;
 export type ArenaPositionSide = 'FLAT' | 'LONG' | 'SHORT';
 export type ArenaSkillState = 'READY' | 'ACTIVE' | 'USED';
+export type ArenaAgentMode = 'MANUAL' | 'S1_MICROFM' | 'S2_STRATEGIST' | 'DUAL';
+export type ArenaDirectionalBias = 'BOTH' | 'LONG_ONLY' | 'SHORT_ONLY';
+export type ArenaSmcZoneGate = 'ANY' | 'DISCOUNT_PREMIUM' | 'OB_OR_FVG';
 
 export interface ArenaSkillSnapshot {
   readonly code: ArenaActionType;
@@ -90,6 +93,61 @@ export interface ArenaRoundSnapshot {
   readonly stats: ArenaPlayerStats;
 }
 
+export interface ArenaAgentPolicy {
+  readonly policy_version: number;
+  readonly updated_at: string;
+  readonly updated_by: string;
+  readonly note: string;
+  readonly mode: ArenaAgentMode;
+  readonly paused: boolean;
+  readonly symbol: string;
+  readonly initial_margin: 1 | 5 | 10;
+  readonly base_leverage: 50 | 100 | 200;
+  readonly directional_bias: ArenaDirectionalBias;
+  readonly microfm_threshold: number;
+  readonly min_fire_score: number;
+  readonly smc_zone_gate: ArenaSmcZoneGate;
+  readonly max_vol_bps: number;
+  readonly combo_max_stacks: number;
+  readonly tp_roe_pct: number;
+  readonly sl_roe_pct: number;
+  readonly aegis_roe_pct: number;
+  readonly lock_arm_roe_pct: number;
+  readonly overdrive_on_bos: boolean;
+  readonly flip_on_choch: boolean;
+  readonly auto_next_round: boolean;
+}
+
+export interface ArenaActiveRoundResponse {
+  readonly round: ArenaRoundSnapshot | null;
+  readonly policy: ArenaAgentPolicy;
+}
+
+export interface MintArenaAgentKeyResponse {
+  readonly api_key: string;
+  readonly label: string;
+  readonly expires_at: string;
+  readonly scope: string;
+}
+
+export interface ArenaAgentPolicyUpdateInput {
+  readonly actor?: string;
+  readonly reason?: string;
+  readonly mode?: ArenaAgentMode;
+  readonly paused?: boolean;
+  readonly directional_bias?: ArenaDirectionalBias;
+  readonly microfm_threshold?: number;
+  readonly min_fire_score?: number;
+  readonly smc_zone_gate?: ArenaSmcZoneGate;
+  readonly tp_roe_pct?: number;
+  readonly sl_roe_pct?: number;
+  readonly aegis_roe_pct?: number;
+  readonly lock_arm_roe_pct?: number;
+  readonly overdrive_on_bos?: boolean;
+  readonly flip_on_choch?: boolean;
+  readonly auto_next_round?: boolean;
+}
+
 export class ArenaApiError extends Error {
   readonly status: number;
 
@@ -147,9 +205,14 @@ export class ArenaApiClient {
   }
 
   getRound(roundId: string, accessToken: string): Promise<ArenaRoundSnapshot> {
-    return this.request<ArenaRoundSnapshot>(`/api/v1/arena/rounds/${roundId}`, accessToken, {
-      method: 'GET',
-    });
+    return this.request<ArenaRoundSnapshot>(`/api/v1/arena/rounds/${roundId}`, accessToken);
+  }
+
+  getActiveRound(accessToken: string, autoStart = false): Promise<ArenaActiveRoundResponse> {
+    return this.request<ArenaActiveRoundResponse>(
+      `/api/v1/arena/rounds/active?auto_start=${autoStart ? 'true' : 'false'}`,
+      accessToken,
+    );
   }
 
   submitAction(
@@ -157,9 +220,42 @@ export class ArenaApiClient {
     actionType: ArenaActionType,
     accessToken: string,
   ): Promise<ArenaRoundSnapshot> {
-    return this.request<ArenaRoundSnapshot>(`/api/v1/arena/rounds/${roundId}/action`, accessToken, {
+    return this.request<ArenaRoundSnapshot>(
+      `/api/v1/arena/rounds/${roundId}/action`,
+      accessToken,
+      {
+        method: 'POST',
+        body: JSON.stringify({ action_type: actionType }),
+      },
+    );
+  }
+
+  getStats(accessToken: string): Promise<ArenaPlayerStats> {
+    return this.request<ArenaPlayerStats>('/api/v1/arena/stats', accessToken);
+  }
+
+  getAgentPolicy(accessToken: string): Promise<ArenaAgentPolicy> {
+    return this.request<ArenaAgentPolicy>('/api/v1/arena/agent/policy', accessToken);
+  }
+
+  updateAgentPolicy(
+    patch: ArenaAgentPolicyUpdateInput,
+    accessToken: string,
+  ): Promise<ArenaAgentPolicy> {
+    return this.request<ArenaAgentPolicy>('/api/v1/arena/agent/policy', accessToken, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  issueAgentKey(
+    accessToken: string,
+    label = 'ARENA_DUAL_AGENT',
+    ttlDays = 30,
+  ): Promise<MintArenaAgentKeyResponse> {
+    return this.request<MintArenaAgentKeyResponse>('/api/v1/arena/agent/key', accessToken, {
       method: 'POST',
-      body: JSON.stringify({ action_type: actionType }),
+      body: JSON.stringify({ label, ttl_days: ttlDays }),
     });
   }
 }

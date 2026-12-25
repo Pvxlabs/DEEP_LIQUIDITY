@@ -28,7 +28,14 @@ from ..services.realtime import (
     get_session_symbol_for_user,
 )
 
+from .arena_agent import stream_arena_agent
+
 router = APIRouter(tags=["game-realtime"])
+
+
+@router.websocket("/api/v1/arena/agent/stream")
+async def realtime_stream_arena_agent(websocket: WebSocket) -> None:
+    await stream_arena_agent(websocket)
 logger = logging.getLogger(__name__)
 
 

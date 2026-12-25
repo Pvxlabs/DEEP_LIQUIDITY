@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, WebSocket
+from fastapi import Depends, FastAPI, Request, WebSocket, status
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.status import WS_1008_POLICY_VIOLATION
 
 from deep_liquidity_auth_service.api import (
@@ -23,7 +25,9 @@ from deep_liquidity_game_service.api import (
     replay_router,
     session_router,
 )
+from deep_liquidity_game_service.api.arena_agent import stream_arena_agent
 from deep_liquidity_game_service.api.realtime import stream_game_session
+from deep_liquidity_game_service.context import TrustedUserContext, require_trusted_user_context
 from deep_liquidity_game_service.services.scheduler import GameTickScheduler
 from deep_liquidity_market import BitgetWebSocketMarketProvider, HotParquetPerpMarketProvider
 from deep_liquidity_nakama_adapter import (
@@ -36,8 +40,10 @@ from deep_liquidity_ranking_service.api import router as ranking_router
 
 from .api import nakama_router
 from .authentication import (
+    AGENT_KEY_DEFAULT_TTL_DAYS,
     GatewayAuthenticationError,
     authenticate_bearer_token,
+    issue_arena_agent_key,
     verify_active_gateway_session,
 )
 from .config import get_settings
@@ -50,6 +56,20 @@ from .middleware import (
 )
 
 SERVICE_NAME = "api-gateway"
+
+
+class MintArenaAgentKeyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(default="ARENA_DUAL_AGENT", min_length=1, max_length=48)
+    ttl_days: int = Field(default=AGENT_KEY_DEFAULT_TTL_DAYS, ge=1, le=90)
+
+
+class MintArenaAgentKeyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    api_key: str
+    label: str
+    expires_at: str
+    scope: str = "arena:agent"
 
 
 def _build_market_provider(source: str) -> object | None:
@@ -190,6 +210,74 @@ def create_app() -> FastAPI:
         if hasattr(websocket, "_headers"):
             delattr(websocket, "_headers")
         await stream_game_session(session_id, websocket)
+
+    @app.post(
+        "/api/v1/arena/agent/key",
+        response_model=MintArenaAgentKeyResponse,
+        status_code=status.HTTP_201_CREATED,
+        tags=["arena-agent"],
+    )
+    def gateway_issue_arena_agent_key(
+        request: Request,
+        user_context: Annotated[TrustedUserContext, Depends(require_trusted_user_context)],
+        payload: MintArenaAgentKeyRequest | None = None,
+    ) -> MintArenaAgentKeyResponse:
+        req = payload or MintArenaAgentKeyRequest()
+        gateway_settings: GatewaySettings = request.app.state.settings
+        api_key, expires_at = issue_arena_agent_key(
+            user_id=user_context.user_id,
+            settings=gateway_settings,
+            label=req.label,
+            ttl_days=req.ttl_days,
+        )
+        return MintArenaAgentKeyResponse(
+            api_key=api_key,
+            label=req.label.strip() or "ARENA_DUAL_AGENT",
+            expires_at=expires_at.isoformat(),
+        )
+
+    @app.websocket("/api/v1/arena/agent/stream")
+    async def gateway_stream_arena_agent(websocket: WebSocket) -> None:
+        """Authenticate user JWT or dl_ak_ Agent Key and connect System 1 hot-path stream."""
+
+        gateway_settings: GatewaySettings = websocket.app.state.settings
+        authorization = websocket.headers.get("authorization")
+        if authorization is None:
+            query_token = websocket.query_params.get("access_token")
+            if query_token:
+                authorization = f"Bearer {query_token}"
+
+        request_id = uuid4()
+        try:
+            identity = authenticate_bearer_token(
+                authorization,
+                settings=gateway_settings,
+                allow_agent_key=True,
+            )
+            with websocket.app.state.database.session() as database_session:
+                verify_active_gateway_session(database_session, identity)
+            envelope = issue_trusted_request_context(
+                signing_key=gateway_settings.trusted_context_signing_key.get_secret_value(),
+                user_id=identity.user_id,
+                request_id=request_id,
+                service_context=GAME_SERVICE_CONTEXT,
+                ttl_seconds=gateway_settings.trusted_context_ttl_seconds,
+            )
+        except GatewayAuthenticationError as error:
+            await websocket.close(code=WS_1008_POLICY_VIOLATION, reason=str(error))
+            return
+
+        websocket.scope["headers"] = [
+            (name, value)
+            for name, value in websocket.scope["headers"]
+            if name.lower() not in _UNTRUSTED_HEADERS
+        ] + [
+            (TRUSTED_CONTEXT_HEADER.lower().encode("ascii"), envelope.encode("ascii")),
+            (REQUEST_ID_HEADER.lower().encode("ascii"), str(request_id).encode("ascii")),
+        ]
+        if hasattr(websocket, "_headers"):
+            delattr(websocket, "_headers")
+        await stream_arena_agent(websocket)
 
     return app
 

@@ -724,3 +724,276 @@
   background: #0a0e10;
   cursor: pointer;
 }
+
+/* Dual-Speed AI Agent Topbar Control, Popover & Tape Actor Badges */
+.om-agent-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.arena-agent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(200, 255, 61, 0.42);
+  background: rgba(13, 17, 19, 0.96);
+  color: #c8ff3d;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  cursor: pointer;
+}
+
+.arena-agent-btn:hover,
+.arena-agent-btn.is-open {
+  border-color: #c8ff3d;
+  background: rgba(200, 255, 61, 0.1);
+}
+
+.arena-agent-btn.is-paused {
+  border-color: rgba(255, 215, 74, 0.55);
+  color: #ffd74a;
+}
+
+.arena-agent-dot {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  display: inline-block;
+}
+
+.om-agent-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 396px;
+  z-index: 95;
+  border: 1px solid #323b3f;
+  background: rgba(13, 17, 19, 0.98);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.om-agent-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #323b3f;
+}
+
+.om-agent-head strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  color: #e9e7de;
+}
+
+.om-agent-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: #8f9ba0;
+}
+
+.om-agent-close {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #323b3f;
+  background: #0a0e10;
+  color: #cfd4d6;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.om-agent-block {
+  border: 1px solid rgba(50, 59, 63, 0.72);
+  background: #0a0e10;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.om-agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.om-agent-kicker {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.07em;
+  color: #ffd74a;
+}
+
+.om-agent-note {
+  margin: 0;
+  font-size: 10px;
+  color: #cfd4d6;
+  line-height: 1.35;
+}
+
+.om-agent-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.om-agent-metrics span {
+  padding: 2px 5px;
+  border: 1px solid #323b3f;
+  background: rgba(13, 17, 19, 0.96);
+  font-size: 9px;
+  font-weight: 800;
+  color: #e9e7de;
+  font-variant-numeric: tabular-nums;
+}
+
+.om-agent-bias-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.om-agent-bias-bar > span {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #8f9ba0;
+}
+
+.om-agent-seg {
+  display: inline-flex;
+  border: 1px solid #323b3f;
+}
+
+.om-agent-seg button {
+  height: 21px;
+  padding: 0 7px;
+  border: 0;
+  border-right: 1px solid #323b3f;
+  background: #0a0e10;
+  color: #8f9ba0;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.om-agent-seg button:last-child {
+  border-right: 0;
+}
+
+.om-agent-seg button.is-active {
+  background: #c8ff3d;
+  color: #0a0e10;
+}
+
+.om-agent-auto-btn,
+.om-agent-pause-btn,
+.om-agent-mint-btn,
+.om-agent-copy-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid #323b3f;
+  background: rgba(13, 17, 19, 0.96);
+  color: #e9e7de;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.om-agent-auto-btn.is-on,
+.om-agent-mint-btn {
+  border-color: rgba(200, 255, 61, 0.55);
+  color: #c8ff3d;
+}
+
+.om-agent-pause-btn {
+  border-color: rgba(255, 93, 69, 0.55);
+  color: #ff5d45;
+}
+
+.om-agent-pause-btn.is-paused {
+  border-color: rgba(200, 255, 61, 0.6);
+  background: #c8ff3d;
+  color: #0a0e10;
+}
+
+.om-agent-key-input {
+  width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid #323b3f;
+  background: rgba(13, 17, 19, 0.96);
+  color: #c8ff3d;
+  font-family: inherit;
+  font-size: 9.5px;
+  box-sizing: border-box;
+}
+
+.om-agent-copy-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.om-agent-copy-btn:hover {
+  border-color: #c8ff3d;
+  color: #c8ff3d;
+}
+
+.om-agent-exp {
+  font-size: 9px;
+  color: #8f9ba0;
+  line-height: 1.35;
+  word-break: break-all;
+}
+
+.om-agent-err {
+  margin: 0;
+  font-size: 9.5px;
+  color: #ff5d45;
+}
+
+.tape-actor-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 4px;
+  border: 1px solid #323b3f;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
+.tape-actor-badge.is-s2 {
+  border-color: rgba(255, 215, 74, 0.55);
+  background: rgba(255, 215, 74, 0.12);
+  color: #ffd74a;
+}
+
+.tape-actor-badge.is-s1 {
+  border-color: rgba(200, 255, 61, 0.55);
+  background: rgba(200, 255, 61, 0.12);
+  color: #c8ff3d;
+}
+
+.tape-actor-badge.is-other {
+  color: #cfd4d6;
+}

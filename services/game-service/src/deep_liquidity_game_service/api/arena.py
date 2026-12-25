@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..context import TrustedUserContext, require_trusted_user_context
@@ -15,8 +15,10 @@ from ..services.arena import (
     ArenaRoundSnapshot,
     PerpetualArenaEngine,
 )
+from .arena_agent import ArenaActiveRoundResponse, agent_router, get_or_create_arena_engine
 
 router = APIRouter(prefix="/api/v1/arena", tags=["arena"])
+router.include_router(agent_router)
 
 
 class StartArenaRoundRequest(BaseModel):
@@ -32,11 +34,7 @@ class ArenaActionRequest(BaseModel):
 
 
 def _get_engine(request: Request) -> PerpetualArenaEngine:
-    engine = getattr(request.app.state, "arena_engine", None)
-    if engine is None:
-        engine = PerpetualArenaEngine()
-        request.app.state.arena_engine = engine
-    return engine
+    return get_or_create_arena_engine(request.app.state)
 
 
 @router.get("/stats", response_model=ArenaPlayerStats)
@@ -59,6 +57,24 @@ def start_arena_round(
         initial_margin=float(payload.initial_margin),
         base_leverage=int(payload.base_leverage),
         market_provider=getattr(request.app.state, "market_provider", None),
+    )
+
+
+@router.get("/rounds/active", response_model=ArenaActiveRoundResponse)
+def get_active_arena_round(
+    request: Request,
+    user_context: Annotated[TrustedUserContext, Depends(require_trusted_user_context)],
+    auto_start: bool = Query(default=False),
+) -> ArenaActiveRoundResponse:
+    engine = _get_engine(request)
+    snap = engine.get_active_round(
+        user_id=user_context.user_id,
+        market_provider=getattr(request.app.state, "market_provider", None),
+        auto_create=auto_start,
+    )
+    return ArenaActiveRoundResponse(
+        round=snap,
+        policy=engine.get_policy(user_context.user_id),
     )
 
 

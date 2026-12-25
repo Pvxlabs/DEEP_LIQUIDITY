@@ -37,16 +37,19 @@ class GatewayAuthenticationMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if request.method == "OPTIONS":
             return await call_next(request)
-        service_context = _service_context_for_path(request.url.path)
+        path = request.url.path
+        service_context = _service_context_for_path(path)
         if service_context is None:
             return await call_next(request)
 
+        allow_agent_key = _allows_arena_agent_key(path)
         request_id = uuid4()
         settings: GatewaySettings = request.app.state.settings
         try:
             identity = authenticate_bearer_token(
                 request.headers.get("authorization"),
                 settings=settings,
+                allow_agent_key=allow_agent_key,
             )
             with request.app.state.database.session() as database_session:
                 verify_active_gateway_session(database_session, identity)
@@ -73,8 +76,19 @@ class GatewayAuthenticationMiddleware(BaseHTTPMiddleware):
         return response
 
 
+def _allows_arena_agent_key(path: str) -> bool:
+    if path == "/api/v1/arena/agent/key":
+        return False
+    return path == "/api/v1/arena" or path.startswith("/api/v1/arena/")
+
+
 def _service_context_for_path(path: str) -> str | None:
-    if path == "/api/v1/game" or path.startswith("/api/v1/game/") or path == "/api/v1/arena" or path.startswith("/api/v1/arena/"):
+    if (
+        path == "/api/v1/game"
+        or path.startswith("/api/v1/game/")
+        or path == "/api/v1/arena"
+        or path.startswith("/api/v1/arena/")
+    ):
         return GAME_SERVICE_CONTEXT
     if path == "/api/v1/paper-trading" or path.startswith("/api/v1/paper-trading/"):
         return PAPER_TRADING_SERVICE_CONTEXT

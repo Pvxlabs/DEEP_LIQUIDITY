@@ -174,4 +174,88 @@ describe('PerpetualArena', () => {
       expect(startRound).toHaveBeenCalledTimes(2);
     });
   });
+
+  it('renders AGENT console popover, mints dl_ak_ key, and highlights S1/S2 actor badges', async () => {
+    const policy = {
+      policy_version: 3,
+      updated_at: '2026-12-25T13:00:00Z',
+      updated_by: 'S2 · GEMINI',
+      note: 'Bullish internal BOS + discount OB',
+      mode: 'DUAL' as const,
+      paused: false,
+      symbol: 'ETH-USDT',
+      initial_margin: 10 as const,
+      base_leverage: 100 as const,
+      directional_bias: 'LONG_ONLY' as const,
+      microfm_threshold: 0.65,
+      min_fire_score: 2,
+      smc_zone_gate: 'DISCOUNT_PREMIUM' as const,
+      max_vol_bps: 35,
+      combo_max_stacks: 2,
+      tp_roe_pct: 40,
+      sl_roe_pct: -30,
+      aegis_roe_pct: -55,
+      lock_arm_roe_pct: 25,
+      overdrive_on_bos: true,
+      flip_on_choch: false,
+      auto_next_round: true,
+    };
+    const snap = makeSnapshot({
+      events: [
+        {
+          id: 'ev-s2',
+          timestamp: '2026-12-25T13:00:01Z',
+          message: '[S2 · GEMINI] POLICY v3 -> directional_bias=LONG_ONLY',
+          tone: 'warning',
+        },
+        {
+          id: 'ev-s1',
+          timestamp: '2026-12-25T13:00:02Z',
+          message: '[S1 · MICROFM 82%] SNIPED LONG 100x @ $2,500.50 · CVD impulse',
+          tone: 'up',
+        },
+      ],
+    });
+    const getActiveRound = vi.fn().mockResolvedValue({ round: snap, policy });
+    const issueAgentKey = vi.fn().mockResolvedValue({
+      api_key: 'dl_ak_test_token_123',
+      label: 'ARENA_DUAL_AGENT',
+      expires_at: '2027-01-24T00:00:00Z',
+      scope: 'arena:agent',
+    });
+    const updateAgentPolicy = vi.fn().mockResolvedValue({ ...policy, paused: true, policy_version: 4 });
+
+    const client = {
+      baseUrl: '',
+      startRound: vi.fn().mockResolvedValue(snap),
+      getRound: vi.fn().mockResolvedValue(snap),
+      getActiveRound,
+      submitAction: vi.fn().mockResolvedValue(snap),
+      issueAgentKey,
+      updateAgentPolicy,
+    } as unknown as ArenaApiClient;
+
+    render(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-test"
+        symbol="ETH-USDT"
+        onUnauthorized={vi.fn()}
+      />,
+    );
+
+    const agentBtn = await screen.findByRole('button', { name: /AGENT \/\/ v3 · LONG/i });
+    expect(screen.getByText('S2 · GEMINI')).toBeTruthy();
+    expect(screen.getByText('S1 · MICROFM 82%')).toBeTruthy();
+
+    fireEvent.click(agentBtn);
+    const mintBtn = await screen.findByRole('button', { name: /MINT 30D KEY|ROTATE KEY/i });
+    fireEvent.click(mintBtn);
+    await waitFor(() => {
+      expect(issueAgentKey).toHaveBeenCalled();
+    });
+    expect((screen.getByLabelText('Minted Arena Agent Key') as HTMLInputElement).value).toBe(
+      'dl_ak_test_token_123',
+    );
+  });
 });
