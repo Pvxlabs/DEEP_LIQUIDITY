@@ -106,6 +106,7 @@ class ArenaRoundSnapshot(BaseModel):
     effective_leverage: int
     duration_seconds: float
     remaining_seconds: float
+    timer_active: bool = False
     balance: float
     unrealized_pnl: float
     equity: float
@@ -135,15 +136,15 @@ class ArenaRoundFinishedError(ValueError):
     """Raised when an action is submitted to an already settled round."""
 
 
-INITIAL_MARGIN_USDT = 10.0
-TARGET_PROFIT_USDT = 10.0
-BASE_LEVERAGE = 50
-OVERDRIVE_LEVERAGE = 100
-ROUND_DURATION_SECONDS = 60.0
+ALLOWED_MARGINS = (1.0, 5.0, 10.0)
+ALLOWED_LEVERAGES = (100, 200)
+DEFAULT_MARGIN_USDT = 10.0
+DEFAULT_LEVERAGE = 100
+MAX_HOLD_SECONDS = 60.0
 OVERDRIVE_DURATION_SECONDS = 8.0
 AEGIS_DURATION_SECONDS = 6.0
-TRAILING_MIN_PROFIT_USDT = 1.0
-TRAILING_PULLBACK_USDT = 1.5
+TRAILING_MIN_PROFIT_RATIO = 0.10
+TRAILING_PULLBACK_RATIO = 0.15
 
 
 @dataclass
@@ -165,7 +166,12 @@ class _ArenaRoundRecord:
     status: ArenaRoundStatus = ArenaRoundStatus.RUNNING
     end_reason: ArenaEndReason | None = None
     finished_remaining_seconds: float | None = None
-    balance: float = INITIAL_MARGIN_USDT
+    initial_margin: float = DEFAULT_MARGIN_USDT
+    target_profit: float = DEFAULT_MARGIN_USDT
+    base_leverage: int = DEFAULT_LEVERAGE
+    balance: float = DEFAULT_MARGIN_USDT
+    hold_elapsed_seconds: float = 0.0
+    position_opened_mono: float | None = None
     position_side: ArenaPositionSide = ArenaPositionSide.FLAT
     entry_price: float | None = None
     entry_notional: float = 0.0
@@ -205,8 +211,18 @@ class PerpetualArenaEngine:
             rec = self._stats_by_user.get(user_id) or _PlayerStatsRecord()
             return self._to_stats(rec)
 
-    def start_round(self, *, user_id: UUID, symbol: str, market_provider: Any) -> ArenaRoundSnapshot:
+    def start_round(
+        self,
+        *,
+        user_id: UUID,
+        symbol: str,
+        market_provider: Any,
+        initial_margin: float = DEFAULT_MARGIN_USDT,
+        base_leverage: int = DEFAULT_LEVERAGE,
+    ) -> ArenaRoundSnapshot:
         normalized_symbol = symbol.strip().upper()
+        margin = float(initial_margin) if float(initial_margin) in ALLOWED_MARGINS else DEFAULT_MARGIN_USDT
+        leverage = int(base_leverage) if int(base_leverage) in ALLOWED_LEVERAGES else DEFAULT_LEVERAGE
         price, flow, dims = self._sample_market(market_provider, normalized_symbol)
         now_mono = self._mono()
         now_iso = datetime.now(UTC).isoformat()
@@ -279,6 +295,10 @@ class PerpetualArenaEngine:
                 round_number=round_number,
                 symbol=normalized_symbol,
                 started_mono=now_mono,
+                initial_margin=margin,
+                target_profit=margin,
+                base_leverage=leverage,
+                balance=margin,
                 last_price=price,
                 last_flow=flow,
                 dimensions=dims,
@@ -286,7 +306,7 @@ class PerpetualArenaEngine:
             )
             self._append_event(
                 record,
-                f"ROUND #{round_number:02d} LIVE · {normalized_symbol} PERP · $10.00 MARGIN · 50x",
+                f"ROUND #{round_number:02d} READY · {normalized_symbol} · ${margin:.0f} MARGIN · {leverage}x · WAIT ENTRY",
                 "cyan",
             )
             self._rounds[record.round_id] = record
@@ -353,7 +373,7 @@ class PerpetualArenaEngine:
                     record.lock_used = True
                     record.trailing_lock_armed = True
                     record.trailing_peak_pnl = max(0.0, self._compute_unrealized_pnl(record, price, now_mono))
-                    self._append_event(record, "TRAILING LOCK ARMED · AUTO-CLOSE ON -$1.50 PULLBACK", "protocol")
+                    self._append_event(record, f"TRAILING LOCK ARMED · AUTO-CLOSE ON -${record.initial_margin * TRAILING_PULLBACK_RATIO:.2f} PULLBACK", "protocol")
 
             self._evaluate_settlement(record, stats, now_mono)
             return self._snapshot(record, stats, now_mono)
@@ -396,7 +416,15 @@ class PerpetualArenaEngine:
         return price, flow, dims
 
     def _effective_leverage(self, record: _ArenaRoundRecord, now_mono: float) -> int:
-        return OVERDRIVE_LEVERAGE if now_mono < record.overdrive_until else BASE_LEVERAGE
+        return (record.base_leverage * 2) if now_mono < record.overdrive_until else record.base_leverage
+
+    def _remaining_hold_seconds(self, record: _ArenaRoundRecord, now_mono: float) -> float:
+        if record.finished_remaining_seconds is not None:
+            return record.finished_remaining_seconds
+        active_span = 0.0
+        if record.position_side is not ArenaPositionSide.FLAT and record.position_opened_mono is not None:
+            active_span = max(0.0, now_mono - record.position_opened_mono)
+        return max(0.0, MAX_HOLD_SECONDS - (record.hold_elapsed_seconds + active_span))
 
     def _compute_unrealized_pnl(self, record: _ArenaRoundRecord, mark_price: float, now_mono: float) -> float:
         if record.position_side is ArenaPositionSide.FLAT or record.entry_price is None or record.entry_price <= 0:
@@ -416,6 +444,7 @@ class PerpetualArenaEngine:
         record.position_side = side
         record.entry_price = price
         record.entry_notional = max(0.01, record.balance) * lev
+        record.position_opened_mono = now_mono
         record.trade_count += 1
         if record.trailing_lock_armed:
             record.trailing_peak_pnl = 0.0
@@ -434,6 +463,9 @@ class PerpetualArenaEngine:
         upnl = self._compute_unrealized_pnl(record, price, now_mono)
         old_side = record.position_side.value
         record.balance = max(0.0, record.balance + upnl)
+        if record.position_opened_mono is not None:
+            record.hold_elapsed_seconds += max(0.0, now_mono - record.position_opened_mono)
+            record.position_opened_mono = None
         record.position_side = ArenaPositionSide.FLAT
         record.entry_price = None
         record.entry_notional = 0.0
@@ -487,7 +519,9 @@ class PerpetualArenaEngine:
             upnl = self._compute_unrealized_pnl(record, price, now_mono)
             peak = max(record.trailing_peak_pnl or 0.0, upnl)
             record.trailing_peak_pnl = peak
-            if peak >= TRAILING_MIN_PROFIT_USDT and (peak - upnl) >= TRAILING_PULLBACK_USDT:
+            min_profit = record.initial_margin * TRAILING_MIN_PROFIT_RATIO
+            pullback = record.initial_margin * TRAILING_PULLBACK_RATIO
+            if peak >= min_profit and (peak - upnl) >= pullback:
                 self._close_position(record, price, now_mono, reason="TRAILING LOCK")
 
         self._evaluate_settlement(record, stats, now_mono)
@@ -497,21 +531,25 @@ class PerpetualArenaEngine:
             return
         upnl = self._compute_unrealized_pnl(record, record.last_price, now_mono)
         equity = record.balance + upnl
-        net_pnl = equity - INITIAL_MARGIN_USDT
+        net_pnl = equity - record.initial_margin
         if net_pnl > record.peak_pnl:
             record.peak_pnl = net_pnl
 
-        remaining = max(0.0, ROUND_DURATION_SECONDS - max(0.0, now_mono - record.started_mono))
+        remaining = self._remaining_hold_seconds(record, now_mono)
         aegis_active = now_mono < record.aegis_until
+        target_equity = record.initial_margin + record.target_profit
 
-        if equity >= (INITIAL_MARGIN_USDT + TARGET_PROFIT_USDT):
+        if equity >= target_equity:
             if record.position_side is not ArenaPositionSide.FLAT:
                 self._close_position(record, record.last_price, now_mono, reason="TARGET HIT")
-            record.balance = max(record.balance, INITIAL_MARGIN_USDT + TARGET_PROFIT_USDT)
+            record.balance = max(record.balance, target_equity)
             self._finalize(record, stats, ArenaRoundStatus.WIN, ArenaEndReason.TARGET_HIT, remaining)
             return
 
         if equity <= 0.0 and not aegis_active:
+            if record.position_opened_mono is not None:
+                record.hold_elapsed_seconds += max(0.0, now_mono - record.position_opened_mono)
+                record.position_opened_mono = None
             record.balance = 0.0
             record.position_side = ArenaPositionSide.FLAT
             record.entry_price = None
@@ -521,15 +559,15 @@ class PerpetualArenaEngine:
 
         if remaining <= 0.0:
             if record.position_side is not ArenaPositionSide.FLAT:
-                self._close_position(record, record.last_price, now_mono, reason="TIME UP")
-            outcome = ArenaRoundStatus.WIN if (record.balance - INITIAL_MARGIN_USDT) > 0.0 else ArenaRoundStatus.LOSS
+                self._close_position(record, record.last_price, now_mono, reason="MAX HOLD 60s")
+            outcome = ArenaRoundStatus.WIN if (record.balance - record.initial_margin) > 0.0 else ArenaRoundStatus.LOSS
             self._finalize(record, stats, outcome, ArenaEndReason.TIME_UP, 0.0)
 
     def _finalize(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, status: ArenaRoundStatus, reason: ArenaEndReason, remaining: float) -> None:
         record.status = status
         record.end_reason = reason
         record.finished_remaining_seconds = round(remaining, 1)
-        net_pnl = record.balance - INITIAL_MARGIN_USDT
+        net_pnl = record.balance - record.initial_margin
         sign = "+" if net_pnl >= 0 else ""
         self._append_event(
             record,
@@ -557,14 +595,14 @@ class PerpetualArenaEngine:
             return None, None
         direction = 1.0 if record.position_side is ArenaPositionSide.LONG else -1.0
         liq_price = max(0.01, record.entry_price * (1.0 + direction * (-record.balance / record.entry_notional)))
-        tp_price = max(0.01, record.entry_price * (1.0 + direction * (((INITIAL_MARGIN_USDT + TARGET_PROFIT_USDT) - record.balance) / record.entry_notional)))
+        tp_price = max(0.01, record.entry_price * (1.0 + direction * (((record.initial_margin + record.target_profit) - record.balance) / record.entry_notional)))
         return round(liq_price, 4), round(tp_price, 4)
 
     def _build_skills(self, record: _ArenaRoundRecord, now_mono: float) -> list[ArenaSkillSnapshot]:
         od_rem = max(0.0, record.overdrive_until - now_mono)
         ag_rem = max(0.0, record.aegis_until - now_mono)
         return [
-            ArenaSkillSnapshot(code="OVERDRIVE", name="OVERDRIVE // 100x", hotkey="1", description="8s · 2X LEVERAGE", status=ArenaSkillState.ACTIVE if od_rem > 0 else (ArenaSkillState.USED if record.overdrive_used else ArenaSkillState.READY), remaining_seconds=round(od_rem, 1)),
+            ArenaSkillSnapshot(code="OVERDRIVE", name=f"OVERDRIVE // {record.base_leverage * 2}x", hotkey="1", description="8s · 2X LEVERAGE", status=ArenaSkillState.ACTIVE if od_rem > 0 else (ArenaSkillState.USED if record.overdrive_used else ArenaSkillState.READY), remaining_seconds=round(od_rem, 1)),
             ArenaSkillSnapshot(code="AEGIS", name="AEGIS // SHIELD", hotkey="2", description="6s · -50% LOSS / NO LIQ", status=ArenaSkillState.ACTIVE if ag_rem > 0 else (ArenaSkillState.USED if record.aegis_used else ArenaSkillState.READY), remaining_seconds=round(ag_rem, 1)),
             ArenaSkillSnapshot(code="FLIP", name="FLIP // REVERSE", hotkey="3", description="INSTANT REVERSE", status=ArenaSkillState.USED if record.flip_used else ArenaSkillState.READY, remaining_seconds=0.0),
             ArenaSkillSnapshot(code="LOCK", name="LOCK // TRAIL TP", hotkey="4", description="AUTO-LOCK PEAK PnL", status=ArenaSkillState.ACTIVE if record.trailing_lock_armed else (ArenaSkillState.USED if record.lock_used else ArenaSkillState.READY), remaining_seconds=0.0),
@@ -576,8 +614,9 @@ class PerpetualArenaEngine:
     def _snapshot(self, record: _ArenaRoundRecord, stats: _PlayerStatsRecord, now_mono: float) -> ArenaRoundSnapshot:
         upnl = self._compute_unrealized_pnl(record, record.last_price, now_mono) if record.status is ArenaRoundStatus.RUNNING else 0.0
         equity = max(0.0, record.balance + upnl)
-        net_pnl = equity - INITIAL_MARGIN_USDT
-        remaining = record.finished_remaining_seconds if record.finished_remaining_seconds is not None else max(0.0, ROUND_DURATION_SECONDS - max(0.0, now_mono - record.started_mono))
+        net_pnl = equity - record.initial_margin
+        remaining = self._remaining_hold_seconds(record, now_mono)
+        timer_active = record.status is ArenaRoundStatus.RUNNING and record.position_side is not ArenaPositionSide.FLAT
         liq_price, tp_price = self._compute_reference_prices(record)
         return ArenaRoundSnapshot(
             round_id=record.round_id,
@@ -585,12 +624,13 @@ class PerpetualArenaEngine:
             symbol=record.symbol,
             status=record.status,
             end_reason=record.end_reason,
-            initial_margin=INITIAL_MARGIN_USDT,
-            target_profit=TARGET_PROFIT_USDT,
-            base_leverage=BASE_LEVERAGE,
+            initial_margin=record.initial_margin,
+            target_profit=record.target_profit,
+            base_leverage=record.base_leverage,
             effective_leverage=self._effective_leverage(record, now_mono),
-            duration_seconds=ROUND_DURATION_SECONDS,
+            duration_seconds=MAX_HOLD_SECONDS,
             remaining_seconds=round(remaining, 1),
+            timer_active=timer_active,
             balance=round(record.balance, 2),
             unrealized_pnl=round(upnl, 2),
             equity=round(equity, 2),

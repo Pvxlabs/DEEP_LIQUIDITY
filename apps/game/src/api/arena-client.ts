@@ -67,6 +67,7 @@ export interface ArenaRoundSnapshot {
   readonly effective_leverage: number;
   readonly duration_seconds: number;
   readonly remaining_seconds: number;
+  readonly timer_active?: boolean;
   readonly balance: number;
   readonly unrealized_pnl: number;
   readonly equity: number;
@@ -129,10 +130,18 @@ export class ArenaApiClient {
     return (await response.json()) as T;
   }
 
-  startRound(symbol: string, accessToken: string): Promise<ArenaRoundSnapshot> {
+  startRound(
+    symbol: string,
+    accessToken: string,
+    options?: { readonly initialMargin?: 1 | 5 | 10; readonly baseLeverage?: 100 | 200 },
+  ): Promise<ArenaRoundSnapshot> {
     return this.request<ArenaRoundSnapshot>('/api/v1/arena/rounds', accessToken, {
       method: 'POST',
-      body: JSON.stringify({ symbol }),
+      body: JSON.stringify({
+        symbol,
+        initial_margin: options?.initialMargin ?? 10,
+        base_leverage: options?.baseLeverage ?? 100,
+      }),
     });
   }
 

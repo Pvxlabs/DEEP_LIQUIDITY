@@ -26,6 +26,8 @@ export function PerpetualArena({
   onUnauthorized,
 }: PerpetualArenaProps) {
   const [round, setRound] = useState<ArenaRoundSnapshot | null>(null);
+  const [marginChoice, setMarginChoice] = useState<1 | 5 | 10>(10);
+  const [leverageChoice, setLeverageChoice] = useState<100 | 200>(100);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const roundRef = useRef<ArenaRoundSnapshot | null>(null);
@@ -43,11 +45,18 @@ export function PerpetualArena({
   );
 
   const startFreshRound = useCallback(
-    async (targetSymbol: string) => {
+    async (
+      targetSymbol: string,
+      targetMargin: 1 | 5 | 10 = marginChoice,
+      targetLeverage: 100 | 200 = leverageChoice,
+    ) => {
       setBusyAction('START');
       setErrorText(null);
       try {
-        const created = await client.startRound(targetSymbol, accessToken);
+        const created = await client.startRound(targetSymbol, accessToken, {
+          initialMargin: targetMargin,
+          baseLeverage: targetLeverage,
+        });
         setRound(created);
       } catch (err) {
         handleApiError(err);
@@ -55,13 +64,14 @@ export function PerpetualArena({
         setBusyAction(null);
       }
     },
-    [accessToken, client, handleApiError],
+    [accessToken, client, handleApiError, leverageChoice, marginChoice],
   );
 
-  // Auto-launch a round on mount or when the user switches perpetual contract symbol
+  // Auto-launch a round on mount or when symbol changes
   useEffect(() => {
-    void startFreshRound(symbol);
-  }, [startFreshRound, symbol]);
+    void startFreshRound(symbol, marginChoice, leverageChoice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol]);
 
   // 250ms live market & PnL sync loop while RUNNING
   useEffect(() => {
@@ -123,7 +133,7 @@ export function PerpetualArena({
       if (active.status !== 'RUNNING') {
         if (event.key === 'Enter') {
           event.preventDefault();
-          void startFreshRound(symbol);
+          void startFreshRound(symbol, marginChoice, leverageChoice);
         }
         return;
       }
@@ -153,14 +163,38 @@ export function PerpetualArena({
   }, [sendAction, startFreshRound, symbol]);
 
   const isRunning = round?.status === 'RUNNING';
-  const equity = round?.equity ?? 10;
-  const equityPct = Math.max(0, Math.min(100, (equity / 20) * 100));
+  const margin = round?.initial_margin ?? marginChoice;
+  const winEquity = margin * 2;
+  const equity = round?.equity ?? margin;
+  const equityPct = Math.max(0, Math.min(100, winEquity > 0 ? (equity / winEquity) * 100 : 50));
   const netPnl = round?.net_pnl ?? 0;
   const remaining = round?.remaining_seconds ?? 60;
-  const timerTone = remaining <= 5 ? 'timer-critical' : remaining <= 15 ? 'timer-warn' : 'timer-ok';
   const side = round?.position_side ?? 'FLAT';
-  const lev = round?.effective_leverage ?? 50;
+  const timerActive = round?.timer_active ?? (isRunning && side !== 'FLAT');
+  const timerTone = !timerActive
+    ? 'timer-standby'
+    : remaining <= 5
+      ? 'timer-critical'
+      : remaining <= 15
+        ? 'timer-warn'
+        : 'timer-ok';
+  const lev = round?.effective_leverage ?? leverageChoice;
+  const canConfigure = !isRunning || ((round?.trade_count ?? 0) === 0 && side === 'FLAT');
   const dims = round?.market_dimensions;
+
+  const handleSelectMargin = (nextMargin: 1 | 5 | 10) => {
+    setMarginChoice(nextMargin);
+    if (isRunning && (round?.trade_count ?? 0) === 0 && side === 'FLAT') {
+      void startFreshRound(symbol, nextMargin, leverageChoice);
+    }
+  };
+
+  const handleSelectLeverage = (nextLev: 100 | 200) => {
+    setLeverageChoice(nextLev);
+    if (isRunning && (round?.trade_count ?? 0) === 0 && side === 'FLAT') {
+      void startFreshRound(symbol, marginChoice, nextLev);
+    }
+  };
 
   return (
     <main className="arena-shell" data-testid="perpetual-arena">
@@ -170,15 +204,15 @@ export function PerpetualArena({
           <span>DEEP//LIQUIDITY</span>
         </div>
         <div className="arena-rule-strip">
-          <span>60s PERP SPRINT</span>
-          <span>MARGIN $10.00</span>
-          <span>TARGET +$10.00 (WIN)</span>
-          <span>LIQ -$10.00 (LOSS)</span>
-          <span>{lev}x LEVERAGE</span>
+          <span>MAX HOLD 60s</span>
+          <span>MARGIN ${margin.toFixed(0)}</span>
+          <span>WIN +${margin.toFixed(0)}</span>
+          <span>LIQ -${margin.toFixed(0)}</span>
+          <span>{lev}x PERP</span>
         </div>
         <div className={`arena-status-pill ${isRunning ? 'pill-live' : round?.status === 'WIN' ? 'pill-win' : 'pill-loss'}`}>
           {isRunning
-            ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · LIVE`
+            ? `ROUND #${String(round?.round_number ?? 1).padStart(2, '0')} · ${timerActive ? 'IN POSITION' : 'WAIT ENTRY'}`
             : round?.status === 'WIN'
               ? 'ROUND WIN'
               : round?.status === 'LOSS'
@@ -195,7 +229,7 @@ export function PerpetualArena({
           <div className="arena-hud">
             <div className="arena-equity-box">
               <div className="arena-hud-row">
-                <span>MARGIN EQUITY ($0 LIQ → $20 WIN)</span>
+                <span>MARGIN EQUITY ($0 LIQ → ${winEquity.toFixed(0)} WIN)</span>
                 <strong className={netPnl >= 0 ? 'txt-up' : 'txt-down'}>
                   ${equity.toFixed(2)} ({fmtSignedUsd(netPnl)})
                 </strong>
@@ -209,13 +243,13 @@ export function PerpetualArena({
               </div>
               <div className="arena-hud-sub">
                 <span>LIQ $0.00</span>
-                <span>START $10.00</span>
-                <span>WIN $20.00</span>
+                <span>START ${margin.toFixed(2)}</span>
+                <span>WIN ${winEquity.toFixed(2)}</span>
               </div>
             </div>
 
             <div className={`arena-clock ${timerTone}`}>
-              <span>TIME LEFT</span>
+              <span>{timerActive ? 'HOLD LEFT' : isRunning ? 'WAIT ENTRY' : 'SETTLED'}</span>
               <strong>{remaining.toFixed(1)}s</strong>
             </div>
 
@@ -239,7 +273,7 @@ export function PerpetualArena({
                 </div>
                 <div>
                   <span>LOCKED BAL</span>
-                  <strong>${(round?.balance ?? 10).toFixed(2)}</strong>
+                  <strong>${(round?.balance ?? margin).toFixed(2)}</strong>
                 </div>
               </div>
             </div>
@@ -300,9 +334,9 @@ export function PerpetualArena({
                     type="button"
                     className="arena-next-btn"
                     disabled={busyAction !== null}
-                    onClick={() => void startFreshRound(symbol)}
+                    onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
                   >
-                    {busyAction === 'START' ? 'LAUNCHING...' : 'NEXT ROUND ($10 · 50x) [ENTER]'}
+                    {busyAction === 'START' ? 'LAUNCHING...' : `NEXT ROUND ($${marginChoice} · ${leverageChoice}x) [ENTER]`}
                   </button>
                 </div>
               )}
@@ -330,8 +364,43 @@ export function PerpetualArena({
         <aside className="command-rail arena-rail">
           <header className="command-title">
             <strong>TRADE<br />DECK</strong>
-            <span>{lev}x PERP<br />$10 MARGIN</span>
+            <span>{lev}x PERP<br />${margin.toFixed(0)} MARGIN</span>
           </header>
+
+          <div className="arena-config-bar" aria-label="Margin and Leverage Selector">
+            <div className="arena-seg-group">
+              <span className="arena-seg-label">MARGIN</span>
+              <div className="arena-seg-pills">
+                {([1, 5, 10] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`arena-seg-btn${marginChoice === m ? ' is-active' : ''}`}
+                    disabled={!canConfigure || busyAction !== null}
+                    onClick={() => handleSelectMargin(m)}
+                  >
+                    ${m}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="arena-seg-group">
+              <span className="arena-seg-label">LEVERAGE</span>
+              <div className="arena-seg-pills">
+                {([100, 200] as const).map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    className={`arena-seg-btn${leverageChoice === lv ? ' is-active' : ''}`}
+                    disabled={!canConfigure || busyAction !== null}
+                    onClick={() => handleSelectLeverage(lv)}
+                  >
+                    {lv}x
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
           <div className="primary-command-grid">
             <button
@@ -381,17 +450,17 @@ export function PerpetualArena({
           <section className="fire-control">
             <div className="control-heading">
               <span>RISK TELEMETRY</span>
-              <small>50x PERP MATH</small>
+              <small>{lev}x PERP MATH</small>
             </div>
             <div className="control-grid">
               <div className="control-readout">
-                <span>LIQ PRICE (-$10)</span>
+                <span>LIQ PRICE (-${margin.toFixed(0)})</span>
                 <strong className="txt-down">
                   {round?.liquidation_price ? `$${fmtPrice(round.liquidation_price)}` : '--'}
                 </strong>
               </div>
               <div className="control-readout">
-                <span>TARGET (+$10)</span>
+                <span>TARGET (+${margin.toFixed(0)})</span>
                 <strong className="txt-up">
                   {round?.target_price ? `$${fmtPrice(round.target_price)}` : '--'}
                 </strong>
@@ -438,9 +507,9 @@ export function PerpetualArena({
               type="button"
               className="arena-next-btn arena-next-rail"
               disabled={busyAction !== null}
-              onClick={() => void startFreshRound(symbol)}
+              onClick={() => void startFreshRound(symbol, marginChoice, leverageChoice)}
             >
-              NEXT ROUND ($10 · 50x)
+              {`NEXT ROUND ($${marginChoice} · ${leverageChoice}x)`}
             </button>
           )}
         </aside>
@@ -453,7 +522,7 @@ export function PerpetualArena({
           <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up-dark' : 'txt-down-dark'}>
             {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
           </strong>
-          <small>10 USDT / 50x PERP</small>
+          <small>${margin.toFixed(0)} USDT / {lev}x PERP</small>
         </div>
         <div className="score-metrics">
           <div className="score-metric">

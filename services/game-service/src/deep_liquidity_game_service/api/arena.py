@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -22,6 +22,8 @@ router = APIRouter(prefix="/api/v1/arena", tags=["arena"])
 class StartArenaRoundRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     symbol: str = Field(default="ETH-USDT", min_length=3, max_length=24)
+    initial_margin: Literal[1, 5, 10] = 10
+    base_leverage: Literal[100, 200] = 100
 
 
 class ArenaActionRequest(BaseModel):
@@ -54,6 +56,8 @@ def start_arena_round(
     return _get_engine(request).start_round(
         user_id=user_context.user_id,
         symbol=payload.symbol,
+        initial_margin=float(payload.initial_margin),
+        base_leverage=int(payload.base_leverage),
         market_provider=getattr(request.app.state, "market_provider", None),
     )
 

@@ -90,7 +90,7 @@ export function AuthenticatedApp() {
       <div className="dl-runtime-shell">
         <div className="dl-runtime-bar">
           <div className="dl-runtime-status-group">
-            <span className="dl-runtime-status">LIVE // BITGET PERP · 50x</span>
+            <span className="dl-runtime-status">LIVE // BITGET PERP · 100x / 200x</span>
             <label className="dl-symbol-picker" aria-label="Perpetual Contract Symbol">
               <select
                 className="dl-symbol-select"
@@ -143,7 +143,7 @@ export function AuthenticatedApp() {
     <main className="dl-lobby">
       <section className="dl-lobby-card" aria-label="DEEP LIQUIDITY Access Terminal">
         <header className="dl-lobby-header">
-          <p className="dl-lobby-eyebrow">1-MIN · 10 USDT · 50x PERPETUAL ARENA</p>
+          <p className="dl-lobby-eyebrow">60s MAX HOLD · 1–10 USDT · 100x / 200x PERP ARENA</p>
           <h1>DEEP//LIQUIDITY</h1>
         </header>
 

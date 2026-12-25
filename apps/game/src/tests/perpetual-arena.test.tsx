@@ -13,8 +13,8 @@ function makeSnapshot(overrides: Partial<ArenaRoundSnapshot> = {}): ArenaRoundSn
     end_reason: null,
     initial_margin: 10,
     target_profit: 10,
-    base_leverage: 50,
-    effective_leverage: 50,
+    base_leverage: 100,
+    effective_leverage: 100,
     duration_seconds: 60,
     remaining_seconds: 58.4,
     balance: 10,
@@ -153,7 +153,7 @@ describe('PerpetualArena', () => {
     );
 
     await waitFor(() => {
-      expect(startRound).toHaveBeenCalledWith('ETH-USDT', 'tok-test');
+      expect(startRound).toHaveBeenCalledWith('ETH-USDT', 'tok-test', { initialMargin: 10, baseLeverage: 100 });
     });
 
     const longBtn = await screen.findByRole('button', { name: /LONG/i });
