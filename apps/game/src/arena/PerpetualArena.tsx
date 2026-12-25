@@ -534,7 +534,7 @@ export function PerpetualArena({
           </section>
 
           <header className="command-title">
-            <strong>TRADE<br />DECK</strong>
+            <strong>TRADE DECK</strong>
             <span className="command-title-meta">
               <em>{lev}x PERP</em>
               <b>${margin.toFixed(0)} MARGIN</b>
