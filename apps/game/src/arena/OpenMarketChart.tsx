@@ -20,81 +20,152 @@ function fmtNotionalUsd(usd: number): string {
 
 interface ShatterShard {
   readonly points: string;
+  readonly crackDx: number;
+  readonly crackDy: number;
   readonly dx: number;
   readonly dy: number;
   readonly rot: number;
   readonly delayMs: number;
+  readonly fillOpacity: number;
+  readonly isSpecular: boolean;
 }
 
-function buildShatterEffect(
+function hashSeed(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function createRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildGlassShatter(
+  seedKey: string,
   x1: number,
   yTop: number,
   w: number,
   h: number,
-  isBullish: boolean,
+  impactX: number,
+  isBullishBreak: boolean,
 ): { readonly shards: readonly ShatterShard[]; readonly cracks: readonly string[] } {
-  const effH = Math.max(6, h);
-  const effW = Math.max(18, w);
+  const rng = createRng(hashSeed(seedKey));
+  const effW = Math.max(22, w);
+  const effH = Math.max(10, h);
+  const x0 = x1;
+  const x2 = x1 + effW;
   const y0 = yTop;
-  const y1 = y0 + effH;
-  const xC1 = x1 + effW * 0.32;
-  const xC2 = x1 + effW * 0.68;
-  const xEnd = x1 + effW;
-  const yM1 = y0 + effH * 0.44;
-  const yM2 = y0 + effH * 0.58;
-  const dir = isBullish ? -1 : 1;
+  const y2 = yTop + effH;
+
+  // Impact epicenter: anchored near breaking candle X, slightly inside the pierced edge
+  const ix = Math.max(x0 + effW * 0.16, Math.min(x2 - effW * 0.16, impactX));
+  const iy = y0 + effH * (isBullishBreak ? 0.64 - rng() * 0.22 : 0.36 + rng() * 0.22);
+
+  // Build organic perimeter vertices: 4 corners + 6..10 irregular edge splits scaled by aspect ratio
+  const pts: { x: number; y: number }[] = [
+    { x: x0, y: y0 },
+    { x: x2, y: y0 },
+    { x: x2, y: y2 },
+    { x: x0, y: y2 },
+  ];
+  const horizCuts = Math.max(2, Math.min(5, Math.round(effW / 55) + 1));
+  const vertCuts = effH >= 28 ? 2 : 1;
+
+  for (let c = 1; c <= horizCuts; c++) {
+    const tTop = (c + (rng() - 0.5) * 0.48) / (horizCuts + 1);
+    const tBot = (c + (rng() - 0.5) * 0.48) / (horizCuts + 1);
+    pts.push({ x: x0 + effW * Math.max(0.08, Math.min(0.92, tTop)), y: y0 });
+    pts.push({ x: x0 + effW * Math.max(0.08, Math.min(0.92, tBot)), y: y2 });
+  }
+  for (let c = 1; c <= vertCuts; c++) {
+    const tL = (c + (rng() - 0.5) * 0.42) / (vertCuts + 1);
+    const tR = (c + (rng() - 0.5) * 0.42) / (vertCuts + 1);
+    pts.push({ x: x0, y: y0 + effH * Math.max(0.14, Math.min(0.86, tL)) });
+    pts.push({ x: x2, y: y0 + effH * Math.max(0.14, Math.min(0.86, tR)) });
+  }
+
+  // Sort perimeter vertices clockwise around impact epicenter
+  const ordered = pts
+    .map((pt) => ({ ...pt, ang: Math.atan2(pt.y - iy, pt.x - ix) }))
+    .sort((a, b) => a.ang - b.ang);
 
   const p = (x: number, y: number) => `${x.toFixed(1)},${y.toFixed(1)}`;
-  const shards: ShatterShard[] = [
-    {
-      points: `${p(x1, y0)} ${p(xC1, y0)} ${p(xC1 - effW * 0.06, yM1)} ${p(x1, yM2)}`,
-      dx: -11,
-      dy: dir * 38,
-      rot: -16,
-      delayMs: 0,
-    },
-    {
-      points: `${p(x1, yM2)} ${p(xC1 - effW * 0.06, yM1)} ${p(xC1 + effW * 0.04, y1)} ${p(x1, y1)}`,
-      dx: -8,
-      dy: dir * 16,
-      rot: 13,
-      delayMs: 18,
-    },
-    {
-      points: `${p(xC1, y0)} ${p(xC2, y0)} ${p(xC2 - effW * 0.05, yM2)} ${p(xC1 - effW * 0.06, yM1)}`,
-      dx: -2,
-      dy: dir * 28,
-      rot: -9,
-      delayMs: 8,
-    },
-    {
-      points: `${p(xC1 - effW * 0.06, yM1)} ${p(xC2 - effW * 0.05, yM2)} ${p(xC2 + effW * 0.03, y1)} ${p(xC1 + effW * 0.04, y1)}`,
-      dx: 3,
-      dy: dir * 22,
-      rot: 11,
-      delayMs: 24,
-    },
-    {
-      points: `${p(xC2, y0)} ${p(xEnd, y0)} ${p(xEnd, yM1)} ${p(xC2 - effW * 0.05, yM2)}`,
-      dx: 12,
-      dy: dir * 34,
-      rot: 18,
-      delayMs: 12,
-    },
-    {
-      points: `${p(xC2 - effW * 0.05, yM2)} ${p(xEnd, yM1)} ${p(xEnd, y1)} ${p(xC2 + effW * 0.03, y1)}`,
-      dx: 9,
-      dy: dir * 18,
-      rot: -14,
-      delayMs: 28,
-    },
-  ];
+  const dirY = isBullishBreak ? -1 : 1;
 
-  const cracks = [
-    `${p(x1 + effW * 0.06, yM2)} ${p(xC1 - effW * 0.06, yM1)} ${p(xC2 - effW * 0.05, yM2)} ${p(xEnd - effW * 0.04, yM1)}`,
-    `${p(xC1, y0)} ${p(xC1 - effW * 0.06, yM1)} ${p(xC1 + effW * 0.04, y1)}`,
-    `${p(xC2, y0)} ${p(xC2 - effW * 0.05, yM2)} ${p(xC2 + effW * 0.03, y1)}`,
-  ];
+  // Inner concentric fracture ring vertices along alternating rays for authentic spiderweb glass facets
+  const innerRing = ordered.map((pt) => {
+    const rFrac = 0.34 + rng() * 0.24;
+    return {
+      x: ix + (pt.x - ix) * rFrac,
+      y: iy + (pt.y - iy) * rFrac,
+    };
+  });
+
+  const shards: ShatterShard[] = [];
+  const cracks: string[] = [];
+  const n = ordered.length;
+
+  for (let i = 0; i < n; i++) {
+    const next = (i + 1) % n;
+    const oA = ordered[i];
+    const oB = ordered[next];
+    const iA = innerRing[i];
+    const iB = innerRing[next];
+
+    // Radial spiderweb crack line from epicenter through inner ring to perimeter (skip a few for organic density)
+    if (i % 2 === 0 || rng() > 0.35) {
+      cracks.push(`${p(ix, iy)} ${p(iA.x, iA.y)} ${p(oA.x, oA.y)}`);
+    }
+
+    // Inner triangular glass splinter radiating from epicenter
+    const inCx = (ix + iA.x + iB.x) / 3;
+    const inCy = (iy + iA.y + iB.y) / 3;
+    const inAng = Math.atan2(inCy - iy, inCx - ix);
+    const inSpeed = 24 + rng() * 24;
+    shards.push({
+      points: `${p(ix, iy)} ${p(iA.x, iA.y)} ${p(iB.x, iB.y)}`,
+      crackDx: Math.cos(inAng) * 2.2,
+      crackDy: Math.sin(inAng) * 1.8,
+      dx: Math.cos(inAng) * inSpeed,
+      dy: Math.sin(inAng) * (inSpeed * 0.78) + dirY * (16 + rng() * 14),
+      rot: (rng() - 0.5) * 64,
+      delayMs: Math.round(rng() * 14),
+      fillOpacity: 0.14 + rng() * 0.12,
+      isSpecular: rng() > 0.62,
+    });
+
+    // Outer irregular polygonal glass shard
+    const outCx = (iA.x + oA.x + oB.x + iB.x) / 4;
+    const outCy = (iA.y + oA.y + oB.y + iB.y) / 4;
+    const outAng = Math.atan2(outCy - iy, outCx - ix);
+    const outSpeed = 14 + rng() * 20;
+    shards.push({
+      points: `${p(iA.x, iA.y)} ${p(oA.x, oA.y)} ${p(oB.x, oB.y)} ${p(iB.x, iB.y)}`,
+      crackDx: Math.cos(outAng) * 1.4,
+      crackDy: Math.sin(outAng) * 1.2,
+      dx: Math.cos(outAng) * outSpeed,
+      dy: Math.sin(outAng) * (outSpeed * 0.72) + dirY * (10 + rng() * 12),
+      rot: (rng() - 0.5) * 44,
+      delayMs: Math.round(14 + rng() * 26),
+      fillOpacity: 0.08 + rng() * 0.10,
+      isSpecular: rng() > 0.82,
+    });
+  }
+
+  // Concentric spiderweb crack loop connecting inner ring
+  if (innerRing.length >= 3) {
+    const ringPts = [...innerRing, innerRing[0]].map((pt) => p(pt.x, pt.y)).join(' ');
+    cracks.push(ringPts);
+  }
 
   return { shards, cracks };
 }
@@ -408,14 +479,14 @@ export function OpenMarketChart({
     const popupTimer = window.setTimeout(() => {
       setCombatPopups((prev) => prev.filter((item) => !freshIds.has(item.id)));
       combatTimersRef.current = combatTimersRef.current.filter((id) => id !== popupTimer);
-    }, 780);
+    }, 720);
     combatTimersRef.current.push(popupTimer);
 
     if (shatterFresh.length > 0) {
       const ghostTimer = window.setTimeout(() => {
         setShatterGhosts((prev) => prev.filter((item) => !freshIds.has(item.id)));
         combatTimersRef.current = combatTimersRef.current.filter((id) => id !== ghostTimer);
-      }, 480);
+      }, 720);
       combatTimersRef.current.push(ghostTimer);
     }
   }, [allCandles.length, combatFxEnabled, round.round_id, smcResult]);
@@ -1284,46 +1355,51 @@ export function OpenMarketChart({
                   const yTop = Math.max(0, Math.min(plotH, yForPrice(ghost.top)));
                   const yBot = Math.max(0, Math.min(plotH, yForPrice(ghost.bottom)));
                   const flashColor = ghost.color;
-                  const { shards, cracks } = buildShatterEffect(
+                  const impactX = xForGlobalIdx(ghost.barIndex);
+                  const { shards, cracks } = buildGlassShatter(
+                    ghost.id,
                     x1,
                     Math.min(yTop, yBot),
-                    Math.max(16, x2 - x1),
-                    Math.max(6, Math.abs(yBot - yTop)),
+                    Math.max(22, x2 - x1),
+                    Math.max(10, Math.abs(yBot - yTop)),
+                    impactX,
                     ghost.bias === 'bullish',
                   );
                   return (
                     <g key={`shatter-${ghost.id}`} className="smc-shatter-group">
+                      {shards.map((shard, sIdx) => (
+                        <polygon
+                          key={`shard-${sIdx}`}
+                          className="smc-shatter-shard"
+                          points={shard.points}
+                          fill={shard.isSpecular ? '#f4f4f0' : flashColor}
+                          fillOpacity={shard.isSpecular ? (shard.fillOpacity * 0.65).toFixed(2) : shard.fillOpacity.toFixed(2)}
+                          stroke={shard.isSpecular ? 'rgba(244, 244, 240, 0.72)' : flashColor}
+                          strokeWidth={shard.isSpecular ? '0.85' : '0.95'}
+                          strokeOpacity={shard.isSpecular ? '0.78' : '0.82'}
+                          vectorEffect="non-scaling-stroke"
+                          style={
+                            {
+                              '--cx': `${shard.crackDx.toFixed(1)}px`,
+                              '--cy': `${shard.crackDy.toFixed(1)}px`,
+                              '--sx': `${shard.dx.toFixed(1)}px`,
+                              '--sy': `${shard.dy.toFixed(1)}px`,
+                              '--sr': `${shard.rot.toFixed(1)}deg`,
+                              animationDelay: `${shard.delayMs}ms`,
+                            } as React.CSSProperties
+                          }
+                        />
+                      ))}
                       {cracks.map((pts, cIdx) => (
                         <polyline
                           key={`crack-${cIdx}`}
                           className="smc-shatter-crack"
                           points={pts}
                           fill="none"
-                          stroke="#f4f4f0"
-                          strokeWidth="1.2"
-                          strokeLinecap="square"
+                          stroke="#ffffff"
+                          strokeWidth="0.9"
+                          strokeLinejoin="miter"
                           vectorEffect="non-scaling-stroke"
-                        />
-                      ))}
-                      {shards.map((shard, sIdx) => (
-                        <polygon
-                          key={`shard-${sIdx}`}
-                          className="smc-shatter-shard"
-                          points={shard.points}
-                          fill={flashColor}
-                          fillOpacity="0.20"
-                          stroke={flashColor}
-                          strokeWidth="1.25"
-                          strokeOpacity="0.88"
-                          vectorEffect="non-scaling-stroke"
-                          style={
-                            {
-                              '--sx': `${shard.dx}px`,
-                              '--sy': `${shard.dy}px`,
-                              '--sr': `${shard.rot}deg`,
-                              animationDelay: `${shard.delayMs}ms`,
-                            } as React.CSSProperties
-                          }
                         />
                       ))}
                     </g>
