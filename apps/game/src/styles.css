@@ -1435,9 +1435,9 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 /* Compact Tape */
 .arena-tape {
   flex: 0 0 auto;
-  height: 108px;
-  min-height: 92px;
-  max-height: 120px;
+  height: clamp(156px, 22vh, 224px);
+  min-height: 142px;
+  max-height: 240px;
   padding: 0;
   background: rgba(13, 17, 19, 0.96);
   border: 1px solid #323b3f;
@@ -1686,13 +1686,16 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   font-variant-numeric: tabular-nums;
 }
 
-/* Right-Rail Session Net PnL Telemetry Card */
+/* Right-Rail Horizontal Session Net PnL Telemetry Bar */
 .arena-session-panel {
   position: relative;
   overflow: hidden;
   flex: 0 0 auto;
   margin-top: auto;
-  padding: 8px 10px 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
   background: rgba(12, 16, 19, 0.96);
   border: 1px solid #323b3f;
   font-variant-numeric: tabular-nums;
@@ -1702,77 +1705,72 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   position: absolute;
   top: -1px;
   left: -1px;
-  width: 38px;
+  width: 34px;
   height: 3px;
   content: '';
   background: #c8ff3d;
 }
 
+.session-panel-main {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 10px;
+  border-right: 1px solid rgba(50, 59, 63, 0.78);
+}
+
 .session-panel-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
 }
 
 .session-panel-head > span:first-child {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 900;
-  letter-spacing: 0.09em;
-  color: #939da1;
-}
-
-.session-wr-pill {
-  padding: 1px 5px;
-  border: 1px solid rgba(200, 255, 61, 0.32);
-  background: rgba(200, 255, 61, 0.08);
-  color: #c8ff3d;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 8.5px;
-  font-weight: 900;
-  letter-spacing: 0.05em;
-  font-variant-numeric: tabular-nums;
-}
-
-.session-panel-hero {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid rgba(50, 59, 63, 0.72);
-}
-
-.session-panel-hero strong {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 19px;
-  font-weight: 900;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-}
-
-.session-panel-hero small {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 8.5px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #848e92;
+  letter-spacing: 0.08em;
+  color: #8f999d;
   white-space: nowrap;
 }
 
+.session-wr-pill {
+  padding: 1px 4px;
+  border: 1px solid rgba(200, 255, 61, 0.34);
+  background: rgba(200, 255, 61, 0.08);
+  color: #c8ff3d;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-panel-main > strong {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 16.5px;
+  font-weight: 900;
+  line-height: 1.05;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .session-panel-grid {
+  flex: 1 1 auto;
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  margin-top: 6px;
+  align-items: center;
 }
 
 .session-stat-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-end;
+  gap: 3px;
   min-width: 0;
 }
 
@@ -1780,13 +1778,13 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 7.5px;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  color: #7e888c;
+  letter-spacing: 0.07em;
+  color: #7c868a;
 }
 
 .session-stat-cell strong {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 900;
   line-height: 1.05;
   color: #e9e7de;

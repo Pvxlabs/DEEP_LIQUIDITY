@@ -970,37 +970,34 @@ export function PerpetualArena({
           </section>
 
           <section className="arena-session-panel" aria-label="Session Net PnL">
-            <div className="session-panel-head">
-              <span>SESSION NET PnL</span>
-              <span className="session-wr-pill">
-                {(round?.stats.rounds_played ?? 0) > 0
-                  ? `${Math.round(((round?.stats.wins ?? 0) / (round?.stats.rounds_played ?? 1)) * 100)}% WR`
-                  : '0% WR'}
-              </span>
-            </div>
-            <div className="session-panel-hero">
+            <div className="session-panel-main">
+              <div className="session-panel-head">
+                <span>SESSION PnL</span>
+                <span className="session-wr-pill">
+                  {(round?.stats.rounds_played ?? 0) > 0
+                    ? `${Math.round(((round?.stats.wins ?? 0) / (round?.stats.rounds_played ?? 1)) * 100)}% WR`
+                    : '0% WR'}
+                </span>
+              </div>
               <strong className={(round?.stats.cumulative_pnl ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
                 {fmtSignedUsd(round?.stats.cumulative_pnl ?? 0)}
               </strong>
-              <small>
-                ${margin.toFixed(0)} · {lev}x PERP
-              </small>
             </div>
             <div className="session-panel-grid">
               <div className="session-stat-cell">
-                <span>ROUNDS</span>
+                <span>RND</span>
                 <strong>{round?.stats.rounds_played ?? 0}</strong>
               </div>
               <div className="session-stat-cell">
-                <span>WINS</span>
+                <span>WIN</span>
                 <strong className="txt-up">{round?.stats.wins ?? 0}</strong>
               </div>
               <div className="session-stat-cell">
-                <span>LOSSES</span>
+                <span>LOSS</span>
                 <strong className="txt-down">{round?.stats.losses ?? 0}</strong>
               </div>
               <div className="session-stat-cell">
-                <span>STREAK</span>
+                <span>STRK</span>
                 <strong className={(round?.stats.win_streak ?? 0) > 0 ? 'txt-up' : ''}>
                   {round?.stats.win_streak ?? 0}
                 </strong>
