@@ -302,6 +302,18 @@ export function SmcConfigDrawer({ config, onChange, onClose }: SmcConfigDrawerPr
             </select>
           </div>
           <div className="om-smc-field">
+            <label>OB Max Age (s, 0=∞)</label>
+            <input
+              type="number"
+              min={0}
+              max={300}
+              value={config.orderBlockMaxAgeBars ?? 45}
+              onChange={(e) =>
+                patch('orderBlockMaxAgeBars', Math.max(0, Math.min(300, Number(e.target.value) || 0)))
+              }
+            />
+          </div>
+          <div className="om-smc-field">
             <label>Order Block Mitigation</label>
             <select
               value={config.orderBlockMitigation}
@@ -451,6 +463,18 @@ export function SmcConfigDrawer({ config, onChange, onClose }: SmcConfigDrawerPr
               max={60}
               value={config.fairValueGapsExtend}
               onChange={(e) => patch('fairValueGapsExtend', Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
+            />
+          </div>
+          <div className="om-smc-field">
+            <label>FVG Max Age (s, 0=∞)</label>
+            <input
+              type="number"
+              min={0}
+              max={180}
+              value={config.fvgMaxAgeBars ?? 30}
+              onChange={(e) =>
+                patch('fvgMaxAgeBars', Math.max(0, Math.min(180, Number(e.target.value) || 0)))
+              }
             />
           </div>
           <div className="om-smc-field">

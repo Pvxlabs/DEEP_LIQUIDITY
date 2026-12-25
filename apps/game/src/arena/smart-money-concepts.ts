@@ -40,6 +40,8 @@ export interface SmcConfig {
   readonly swingOrderBlocksSize: number;
   readonly orderBlockFilter: SmcObFilter;
   readonly orderBlockMitigation: SmcObMitigation;
+  readonly orderBlockMaxAgeBars?: number;
+  readonly fvgMaxAgeBars?: number;
   readonly internalBullishOrderBlockColor: string;
   readonly internalBearishOrderBlockColor: string;
   readonly swingBullishOrderBlockColor: string;
@@ -109,6 +111,8 @@ export const LUXALGO_ORIGINAL_SMC_CONFIG: SmcConfig = {
   swingOrderBlocksSize: 5,
   orderBlockFilter: 'Atr',
   orderBlockMitigation: 'High/Low',
+  orderBlockMaxAgeBars: 0,
+  fvgMaxAgeBars: 0,
   internalBullishOrderBlockColor: '#3179f5',
   internalBearishOrderBlockColor: '#f77c80',
   swingBullishOrderBlockColor: '#1848cc',
@@ -161,6 +165,8 @@ export const DEFAULT_SMC_CONFIG: SmcConfig = {
   showFairValueGaps: true,
   fairValueGapsBullColor: '#c8ff3d',
   fairValueGapsBearColor: '#ff5d45',
+  orderBlockMaxAgeBars: 45,
+  fvgMaxAgeBars: 30,
   fairValueGapsExtend: 6,
   showCombatFx: true,
   showMtf1mLevels: true,
@@ -598,6 +604,10 @@ export function computeSmartMoneyConcepts(
   const completedHtf: HtfCandle[] = [];
   let formingHtf: HtfCandle | null = null;
 
+  const internalObMaxAge = Math.max(0, Math.round(config.orderBlockMaxAgeBars ?? 0));
+  const swingObMaxAge = internalObMaxAge > 0 ? Math.round(internalObMaxAge * 1.35) : 0;
+  const fvgMaxAge = Math.max(0, Math.round(config.fvgMaxAgeBars ?? 0));
+
   const storeOrderBlock = (pivot: MutablePivot, internal: boolean, bias: 1 | -1, currentIdx: number) => {
     const start = Math.max(0, Math.min(pivot.barIndex, currentIdx));
     const endExclusive = Math.max(start + 1, currentIdx);
@@ -618,6 +628,10 @@ export function computeSmartMoneyConcepts(
           parsedIndex = k;
         }
       }
+    }
+    const maxAge = internal ? internalObMaxAge : swingObMaxAge;
+    if (maxAge > 0 && currentIdx - parsedIndex > maxAge) {
+      return;
     }
     const obTop = Math.max(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
     const obBot = Math.min(parsedHighs[parsedIndex], parsedLows[parsedIndex]);
@@ -688,6 +702,10 @@ export function computeSmartMoneyConcepts(
     if (config.showFairValueGaps) {
       for (let fIdx = activeFvgs.length - 1; fIdx >= 0; fIdx--) {
         const fvg = activeFvgs[fIdx];
+        if (fvgMaxAge > 0 && i - fvg.startIndex > fvgMaxAge) {
+          activeFvgs.splice(fIdx, 1);
+          continue;
+        }
         const height = Math.max(1e-9, fvg.top - fvg.bottom);
         if (fvg.bias === BEARISH) {
           if (bar.high > fvg.bottom) {
@@ -1061,8 +1079,13 @@ export function computeSmartMoneyConcepts(
         0,
         Math.round(internal ? config.internalOrderBlocksSize : config.swingOrderBlocksSize),
       );
+      const maxAge = internal ? internalObMaxAge : swingObMaxAge;
       for (let idx = list.length - 1; idx >= 0; idx--) {
         const ob = list[idx];
+        if (maxAge > 0 && i - ob.barIndex > maxAge) {
+          list.splice(idx, 1);
+          continue;
+        }
         const isVisibleOnChart = idx < visibleLimit && i > ob.createdAtBar;
         const height = Math.max(1e-9, ob.barHigh - ob.barLow);
         const obColor = isMono

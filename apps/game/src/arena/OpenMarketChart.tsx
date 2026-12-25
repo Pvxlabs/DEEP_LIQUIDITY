@@ -346,10 +346,11 @@ export function OpenMarketChart({
       prevVisibleZoneIdsRef.current = new Set();
       return;
     }
+    const winStart = Math.max(0, allCandles.length - VISIBLE_BAR_WINDOW);
     const currentVisibleIds = new Set<string>([
-      ...smcResult.swingOrderBlocks.map((ob) => ob.id),
-      ...smcResult.internalOrderBlocks.map((ob) => ob.id),
-      ...smcResult.fairValueGaps.map((fvg) => fvg.id),
+      ...smcResult.swingOrderBlocks.filter((ob) => ob.startIndex >= winStart).map((ob) => ob.id),
+      ...smcResult.internalOrderBlocks.filter((ob) => ob.startIndex >= winStart).map((ob) => ob.id),
+      ...smcResult.fairValueGaps.filter((fvg) => fvg.endIndex >= winStart).map((fvg) => fvg.id),
     ]);
     if (combatRoundRef.current !== round.round_id) {
       combatRoundRef.current = round.round_id;
