@@ -1372,11 +1372,11 @@ export function OpenMarketChart({
                           key={`shard-${sIdx}`}
                           className="smc-shatter-shard"
                           points={shard.points}
-                          fill={shard.isSpecular ? '#f4f4f0' : flashColor}
-                          fillOpacity={shard.isSpecular ? (shard.fillOpacity * 0.65).toFixed(2) : shard.fillOpacity.toFixed(2)}
-                          stroke={shard.isSpecular ? 'rgba(244, 244, 240, 0.72)' : flashColor}
-                          strokeWidth={shard.isSpecular ? '0.85' : '0.95'}
-                          strokeOpacity={shard.isSpecular ? '0.78' : '0.82'}
+                          fill={flashColor}
+                          fillOpacity={(shard.fillOpacity * 0.62).toFixed(2)}
+                          stroke={flashColor}
+                          strokeWidth="0.85"
+                          strokeOpacity="0.46"
                           vectorEffect="non-scaling-stroke"
                           style={
                             {
@@ -1396,8 +1396,9 @@ export function OpenMarketChart({
                           className="smc-shatter-crack"
                           points={pts}
                           fill="none"
-                          stroke="#ffffff"
-                          strokeWidth="0.9"
+                          stroke={flashColor}
+                          strokeOpacity="0.54"
+                          strokeWidth="0.85"
                           strokeLinejoin="miter"
                           vectorEffect="non-scaling-stroke"
                         />
