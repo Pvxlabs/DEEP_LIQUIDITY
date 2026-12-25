@@ -1270,7 +1270,7 @@ export function OpenMarketChart({
                   const x2 = Math.min(plotW - 2, Math.max(x1 + slotW, rawRight));
                   const yTop = Math.max(0, Math.min(plotH, yForPrice(ghost.top)));
                   const yBot = Math.max(0, Math.min(plotH, yForPrice(ghost.bottom)));
-                  const flashColor = ghost.bias === 'bullish' ? '#c8ff3d' : '#ff5d45';
+                  const flashColor = ghost.color;
                   const { shards, cracks } = buildShatterEffect(
                     x1,
                     Math.min(yTop, yBot),
