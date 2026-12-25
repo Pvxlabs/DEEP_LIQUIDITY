@@ -240,7 +240,7 @@ class PerpetualArenaEngine:
         get_recent_candles = getattr(market_provider, "get_recent_candles", None)
         if callable(get_recent_candles):
             try:
-                recent = list(get_recent_candles(normalized_symbol, count=48))
+                recent = list(get_recent_candles(normalized_symbol, count=300))
                 for c in recent:
                     cl = float(c["close"])
                     c_ts_ns = c.get("ts_ns")
@@ -266,7 +266,7 @@ class PerpetualArenaEngine:
             if callable(get_recent_bars):
                 try:
                     prev_p: float | None = None
-                    for p_val, fl in get_recent_bars(normalized_symbol, count=48):
+                    for p_val, fl in get_recent_bars(normalized_symbol, count=300):
                         op = prev_p if prev_p is not None else p_val
                         history.append(
                             ArenaTickPoint(
@@ -317,7 +317,7 @@ class PerpetualArenaEngine:
                 last_price=price,
                 last_flow=flow,
                 dimensions=dims,
-                history=history[-60:],
+                history=history[-300:],
                 last_bar_ts_ns=last_bar_ts_ns,
                 last_tick_sec=int(now_mono),
             )
@@ -624,8 +624,8 @@ class PerpetualArenaEngine:
                     )
                 )
                 record.last_tick_sec = tick_sec
-        if len(record.history) > 60:
-            record.history = record.history[-60:]
+        if len(record.history) > 300:
+            record.history = record.history[-300:]
 
         if record.trailing_lock_armed and record.position_side is not ArenaPositionSide.FLAT:
             upnl = self._compute_unrealized_pnl(record, price, now_mono)

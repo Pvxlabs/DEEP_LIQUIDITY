@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
-
+import { SmcConfigDrawer } from './SmcConfigDrawer.tsx';
+import {
+  computeSmartMoneyConcepts,
+  DEFAULT_SMC_CONFIG,
+  type SmcConfig,
+  type SmcLineStyle,
+} from './smart-money-concepts.ts';
 
 export interface ChartIndicatorsState {
+  readonly smc: boolean;
   readonly vwap: boolean;
   readonly cvd: boolean;
   readonly volume: boolean;
@@ -12,8 +19,11 @@ export interface ChartIndicatorsState {
 }
 
 const INDICATORS_STORAGE_KEY = 'deep_liquidity.chart_indicators.v1';
+const SMC_CONFIG_STORAGE_KEY = 'deep_liquidity.smc_config.v1';
+const VISIBLE_BAR_WINDOW = 60;
 
 const DEFAULT_INDICATORS: ChartIndicatorsState = {
+  smc: true,
   vwap: true,
   cvd: true,
   volume: true,
@@ -27,6 +37,7 @@ const INDICATOR_META: readonly {
   readonly tag: 'REAL' | 'SIM';
   readonly desc: string;
 }[] = [
+  { key: 'smc', label: 'SMC // LUXALGO', tag: 'REAL', desc: 'BOS/CHoCH · OB · FVG · EQH/L · Zones' },
   { key: 'vwap', label: 'VWAP // 60S', tag: 'REAL', desc: '60s volume-weighted fair price' },
   { key: 'cvd', label: 'CVD // 1S PANE', tag: 'REAL', desc: 'Cumulative delta + EMA & div' },
   { key: 'volume', label: 'VOL + MA', tag: 'REAL', desc: '1s volume bars & 10-bar MA' },
@@ -40,6 +51,7 @@ function readStoredIndicators(): ChartIndicatorsState {
     if (!raw) return DEFAULT_INDICATORS;
     const parsed = JSON.parse(raw) as Partial<ChartIndicatorsState>;
     return {
+      smc: typeof parsed.smc === 'boolean' ? parsed.smc : DEFAULT_INDICATORS.smc,
       vwap: typeof parsed.vwap === 'boolean' ? parsed.vwap : DEFAULT_INDICATORS.vwap,
       cvd: typeof parsed.cvd === 'boolean' ? parsed.cvd : DEFAULT_INDICATORS.cvd,
       volume: typeof parsed.volume === 'boolean' ? parsed.volume : DEFAULT_INDICATORS.volume,
@@ -50,6 +62,23 @@ function readStoredIndicators(): ChartIndicatorsState {
   } catch {
     return DEFAULT_INDICATORS;
   }
+}
+
+function readStoredSmcConfig(): SmcConfig {
+  try {
+    const raw = window.localStorage.getItem(SMC_CONFIG_STORAGE_KEY);
+    if (!raw) return DEFAULT_SMC_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<SmcConfig>;
+    return { ...DEFAULT_SMC_CONFIG, ...parsed };
+  } catch {
+    return DEFAULT_SMC_CONFIG;
+  }
+}
+
+function dashForSmcStyle(style: SmcLineStyle): string | undefined {
+  if (style === 'Dashed') return '5 3';
+  if (style === 'Dotted') return '2 3';
+  return undefined;
 }
 
 export interface HitCalloutItem {
@@ -109,8 +138,19 @@ export function OpenMarketChart({
   readonly fireControl?: FireControlTelemetry;
 }) {
   const [indicators, setIndicators] = useState<ChartIndicatorsState>(() => readStoredIndicators());
+  const [smcConfig, setSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
   const [menuOpen, setMenuOpen] = useState(false);
+  const [smcConfigOpen, setSmcConfigOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updateSmcConfig = (next: SmcConfig) => {
+    setSmcConfig(next);
+    try {
+      window.localStorage.setItem(SMC_CONFIG_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  };
 
   const toggleIndicator = (key: keyof ChartIndicatorsState) => {
     setIndicators((prev) => {
@@ -125,14 +165,15 @@ export function OpenMarketChart({
   };
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !smcConfigOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
+        setSmcConfigOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') { setMenuOpen(false); setSmcConfigOpen(false); }
     };
     window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -140,7 +181,7 @@ export function OpenMarketChart({
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [menuOpen]);
+  }, [menuOpen, smcConfigOpen]);
 
   const activeIndicatorCount = INDICATOR_META.filter((item) => indicators[item.key]).length;
 
@@ -152,23 +193,35 @@ export function OpenMarketChart({
   const innerH = plotH - padTop - padBottom;
 
   const history = round.history;
-  const candles = history.map((pt, idx) => {
-    const prevClose = idx > 0 ? (history[idx - 1].close ?? history[idx - 1].price) : pt.price;
-    const close = pt.close ?? pt.price;
-    const open = pt.open ?? prevClose;
-    const high = pt.high ?? Math.max(open, close);
-    const low = pt.low ?? Math.min(open, close);
-    return {
-      open,
-      high,
-      low,
-      close,
-      flow: pt.flow,
-      volume: pt.volume !== undefined ? Math.max(0, pt.volume) : Math.max(0.05, Math.abs(pt.flow) * 10),
-      timestamp: pt.timestamp,
-      isBull: close >= open,
-    };
-  });
+  const allCandles = useMemo(
+    () =>
+      history.map((pt, idx) => {
+        const prevClose = idx > 0 ? (history[idx - 1].close ?? history[idx - 1].price) : pt.price;
+        const close = pt.close ?? pt.price;
+        const open = pt.open ?? prevClose;
+        const high = pt.high ?? Math.max(open, close);
+        const low = pt.low ?? Math.min(open, close);
+        return {
+          open,
+          high,
+          low,
+          close,
+          flow: pt.flow,
+          volume: pt.volume !== undefined ? Math.max(0, pt.volume) : Math.max(0.05, Math.abs(pt.flow) * 10),
+          timestamp: pt.timestamp,
+          isBull: close >= open,
+        };
+      }),
+    [history],
+  );
+
+  const smcResult = useMemo(
+    () => (indicators.smc ? computeSmartMoneyConcepts(allCandles, smcConfig) : null),
+    [allCandles, indicators.smc, smcConfig],
+  );
+
+  const visibleStart = Math.max(0, allCandles.length - VISIBLE_BAR_WINDOW);
+  const candles = allCandles.slice(visibleStart);
 
   const lastCandle = candles[candles.length - 1];
   const lastPrice = round.mark_price;
@@ -212,17 +265,21 @@ export function OpenMarketChart({
     .join(' ');
   const latestVolMa = volMaPoints[volMaPoints.length - 1]?.avg ?? lastCandle.volume;
 
+  const xForGlobalIdx = (gIdx: number) => startOffset + (gIdx - visibleStart + 0.5) * slotW;
+  const xPct = (x: number) => `${Math.max(1, Math.min(98.5, (x / plotW) * 100)).toFixed(2)}%`;
+
   const vwapPoints = candles.map((_, idx) => {
-    const from = Math.max(0, idx - 59);
+    const gIdx = visibleStart + idx;
+    const from = Math.max(0, gIdx - 59);
     let pvSum = 0;
     let vSum = 0;
-    for (let j = from; j <= idx; j++) {
-      const bar = candles[j];
+    for (let j = from; j <= gIdx; j++) {
+      const bar = allCandles[j];
       const tp = (bar.high + bar.low + bar.close) / 3;
       pvSum += tp * bar.volume;
       vSum += bar.volume;
     }
-    const vwap = vSum > 0 ? pvSum / vSum : candles[idx].close;
+    const vwap = vSum > 0 ? pvSum / vSum : allCandles[gIdx].close;
     const cx = startOffset + (idx + 0.5) * slotW;
     return { x: cx, y: yForPrice(vwap), vwap };
   });
@@ -440,21 +497,51 @@ export function OpenMarketChart({
                 </em>
               </span>
             )}
+            {indicators.smc && smcResult && (
+              <span className="om-smc-legend-pill">
+                SMC{' '}
+                <em className={smcResult.internalTrendBias >= 0 ? 'om-up' : 'om-down'}>
+                  INT {smcResult.internalTrendBias > 0 ? 'BULL' : smcResult.internalTrendBias < 0 ? 'BEAR' : 'NEUT'}
+                </em>
+                {' · '}
+                <em className={smcResult.swingTrendBias >= 0 ? 'om-up' : 'om-down'}>
+                  SWG {smcResult.swingTrendBias > 0 ? 'BULL' : smcResult.swingTrendBias < 0 ? 'BEAR' : 'NEUT'}
+                </em>
+              </span>
+            )}
             {indicators.heatmap && <span className="om-heatmap-tag">HEATMAP // SIM</span>}
           </div>
         </div>
 
         <div className="om-ind-control" ref={menuRef}>
-          <button
-            type="button"
-            className={`om-ind-btn${menuOpen ? ' is-open' : ''}`}
-            data-testid="chart-indicators-btn"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((prev) => !prev)}
-          >
-            <span>INDICATORS</span>
-            <b>{activeIndicatorCount}/{INDICATOR_META.length}</b>
-          </button>
+          <div className="om-ind-toolbar">
+            {indicators.smc && (
+              <button
+                type="button"
+                className={`om-ind-btn om-smc-cfg-btn${smcConfigOpen ? ' is-open' : ''}`}
+                data-testid="smc-config-btn"
+                onClick={() => {
+                  setSmcConfigOpen((prev) => !prev);
+                  setMenuOpen(false);
+                }}
+              >
+                <span>SMC CFG</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={`om-ind-btn${menuOpen ? ' is-open' : ''}`}
+              data-testid="chart-indicators-btn"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                setMenuOpen((prev) => !prev);
+                setSmcConfigOpen(false);
+              }}
+            >
+              <span>INDICATORS</span>
+              <b>{activeIndicatorCount}/{INDICATOR_META.length}</b>
+            </button>
+          </div>
           {menuOpen && (
             <div className="om-ind-popover" role="menu" data-testid="chart-indicators-menu">
               <div className="om-ind-popover-head">
@@ -501,7 +588,107 @@ export function OpenMarketChart({
               })}
             </div>
           )}
+          {smcConfigOpen && (
+            <SmcConfigDrawer
+              config={smcConfig}
+              onChange={updateSmcConfig}
+              onClose={() => setSmcConfigOpen(false)}
+            />
+          )}
         </div>
+
+        {indicators.smc && smcResult && (
+          <div className="om-smc-labels-layer" aria-hidden="true" data-testid="smc-labels-layer">
+            {smcResult.premiumDiscountZones.map((zone) => {
+              if (zone.top < minP || zone.bottom > maxP) return null;
+              const clampedP = Math.max(minP, Math.min(maxP, zone.labelPrice));
+              const lx =
+                zone.kind === 'Equilibrium'
+                  ? plotW - 8
+                  : Math.max(40, Math.min(plotW - 48, 0.5 * (Math.max(0, xForGlobalIdx(zone.startIndex)) + latestX)));
+              return (
+                <span
+                  key={`smcz-lbl-${zone.kind}`}
+                  className={`om-smc-lbl om-smc-zone-lbl is-${zone.kind.toLowerCase()}`}
+                  style={{ left: xPct(lx), top: yPct(yForPrice(clampedP)), color: zone.color }}
+                >
+                  {zone.kind}
+                </span>
+              );
+            })}
+            {smcResult.mtfLevels.map((lvl) => {
+              if (lvl.price < minP || lvl.price > maxP) return null;
+              return (
+                <span
+                  key={`smcmtf-lbl-${lvl.id}`}
+                  className="om-smc-lbl om-smc-right-lbl"
+                  style={{ left: xPct(plotW - 6), top: yPct(yForPrice(lvl.price)), color: lvl.color }}
+                >
+                  {lvl.tag}
+                </span>
+              );
+            })}
+            {smcResult.trailingSwings.map((sw) => {
+              if (sw.price < minP || sw.price > maxP) return null;
+              return (
+                <span
+                  key={`smctrail-lbl-${sw.kind}`}
+                  className={`om-smc-lbl om-smc-trail-lbl is-${sw.kind}`}
+                  style={{ left: xPct(plotW - 6), top: yPct(yForPrice(sw.price)), color: sw.color }}
+                >
+                  {sw.tag}
+                </span>
+              );
+            })}
+            {smcResult.structures.map((st) => {
+              if (st.x2Index < visibleStart || st.price < minP || st.price > maxP) return null;
+              const x1 = Math.max(0, xForGlobalIdx(st.x1Index));
+              const x2 = Math.min(plotW, xForGlobalIdx(st.x2Index));
+              if (x2 - x1 < 4) return null;
+              return (
+                <span
+                  key={`smcst-lbl-${st.id}`}
+                  className={`om-smc-lbl om-smc-struct-lbl size-${st.labelSize.toLowerCase()} ${
+                    st.bias === 'bullish' ? 'above' : 'below'
+                  }`}
+                  style={{ left: xPct(0.5 * (x1 + x2)), top: yPct(yForPrice(st.price)), color: st.color }}
+                >
+                  {st.tag}
+                </span>
+              );
+            })}
+            {smcResult.equalHighsLows.map((eq) => {
+              if (eq.x2Index < visibleStart) return null;
+              const midP = 0.5 * (eq.y1 + eq.y2);
+              if (midP < minP || midP > maxP) return null;
+              const x1 = Math.max(0, xForGlobalIdx(eq.x1Index));
+              const x2 = Math.min(plotW, xForGlobalIdx(eq.x2Index));
+              return (
+                <span
+                  key={`smceq-lbl-${eq.id}`}
+                  className={`om-smc-lbl om-smc-struct-lbl size-${eq.labelSize.toLowerCase()} ${
+                    eq.bias === 'bearish' ? 'above' : 'below'
+                  }`}
+                  style={{ left: xPct(0.5 * (x1 + x2)), top: yPct(yForPrice(midP)), color: eq.color }}
+                >
+                  {eq.tag}
+                </span>
+              );
+            })}
+            {smcResult.swingPoints.map((sp) => {
+              if (sp.barIndex < visibleStart || sp.price < minP || sp.price > maxP) return null;
+              return (
+                <span
+                  key={`smcsp-lbl-${sp.id}`}
+                  className={`om-smc-lbl om-smc-swing-pt ${sp.bias === 'bearish' ? 'above' : 'below'}`}
+                  style={{ left: xPct(xForGlobalIdx(sp.barIndex)), top: yPct(yForPrice(sp.price)), color: sp.color }}
+                >
+                  {sp.tag}
+                </span>
+              );
+            })}
+          </div>
+        )}
 
         {entryY !== null && round.entry_price !== null && (
           <span
@@ -610,6 +797,185 @@ export function OpenMarketChart({
             </g>
           ))}
 
+          {indicators.smc && smcResult && (
+            <g className="om-smc-svg-layer" data-testid="smc-svg-layer">
+              {smcResult.premiumDiscountZones.map((zone) => {
+                if (zone.top < minP || zone.bottom > maxP) return null;
+                const x1 = Math.max(0, xForGlobalIdx(zone.startIndex) - candleW * 0.5);
+                const x2 = Math.min(plotW - 4, Math.max(x1 + 8, latestX + slotW * 2));
+                const yTop = Math.max(0, Math.min(plotH, yForPrice(zone.top)));
+                const yBot = Math.max(0, Math.min(plotH, yForPrice(zone.bottom)));
+                const h = Math.max(1.5, Math.abs(yBot - yTop));
+                return (
+                  <g key={`smcz-${zone.kind}`}>
+                    <rect
+                      x={x1.toFixed(1)}
+                      y={Math.min(yTop, yBot).toFixed(1)}
+                      width={Math.max(4, x2 - x1).toFixed(1)}
+                      height={h.toFixed(1)}
+                      fill={zone.color}
+                      fillOpacity="0.14"
+                    />
+                    {zone.kind === 'Equilibrium' && (
+                      <line
+                        x1={x1.toFixed(1)}
+                        y1={((yTop + yBot) * 0.5).toFixed(1)}
+                        x2={x2.toFixed(1)}
+                        y2={((yTop + yBot) * 0.5).toFixed(1)}
+                        stroke={zone.color}
+                        strokeOpacity="0.5"
+                        strokeWidth="1"
+                        strokeDasharray="3 3"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    )}
+                  </g>
+                );
+              })}
+              {[...smcResult.swingOrderBlocks, ...smcResult.internalOrderBlocks].map((ob) => {
+                if (ob.top < minP || ob.bottom > maxP) return null;
+                const x1 = Math.max(0, xForGlobalIdx(ob.startIndex) - candleW * 0.5);
+                const x2 = plotW - 2;
+                if (x2 <= x1) return null;
+                const yTop = Math.max(0, Math.min(plotH, yForPrice(ob.top)));
+                const yBot = Math.max(0, Math.min(plotH, yForPrice(ob.bottom)));
+                return (
+                  <rect
+                    key={ob.id}
+                    x={x1.toFixed(1)}
+                    y={Math.min(yTop, yBot).toFixed(1)}
+                    width={(x2 - x1).toFixed(1)}
+                    height={Math.max(2.2, Math.abs(yBot - yTop)).toFixed(1)}
+                    fill={ob.color}
+                    fillOpacity={ob.bordered ? '0.22' : '0.18'}
+                    stroke={ob.bordered ? ob.color : 'none'}
+                    strokeOpacity={ob.bordered ? '0.68' : undefined}
+                    strokeWidth={ob.bordered ? '1' : undefined}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+              {smcResult.fairValueGaps.map((fvg) => {
+                if (fvg.top < minP || fvg.bottom > maxP) return null;
+                const rawX1 = xForGlobalIdx(fvg.startIndex) - candleW * 0.5;
+                const rawX2 = xForGlobalIdx(fvg.endIndex) + candleW * 0.5;
+                if (rawX2 < 0 || rawX1 > plotW) return null;
+                const x1 = Math.max(0, rawX1);
+                const x2 = Math.min(plotW - 2, Math.max(x1 + slotW, rawX2));
+                const yTop = Math.max(0, Math.min(plotH, yForPrice(fvg.top)));
+                const yMid = Math.max(0, Math.min(plotH, yForPrice(fvg.mid)));
+                const yBot = Math.max(0, Math.min(plotH, yForPrice(fvg.bottom)));
+                const w = Math.max(4, x2 - x1);
+                return (
+                  <g key={fvg.id}>
+                    <rect
+                      x={x1.toFixed(1)}
+                      y={Math.min(yTop, yMid).toFixed(1)}
+                      width={w.toFixed(1)}
+                      height={Math.max(1, Math.abs(yMid - yTop)).toFixed(1)}
+                      fill={fvg.color}
+                      fillOpacity="0.22"
+                      stroke={fvg.color}
+                      strokeOpacity="0.45"
+                      strokeWidth="0.8"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    <rect
+                      x={x1.toFixed(1)}
+                      y={Math.min(yMid, yBot).toFixed(1)}
+                      width={w.toFixed(1)}
+                      height={Math.max(1, Math.abs(yBot - yMid)).toFixed(1)}
+                      fill={fvg.color}
+                      fillOpacity="0.22"
+                      stroke={fvg.color}
+                      strokeOpacity="0.45"
+                      strokeWidth="0.8"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </g>
+                );
+              })}
+              {smcResult.mtfLevels.map((lvl) => {
+                if (lvl.price < minP || lvl.price > maxP) return null;
+                const x1 = Math.max(0, xForGlobalIdx(lvl.startIndex));
+                const y = yForPrice(lvl.price);
+                return (
+                  <line
+                    key={lvl.id}
+                    x1={x1.toFixed(1)}
+                    y1={y.toFixed(1)}
+                    x2={(plotW - 4).toFixed(1)}
+                    y2={y.toFixed(1)}
+                    stroke={lvl.color}
+                    strokeWidth="1.15"
+                    strokeOpacity="0.78"
+                    strokeDasharray={dashForSmcStyle(lvl.style)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+              {smcResult.trailingSwings.map((sw) => {
+                if (sw.price < minP || sw.price > maxP) return null;
+                const x1 = Math.max(0, xForGlobalIdx(sw.startIndex));
+                const y = yForPrice(sw.price);
+                return (
+                  <line
+                    key={`trail-${sw.kind}`}
+                    x1={x1.toFixed(1)}
+                    y1={y.toFixed(1)}
+                    x2={(plotW - 4).toFixed(1)}
+                    y2={y.toFixed(1)}
+                    stroke={sw.color}
+                    strokeWidth="1.2"
+                    strokeOpacity="0.82"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+              {smcResult.structures.map((st) => {
+                if (st.x2Index < visibleStart || st.price < minP || st.price > maxP) return null;
+                const x1 = Math.max(0, xForGlobalIdx(st.x1Index));
+                const x2 = Math.min(plotW, xForGlobalIdx(st.x2Index));
+                if (x2 <= x1) return null;
+                const y = yForPrice(st.price);
+                return (
+                  <line
+                    key={st.id}
+                    x1={x1.toFixed(1)}
+                    y1={y.toFixed(1)}
+                    x2={x2.toFixed(1)}
+                    y2={y.toFixed(1)}
+                    stroke={st.color}
+                    strokeWidth={st.internal ? '1.1' : '1.45'}
+                    strokeOpacity={st.internal ? '0.84' : '0.95'}
+                    strokeDasharray={dashForSmcStyle(st.lineStyle)}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+              {smcResult.equalHighsLows.map((eq) => {
+                if (eq.x2Index < visibleStart) return null;
+                if ((eq.y1 < minP && eq.y2 < minP) || (eq.y1 > maxP && eq.y2 > maxP)) return null;
+                const x1 = Math.max(0, xForGlobalIdx(eq.x1Index));
+                const x2 = Math.min(plotW, xForGlobalIdx(eq.x2Index));
+                if (x2 <= x1) return null;
+                return (
+                  <line
+                    key={eq.id}
+                    x1={x1.toFixed(1)}
+                    y1={yForPrice(eq.y1).toFixed(1)}
+                    x2={x2.toFixed(1)}
+                    y2={yForPrice(eq.y2).toFixed(1)}
+                    stroke={eq.color}
+                    strokeWidth="1.2"
+                    strokeDasharray="2 3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+            </g>
+          )}
+
           {indicators.volume && candles.map((c, idx) => {
             if (c.volume <= 0) return null;
             const cx = startOffset + (idx + 0.5) * slotW;
@@ -692,7 +1058,9 @@ export function OpenMarketChart({
             const yClose = yForPrice(c.close);
             const bodyTop = Math.min(yOpen, yClose);
             const bodyH = Math.max(1.8, Math.abs(yClose - yOpen));
-            const color = c.isBull ? '#c8ff3d' : '#ff5d45';
+            const smcCandleColor =
+              indicators.smc && smcConfig.showTrend ? smcResult?.candleColors[visibleStart + idx] ?? null : null;
+            const color = smcCandleColor ?? (c.isBull ? '#c8ff3d' : '#ff5d45');
             return (
               <g key={`k-${idx}`} data-candle={c.isBull ? 'bull' : 'bear'}>
                 <line

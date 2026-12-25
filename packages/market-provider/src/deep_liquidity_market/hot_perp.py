@@ -310,7 +310,7 @@ class HotParquetPerpMarketProvider:
 
     def _current_index(self, bars: tuple[_PerpBar, ...]) -> int:
         elapsed = max(0.0, self._monotonic_clock() - self._start_monotonic)
-        base_offset = 60 if len(bars) > 60 else 0
+        base_offset = 300 if len(bars) > 300 else (60 if len(bars) > 60 else 0)
         return (base_offset + int(elapsed * self._ticks_per_second)) % len(bars)
 
     def _window_bars(self, symbol: str, window: int = 24) -> tuple[_PerpBar, ...]:
