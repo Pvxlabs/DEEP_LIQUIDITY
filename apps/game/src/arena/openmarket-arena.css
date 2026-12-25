@@ -180,8 +180,14 @@
   font-weight: 800;
 }
 
-.om-legend-vol b.om-ma-val {
+.om-legend-vol b.om-ma-val,
+.om-legend-vol b.om-vwap-val {
   color: #ffd74a;
+}
+
+.om-legend-vol em {
+  font-style: normal;
+  font-weight: 800;
 }
 
 .om-heatmap-tag {

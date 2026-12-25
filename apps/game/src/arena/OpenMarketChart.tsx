@@ -99,6 +99,26 @@ export function OpenMarketChart({
     .join(' ');
   const latestVolMa = volMaPoints[volMaPoints.length - 1]?.avg ?? lastCandle.volume;
 
+  const vwapPoints = candles.map((_, idx) => {
+    const from = Math.max(0, idx - 59);
+    let pvSum = 0;
+    let vSum = 0;
+    for (let j = from; j <= idx; j++) {
+      const bar = candles[j];
+      const tp = (bar.high + bar.low + bar.close) / 3;
+      pvSum += tp * bar.volume;
+      vSum += bar.volume;
+    }
+    const vwap = vSum > 0 ? pvSum / vSum : candles[idx].close;
+    const cx = startOffset + (idx + 0.5) * slotW;
+    return { x: cx, y: yForPrice(vwap), vwap };
+  });
+  const vwapPath = vwapPoints
+    .map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+    .join(' ');
+  const latestVwap = vwapPoints[vwapPoints.length - 1]?.vwap ?? lastPrice;
+  const vwapDiffBps = latestVwap > 0 ? ((lastPrice - latestVwap) / latestVwap) * 10000 : 0;
+
   const tickCount = 10;
   const priceTicks = Array.from({ length: tickCount }, (_, i) => {
     const frac = i / (tickCount - 1);
@@ -211,6 +231,12 @@ export function OpenMarketChart({
           <div className="om-legend-vol">
             <span>VOL <b>{lastCandle.volume.toFixed(2)}</b></span>
             <span>MA <b className="om-ma-val">{latestVolMa.toFixed(2)}</b></span>
+            <span>
+              VWAP 60S <b className="om-vwap-val">${fmtPrice(latestVwap)}</b>{' '}
+              <em className={vwapDiffBps >= 0 ? 'om-up' : 'om-down'}>
+                {`${vwapDiffBps >= 0 ? '+' : ''}${vwapDiffBps.toFixed(1)}bp`}
+              </em>
+            </span>
             <span className="om-heatmap-tag">ORDERBOOK HEATMAP</span>
           </div>
         </div>
@@ -332,6 +358,18 @@ export function OpenMarketChart({
               stroke="#ffd74a"
               strokeWidth="1.35"
               strokeOpacity="0.88"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+
+          {vwapPath && (
+            <path
+              d={vwapPath}
+              fill="none"
+              stroke="#ffd74a"
+              strokeWidth="1.35"
+              strokeOpacity="0.72"
+              strokeDasharray="4 3"
               vectorEffect="non-scaling-stroke"
             />
           )}

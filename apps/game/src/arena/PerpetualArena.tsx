@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   ArenaApiClient,
@@ -291,6 +291,54 @@ export function PerpetualArena({
   }, [sendAction, startFreshRound, symbol]);
 
   const isRunning = round?.status === 'RUNNING';
+
+  const telemetry15s = useMemo(() => {
+    const history = round?.history ?? [];
+    const win = history.slice(-15);
+    if (win.length === 0) {
+      return {
+        delta15s: 0,
+        deltaLabel: 'BALANCED',
+        vol15sBps: 0,
+        volRegime: 'CALM' as 'CALM' | 'ACTIVE' | 'SPIKE',
+        volHint: '200x SNIPE',
+      };
+    }
+    let weightedFlow = 0;
+    let totalVol = 0;
+    let winHigh = -Infinity;
+    let winLow = Infinity;
+    for (const pt of win) {
+      const vol = Math.max(0.05, pt.volume ?? Math.abs(pt.flow) * 10);
+      weightedFlow += pt.flow * vol;
+      totalVol += vol;
+      const hi = pt.high ?? pt.price;
+      const lo = pt.low ?? pt.price;
+      if (hi > winHigh) winHigh = hi;
+      if (lo < winLow) winLow = lo;
+    }
+    const delta15s = totalVol > 0 ? weightedFlow / totalVol : (round?.flow ?? 0);
+    const deltaLabel = delta15s >= 0.12 ? 'BUY TREND' : delta15s <= -0.12 ? 'SELL TREND' : 'BALANCED';
+    const refPrice = round?.mark_price || win[win.length - 1].price;
+    const vol15sBps = refPrice > 0 && Number.isFinite(winHigh) && Number.isFinite(winLow)
+      ? ((winHigh - winLow) / refPrice) * 10000
+      : 0;
+    const activeLev = round?.effective_leverage ?? leverageChoice;
+    const liqDistBps = activeLev > 0 ? 10000 / activeLev : 100;
+    const volRegime: 'CALM' | 'ACTIVE' | 'SPIKE' =
+      vol15sBps >= 25 || vol15sBps >= liqDistBps * 0.35
+        ? 'SPIKE'
+        : vol15sBps >= 10
+          ? 'ACTIVE'
+          : 'CALM';
+    const volHint =
+      volRegime === 'SPIKE'
+        ? '50x / AEGIS'
+        : volRegime === 'ACTIVE'
+          ? '100x OPTIMAL'
+          : '200x SNIPE';
+    return { delta15s, deltaLabel, vol15sBps, volRegime, volHint };
+  }, [round?.history, round?.flow, round?.mark_price, round?.effective_leverage, leverageChoice]);
   const margin = round?.initial_margin ?? marginChoice;
   const winEquity = margin * 2;
   const equity = round?.equity ?? margin;
@@ -436,17 +484,13 @@ export function PerpetualArena({
                 <strong>{round ? `$${fmtPrice(round.mark_price)}` : '--'}</strong>
               </div>
               <div className="arena-mh-telemetry arena-mh-flow">
-                <span className="arena-mh-kicker">ORDER FLOW // 1S</span>
-                <strong className={(round?.flow ?? 0) >= 0 ? 'txt-up' : 'txt-down'}>
-                  {round ? `${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(1)}%` : '--'}
+                <span className="arena-mh-kicker">DELTA // 15S · 1S</span>
+                <strong className={telemetry15s.delta15s >= 0 ? 'txt-up' : 'txt-down'}>
+                  {round ? `${telemetry15s.delta15s >= 0 ? '+' : ''}${(telemetry15s.delta15s * 100).toFixed(1)}%` : '--'}
                 </strong>
-                <small className={(round?.flow ?? 0) >= 0.08 ? 'txt-up' : (round?.flow ?? 0) <= -0.08 ? 'txt-down' : ''}>
+                <small className={telemetry15s.delta15s >= 0.12 ? 'txt-up' : telemetry15s.delta15s <= -0.12 ? 'txt-down' : ''}>
                   {round
-                    ? round.flow >= 0.08
-                      ? 'BUY PRESSURE'
-                      : round.flow <= -0.08
-                        ? 'SELL PRESSURE'
-                        : 'BALANCED TAPE'
+                    ? `1S ${round.flow >= 0 ? '+' : ''}${(round.flow * 100).toFixed(0)}% · ${telemetry15s.deltaLabel}`
                     : 'BITGET PERP'}
                 </small>
               </div>
@@ -636,6 +680,19 @@ export function PerpetualArena({
                 <strong className="txt-up">
                   {round?.target_price ? `$${fmtPrice(round.target_price)}` : '--'}
                 </strong>
+              </div>
+            </div>
+            <div className={`control-vol-strip vol-${telemetry15s.volRegime.toLowerCase()}`}>
+              <div className="control-vol-left">
+                <span className="control-vol-kicker">VOL // 15S</span>
+                <strong>{round ? `${telemetry15s.vol15sBps.toFixed(1)} bps` : '--'}</strong>
+              </div>
+              <div className="control-vol-right">
+                <span className="control-vol-badge">
+                  <i className="control-vol-lamp" aria-hidden="true" />
+                  {telemetry15s.volRegime}
+                </span>
+                <small>{telemetry15s.volHint}</small>
               </div>
             </div>
           </section>

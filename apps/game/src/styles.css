@@ -1157,7 +1157,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-market-header .arena-mh-telemetry {
-  min-width: 140px;
+  min-width: 158px;
   padding: 8px 14px;
   background: #0a0e10;
   border-right: 0;
@@ -2154,4 +2154,80 @@ body,
     opacity: 0;
     transform: translate(-50%, -230%) scale(0.95);
   }
+}
+
+/* 15s Volatility Regime Lamp inside RISK TELEMETRY */
+.control-vol-strip {
+  margin-top: 7px;
+  padding: 7px 9px;
+  background: #0a0e10;
+  border: 1px solid #323b3f;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.control-vol-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.control-vol-kicker {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #899194;
+}
+
+.control-vol-left strong {
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #e9e7de;
+}
+
+.control-vol-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.control-vol-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+}
+
+.control-vol-lamp {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+
+.control-vol-right small {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #899194;
+}
+
+.control-vol-strip.vol-calm .control-vol-badge {
+  color: #c8ff3d;
+}
+
+.control-vol-strip.vol-active .control-vol-badge {
+  color: #ffd74a;
+}
+
+.control-vol-strip.vol-spike .control-vol-badge {
+  color: #ff5d45;
 }
