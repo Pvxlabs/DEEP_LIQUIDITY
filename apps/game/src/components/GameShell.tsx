@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import type { ActionIntent } from '../engine/action-intent.ts';
 import { AnimationLayer } from '../animation/AnimationLayer.tsx';
 import type { AnimationEffect } from '../animation/types.ts';
@@ -9,6 +11,7 @@ import type { GameRoute } from '../routes/game-route.ts';
 import { EMPTY_SERVER_PRESENTATION } from '../state/presentation-state.ts';
 import type { GamePresentationState } from '../state/presentation-state.ts';
 import type { GameViewState } from '../state/view-state.ts';
+import { SystemErrorModal } from './SystemErrorModal.tsx';
 
 export interface GameShellProps {
   readonly route: GameRoute;
@@ -17,6 +20,7 @@ export interface GameShellProps {
   readonly onActionIntent?: (intent: ActionIntent) => void;
   readonly animationEffects?: readonly AnimationEffect[];
   readonly transportNotice?: string;
+  readonly onErrorReset?: () => void;
 }
 
 export function GameShell({
@@ -26,8 +30,17 @@ export function GameShell({
   onActionIntent,
   animationEffects = [],
   transportNotice,
+  onErrorReset,
 }: GameShellProps) {
   const gameState = viewState.kind === 'ready' ? viewState.gameState : null;
+  const errorMessage = viewState.kind === 'error' ? viewState.message : null;
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (errorMessage === null) {
+      setDismissedError(null);
+    }
+  }, [errorMessage]);
 
   return (
     <main className="game-shell" data-testid="game-shell">
@@ -45,7 +58,6 @@ export function GameShell({
         <span className="rail-status">{transportNotice ?? 'SERVER STATE ONLY'}</span>
       </header>
       <TacticalAssist projection={presentation.tacticalAssist} />
-      {viewState.kind === 'error' && <p className="transport-error">{viewState.message}</p>}
       <div className="session-strip">
         <span>{route.kind === 'session' ? `SESSION ${route.sessionId}` : 'NO ACTIVE SESSION'}</span>
         <span>{gameState?.status ?? 'AWAITING GAME SESSION'}</span>
@@ -66,6 +78,19 @@ export function GameShell({
         />
       </div>
       <ScoreDisplay projection={presentation.score} />
+      {errorMessage !== null && dismissedError !== errorMessage && (
+        <SystemErrorModal
+          error={errorMessage}
+          onDismiss={() => setDismissedError(errorMessage)}
+          onReset={() => {
+            if (onErrorReset) {
+              onErrorReset();
+            } else {
+              window.location.reload();
+            }
+          }}
+        />
+      )}
     </main>
   );
 }

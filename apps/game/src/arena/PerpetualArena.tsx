@@ -16,6 +16,10 @@ import {
   type SettingsTab,
 } from './SettingsModal.tsx';
 import { TopbarMenu } from './TopbarMenu.tsx';
+import {
+  SystemErrorModal,
+  type SystemErrorInfo,
+} from '../components/SystemErrorModal.tsx';
 import { arenaSfx } from './arena-sfx.ts';
 import { computeFireControl } from './fire-control.ts';
 import { OpenMarketChart } from './OpenMarketChart.tsx';
@@ -158,7 +162,7 @@ export function PerpetualArena({
   const [marginChoice, setMarginChoice] = useState<1 | 5 | 10>(10);
   const [leverageChoice, setLeverageChoice] = useState<50 | 100 | 200>(100);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
+  const [arenaError, setArenaError] = useState<SystemErrorInfo | null>(null);
   const [sfxMuted, setSfxMuted] = useState<boolean>(() => arenaSfx.isMuted());
   const [agentPolicy, setAgentPolicy] = useState<ArenaAgentPolicy | null>(null);
   const [agentTriggers, setAgentTriggers] = useState<ArenaConditionalTriggers | null>(null);
@@ -168,6 +172,7 @@ export function PerpetualArena({
   const [chartTimeframe, setChartTimeframe] = useState<'1s' | '1m'>('1s');
   const [minuteCandles, setMinuteCandles] = useState<readonly ArenaCandle[]>([]);
   const [minuteLoading, setMinuteLoading] = useState(false);
+  const [candleReloadNonce, setCandleReloadNonce] = useState(0);
   const [targetMode, setTargetMode] = useState<SnipeTargetMode>('QUICK');
   const [autoBeEnabled, setAutoBeEnabled] = useState(true);
   const autoBeStateRef = useRef<{ key: string; armed: boolean }>({ key: '', armed: false });
@@ -255,11 +260,12 @@ export function PerpetualArena({
 
   const handleApiError = useCallback(
     (err: unknown) => {
-      if (err instanceof ArenaApiError && err.status === 401) {
+      const status = err instanceof ArenaApiError ? err.status : null;
+      const message = err instanceof Error ? err.message : 'Market connection error.';
+      setArenaError({ message, status });
+      if (status === 401) {
         onUnauthorized();
-        return;
       }
-      setErrorText(err instanceof Error ? err.message : 'Market connection error.');
     },
     [onUnauthorized],
   );
@@ -275,13 +281,14 @@ export function PerpetualArena({
         return;
       }
       setBusyAction('START');
-      setErrorText(null);
+      setArenaError(null);
       try {
         const created = await client.startRound(targetSymbol, accessToken, {
           initialMargin: targetMargin,
           baseLeverage: targetLeverage,
         });
         setRound(created);
+        setArenaError(null);
       } catch (err) {
         handleApiError(err);
       } finally {
@@ -313,6 +320,7 @@ export function PerpetualArena({
         .getActiveRound(accessToken, false)
         .then((res) => {
           if (cancelled) return;
+          setArenaError(null);
           setAgentPolicy(res.policy);
           if (res.triggers) setAgentTriggers(res.triggers);
           if (res.round && res.round.symbol === symbol && res.round.status === 'RUNNING') {
@@ -354,6 +362,7 @@ export function PerpetualArena({
           .getActiveRound(accessToken, false)
           .then((res) => {
             if (cancelled) return;
+            setArenaError(null);
             setAgentPolicy(res.policy);
           if (res.triggers) setAgentTriggers(res.triggers);
             const next = res.round;
@@ -400,6 +409,7 @@ export function PerpetualArena({
           .then((next) => {
             if (!cancelled) {
               setRound(next);
+              setArenaError(null);
             }
           })
           .catch((err: unknown) => {
@@ -495,10 +505,11 @@ export function PerpetualArena({
         arenaSfx.playSkill(action);
       }
       setBusyAction(action);
-      setErrorText(null);
+      setArenaError(null);
       try {
         const updated = await client.submitAction(active.round_id, action, accessToken);
         setRound(updated);
+        setArenaError(null);
       } catch (err) {
         handleApiError(err);
       } finally {
@@ -555,7 +566,7 @@ export function PerpetualArena({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [accessToken, chartTimeframe, client, handleApiError, symbol]);
+  }, [accessToken, candleReloadNonce, chartTimeframe, client, handleApiError, symbol]);
 
   // Merge live 1s latest tick into latest 1M candle so chart stays realtime
   const mergedMinuteCandles = useMemo(() => {
@@ -660,7 +671,7 @@ export function PerpetualArena({
   // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (settingsTab !== null) {
+      if (settingsTab !== null || arenaError !== null) {
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -700,7 +711,7 @@ export function PerpetualArena({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sendAction, settingsTab, startFreshRound, symbol]);
+  }, [arenaError, sendAction, settingsTab, startFreshRound, symbol]);
 
   const isRunning = round?.status === 'RUNNING';
 
@@ -773,6 +784,43 @@ export function PerpetualArena({
     }
   };
 
+  const handleErrorReset = useCallback(() => {
+    setArenaError(null);
+    setBusyAction(null);
+    setMarketModalOpen(false);
+    setMinuteLoading(false);
+    autoBeStateRef.current = { key: '', armed: false };
+    autoCloseInFlightRef.current = false;
+    setCandleReloadNonce((n) => n + 1);
+    if (!accessToken) {
+      return;
+    }
+    void (async () => {
+      try {
+        if (typeof client.getActiveRound === 'function') {
+          const res = await client.getActiveRound(accessToken, false);
+          setAgentPolicy(res.policy);
+          if (res.triggers) setAgentTriggers(res.triggers);
+          if (res.round && res.round.symbol === symbol && res.round.status === 'RUNNING') {
+            setRound(res.round);
+            setArenaError(null);
+            return;
+          }
+        }
+        const current = roundRef.current;
+        if (current && current.symbol === symbol && typeof client.getRound === 'function') {
+          const refreshed = await client.getRound(current.round_id, accessToken);
+          setRound(refreshed);
+          setArenaError(null);
+          return;
+        }
+        await startFreshRound(symbol, marginChoice, leverageChoice);
+      } catch (err) {
+        handleApiError(err);
+      }
+    })();
+  }, [accessToken, client, handleApiError, leverageChoice, marginChoice, startFreshRound, symbol]);
+
   useEffect(() => {
     if (!marketModalOpen) return;
     void loadMarkets();
@@ -832,8 +880,6 @@ export function PerpetualArena({
           />
         </div>
       </header>
-
-      {errorText && <p className="transport-error">{errorText}</p>}
 
       <div className="arena-workspace">
         <section className="arena-left">
@@ -1523,6 +1569,14 @@ export function PerpetualArena({
           onOpenLogin={onOpenLogin}
           onLogout={onLogout}
           onClose={() => setSettingsTab(null)}
+        />
+      )}
+
+      {arenaError !== null && (
+        <SystemErrorModal
+          error={arenaError}
+          onReset={handleErrorReset}
+          onDismiss={() => setArenaError(null)}
         />
       )}
     </main>
