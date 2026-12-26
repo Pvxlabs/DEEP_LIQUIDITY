@@ -28,6 +28,7 @@ export interface PerpetualArenaProps {
   readonly accessToken: string | null;
   readonly userEmail?: string | null;
   readonly symbol: string;
+  readonly onSelectSymbol?: (nextSymbol: string) => void;
   readonly onUnauthorized: () => void;
   readonly onOpenLogin?: () => void;
   readonly onLogout?: () => void;
@@ -124,6 +125,7 @@ export function PerpetualArena({
   accessToken,
   userEmail,
   symbol,
+  onSelectSymbol,
   onUnauthorized,
   onOpenLogin,
   onLogout,
@@ -559,12 +561,40 @@ export function PerpetualArena({
     }
   };
 
+  const ARENA_SYMBOLS = ['ETH-USDT', 'SOL-USDT', 'SUI-USDT', 'HYPE-USDT'] as const;
+  const handleSelectSymbol = (nextSym: string) => {
+    if (nextSym === symbol || (isRunning && side !== 'FLAT')) return;
+    onSelectSymbol?.(nextSym);
+    if (accessToken) {
+      void startFreshRound(nextSym, marginChoice, leverageChoice);
+    }
+  };
+
   return (
     <main className="arena-shell" data-testid="perpetual-arena">
       <header className="arena-topbar">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
           <span>SNIPED</span>
+        </div>
+        <div className="arena-symbol-switcher" role="group" aria-label="Trading Pair">
+          {ARENA_SYMBOLS.map((sym) => {
+            const short = sym.replace('-USDT', '');
+            const active = symbol === sym;
+            const locked = isRunning && side !== 'FLAT';
+            return (
+              <button
+                key={sym}
+                type="button"
+                className={`arena-sym-pill${active ? ' is-active' : ''}`}
+                disabled={locked && !active}
+                title={locked && !active ? 'Close active position to switch pair' : `Switch to ${sym}`}
+                onClick={() => handleSelectSymbol(sym)}
+              >
+                {short}
+              </button>
+            );
+          })}
         </div>
         <div className="arena-topbar-right">
           <TopbarMenu

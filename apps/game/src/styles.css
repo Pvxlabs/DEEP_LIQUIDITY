@@ -2950,3 +2950,60 @@ body,
     font-size: 10px;
   }
 }
+
+
+/* Topbar Multi-Symbol Arena Switcher (ETH / SOL / SUI / HYPE) */
+.arena-symbol-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  background: rgba(13, 17, 19, 0.92);
+  border: 1px solid #323b3f;
+  margin-left: 12px;
+}
+
+.arena-sym-pill {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #899194;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 4px 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 100ms ease, background 100ms ease, border-color 100ms ease;
+}
+
+.arena-sym-pill:hover:not(:disabled) {
+  color: #e9e7de;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.arena-sym-pill.is-active {
+  background: #c8ff3d;
+  color: #090d0f;
+  border-color: #c8ff3d;
+}
+
+.arena-sym-pill:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  .arena-symbol-switcher {
+    margin-left: auto;
+    margin-right: 4px;
+    gap: 2px;
+  }
+  .arena-sym-pill {
+    font-size: 10px;
+    padding: 4px 6px;
+    min-height: 28px;
+  }
+}

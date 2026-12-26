@@ -84,7 +84,7 @@ export function AuthenticatedApp() {
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [symbol] = useState<string>('ETH-USDT');
+  const [symbol, setSymbol] = useState<string>('ETH-USDT');
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -208,6 +208,7 @@ export function AuthenticatedApp() {
         accessToken={accessToken}
         userEmail={userEmail}
         symbol={symbol}
+        onSelectSymbol={setSymbol}
         onUnauthorized={handleUnauthorized}
         onOpenLogin={handleOpenLogin}
         onLogout={handleLogout}
