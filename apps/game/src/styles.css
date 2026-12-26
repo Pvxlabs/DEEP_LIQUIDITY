@@ -1263,7 +1263,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   letter-spacing: 0.06em;
   padding: 0.12rem 0.42rem;
   border-radius: 2px;
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   pointer-events: none;
   z-index: 6;
 }
@@ -1274,7 +1274,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-level-tag.tag-entry {
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   border: 1px solid rgba(233, 231, 222, 0.55);
   color: rgba(233, 231, 222, 0.9);
   font-size: 0.74rem;
@@ -1289,14 +1289,14 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-level-tag.tag-entry.is-long {
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   border-color: rgba(200, 255, 61, 0.58);
   color: rgba(200, 255, 61, 0.9);
   box-shadow: none;
 }
 
 .arena-level-tag.tag-entry.is-short {
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   border-color: rgba(255, 93, 69, 0.58);
   color: rgba(255, 93, 69, 0.9);
   box-shadow: none;
@@ -3471,25 +3471,25 @@ body,
 
 /* === Breakeven + Snipe Target Chart Levels === */
 .arena-level-tag.tag-be {
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   border: 1px solid rgba(255, 215, 74, 0.52);
   color: rgba(255, 215, 74, 0.92);
 }
 
 .arena-level-tag.tag-be.is-profit {
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   border-color: rgba(40, 255, 138, 0.72);
   color: #28ff8a;
 }
 
 .arena-level-tag.tag-snipe-tp {
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   border: 1px solid rgba(56, 189, 248, 0.55);
   color: #7dd3fc;
 }
 
 .arena-level-tag.tag-snipe-sl {
-  background: #0b1013;
+  background: rgba(11, 16, 19, 0.72);
   border: 1px solid rgba(255, 179, 71, 0.55);
   color: #ffc078;
 }

@@ -32,6 +32,17 @@ import {
   type CustomIndicatorSpec,
 } from './custom-indicators.ts';
 
+const LEVEL_TAG_LEFT_X = 10;
+const LEVEL_TAG_EDGE_GAP = 4;
+
+/** Conservative width estimate in SVG plot units so dashed level lines stop outside the tag box. */
+function estimateLevelTagWidth(text: string, variant: 'entry' | 'default' = 'default'): number {
+  const fontSizePx = variant === 'entry' ? 11.84 : 9.92;
+  const horizontalPaddingPx = variant === 'entry' ? 19.92 : 15.44;
+  const letterSpacingPx = fontSizePx * (variant === 'entry' ? 0.05 : 0.06);
+  return Math.ceil(text.length * (fontSizePx * 0.68 + letterSpacingPx) + horizontalPaddingPx);
+}
+
 function fmtNotionalUsd(usd: number): string {
   const abs = Math.max(0, usd);
   if (abs >= 1_000_000) return `${(abs / 1_000_000).toFixed(2)}M`;
@@ -978,6 +989,42 @@ export function OpenMarketChart({
       : null;
   const beTagOffsetRight =
     entryY !== null && breakevenY !== null && Math.abs(breakevenY - entryY) < 20;
+
+  const entryTagText =
+    entryY !== null && round.entry_price !== null
+      ? isAvgCost
+        ? `${sidePrefix}AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
+        : `${sidePrefix}ENTRY $${fmtPrice(round.entry_price)}`
+      : null;
+  const breakevenTagText =
+    breakevenY !== null && breakevenPrice !== null
+      ? breakevenInProfit
+        ? `BE ✓ $${fmtPrice(breakevenPrice)}`
+        : `BE $${fmtPrice(breakevenPrice)}`
+      : null;
+  const snipeTpTagText =
+    snipeTargetTpY !== null && snipeTarget?.tpPrice != null
+      ? `${snipeTarget.mode} TP ${snipeTarget.tpRoePct !== null ? `+${snipeTarget.tpRoePct}% ` : ''}${fmtPrice(snipeTarget.tpPrice)}`
+      : null;
+  const snipeSlTagText =
+    snipeTargetSlY !== null && snipeTarget?.slPrice != null
+      ? `${snipeTarget.mode} SL ${snipeTarget.slRoePct !== null ? `${snipeTarget.slRoePct}% ` : ''}${fmtPrice(snipeTarget.slPrice)}`
+      : null;
+
+  const entryTagWidth = entryTagText !== null ? estimateLevelTagWidth(entryTagText, 'entry') : 0;
+  const breakevenTagWidth = breakevenTagText !== null ? estimateLevelTagWidth(breakevenTagText) : 0;
+  const snipeTpTagWidth = snipeTpTagText !== null ? estimateLevelTagWidth(snipeTpTagText) : 0;
+  const snipeSlTagWidth = snipeSlTagText !== null ? estimateLevelTagWidth(snipeSlTagText) : 0;
+
+  const entryLineX1 = Math.min(plotW, LEVEL_TAG_LEFT_X + entryTagWidth + LEVEL_TAG_EDGE_GAP);
+  const breakevenLineX1 = beTagOffsetRight
+    ? 0
+    : Math.min(plotW, LEVEL_TAG_LEFT_X + breakevenTagWidth + LEVEL_TAG_EDGE_GAP);
+  const breakevenLineX2 = beTagOffsetRight
+    ? Math.max(0, plotW - LEVEL_TAG_LEFT_X - breakevenTagWidth - LEVEL_TAG_EDGE_GAP)
+    : plotW;
+  const snipeTpLineX1 = Math.min(plotW, LEVEL_TAG_LEFT_X + snipeTpTagWidth + LEVEL_TAG_EDGE_GAP);
+  const snipeSlLineX1 = Math.min(plotW, LEVEL_TAG_LEFT_X + snipeSlTagWidth + LEVEL_TAG_EDGE_GAP);
 
   const timeTicks = [0.08, 0.29, 0.5, 0.71, 0.92].map((f) => {
     const gIdx = Math.max(
@@ -2439,11 +2486,12 @@ export function OpenMarketChart({
             </g>
           )}
 
-          {entryY !== null && (
+          {entryY !== null && entryLineX1 < plotW && (
             <g className="arena-cost-line-group">
               <line
                 className="arena-cost-line-core"
-                x1={0}
+                data-testid="arena-entry-line"
+                x1={entryLineX1.toFixed(1)}
                 y1={entryY}
                 x2={plotW}
                 y2={entryY}
@@ -2455,14 +2503,14 @@ export function OpenMarketChart({
               />
             </g>
           )}
-          {breakevenY !== null && (
+          {breakevenY !== null && breakevenLineX2 > breakevenLineX1 && (
             <g className="arena-breakeven-line-group">
               <line
                 className={`arena-breakeven-line${breakevenInProfit ? ' is-profit' : ''}`}
                 data-testid="arena-breakeven-line"
-                x1={0}
+                x1={breakevenLineX1.toFixed(1)}
                 y1={breakevenY}
-                x2={plotW}
+                x2={breakevenLineX2.toFixed(1)}
                 y2={breakevenY}
                 stroke={breakevenInProfit ? '#28ff8a' : '#ffd74a'}
                 strokeWidth="1.6"
@@ -2472,11 +2520,11 @@ export function OpenMarketChart({
               />
             </g>
           )}
-          {snipeTargetTpY !== null && (
+          {snipeTargetTpY !== null && snipeTpLineX1 < plotW && (
             <line
               className="arena-snipe-target-line is-tp"
               data-testid="arena-snipe-tp-line"
-              x1={0}
+              x1={snipeTpLineX1.toFixed(1)}
               y1={snipeTargetTpY}
               x2={plotW}
               y2={snipeTargetTpY}
@@ -2487,11 +2535,11 @@ export function OpenMarketChart({
               vectorEffect="non-scaling-stroke"
             />
           )}
-          {snipeTargetSlY !== null && (
+          {snipeTargetSlY !== null && snipeSlLineX1 < plotW && (
             <line
               className="arena-snipe-target-line is-sl"
               data-testid="arena-snipe-sl-line"
-              x1={0}
+              x1={snipeSlLineX1.toFixed(1)}
               y1={snipeTargetSlY}
               x2={plotW}
               y2={snipeTargetSlY}
@@ -2577,43 +2625,56 @@ export function OpenMarketChart({
 
         {/* Level tags render after the main SVG so they stay strictly above every dashed level line. */}
         <div className="arena-level-tags-layer" data-testid="arena-level-tags-layer">
-          {entryY !== null && round.entry_price !== null && (
+          {entryTagText !== null && entryY !== null && (
             <span
               key={`cost-${round.position_stacks ?? 1}`}
               className={`arena-level-tag tag-entry${isLongPos ? ' is-long' : isShortPos ? ' is-short' : ''}${isAvgCost ? ' tag-cost' : ''}`}
               data-testid="arena-entry-tag"
+              data-label-align="left"
+              data-label-x={LEVEL_TAG_LEFT_X.toFixed(1)}
+              data-label-width={entryTagWidth.toFixed(1)}
               style={{ top: yPct(entryY) }}
             >
-              {isAvgCost
-                ? `${sidePrefix}AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
-                : `${sidePrefix}ENTRY $${fmtPrice(round.entry_price)}`}
+              {entryTagText}
             </span>
           )}
-          {breakevenY !== null && breakevenPrice !== null && (
+          {breakevenTagText !== null && breakevenY !== null && (
             <span
               className={`arena-level-tag tag-be${breakevenInProfit ? ' is-profit' : ''}${beTagOffsetRight ? ' is-offset-right' : ''}`}
               data-testid="arena-breakeven-tag"
+              data-label-align={beTagOffsetRight ? 'right' : 'left'}
+              data-label-x={(beTagOffsetRight
+                ? plotW - LEVEL_TAG_LEFT_X - breakevenTagWidth
+                : LEVEL_TAG_LEFT_X
+              ).toFixed(1)}
+              data-label-width={breakevenTagWidth.toFixed(1)}
               style={{ top: yPct(breakevenY) }}
             >
-              {breakevenInProfit ? `BE ✓ $${fmtPrice(breakevenPrice)}` : `BE $${fmtPrice(breakevenPrice)}`}
+              {breakevenTagText}
             </span>
           )}
-          {snipeTargetTpY !== null && snipeTarget?.tpPrice != null && (
+          {snipeTpTagText !== null && snipeTargetTpY !== null && (
             <span
               className="arena-level-tag tag-snipe-tp"
               data-testid="arena-snipe-tp-tag"
+              data-label-align="left"
+              data-label-x={LEVEL_TAG_LEFT_X.toFixed(1)}
+              data-label-width={snipeTpTagWidth.toFixed(1)}
               style={{ top: yPct(snipeTargetTpY) }}
             >
-              {snipeTarget.mode} TP {snipeTarget.tpRoePct !== null ? `+${snipeTarget.tpRoePct}% ` : ''}${fmtPrice(snipeTarget.tpPrice)}
+              {snipeTpTagText}
             </span>
           )}
-          {snipeTargetSlY !== null && snipeTarget?.slPrice != null && (
+          {snipeSlTagText !== null && snipeTargetSlY !== null && (
             <span
               className="arena-level-tag tag-snipe-sl"
               data-testid="arena-snipe-sl-tag"
+              data-label-align="left"
+              data-label-x={LEVEL_TAG_LEFT_X.toFixed(1)}
+              data-label-width={snipeSlTagWidth.toFixed(1)}
               style={{ top: yPct(snipeTargetSlY) }}
             >
-              {snipeTarget.mode} SL {snipeTarget.slRoePct !== null ? `${snipeTarget.slRoePct}% ` : ''}${fmtPrice(snipeTarget.slPrice)}
+              {snipeSlTagText}
             </span>
           )}
         </div>

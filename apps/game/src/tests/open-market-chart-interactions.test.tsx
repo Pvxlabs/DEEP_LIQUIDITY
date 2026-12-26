@@ -211,7 +211,7 @@ describe('OpenMarketChart interactions', () => {
     expect(tpLiqLines).toHaveLength(0);
   });
 
-  it('stacks opaque level tags above the main SVG and offsets BE away from ENTRY when close', () => {
+  it('keeps translucent level tags above SVG and stops dashed lines outside tag rects', () => {
     const base = makeSnapshot(60);
     const history = Array.from({ length: 60 }, (_, idx) => {
       const price = 2500 + Math.sin(idx / 5) * 20;
@@ -266,6 +266,34 @@ describe('OpenMarketChart interactions', () => {
 
     expect(screen.getByTestId('arena-breakeven-tag')).toHaveClass('is-offset-right');
 
+    const lineXRange = (testId: string) => {
+      const line = screen.getByTestId(testId);
+      return [Number(line.getAttribute('x1')), Number(line.getAttribute('x2'))] as const;
+    };
+    const tagBounds = (testId: string) => {
+      const tag = screen.getByTestId(testId);
+      const x = Number(tag.getAttribute('data-label-x'));
+      const width = Number(tag.getAttribute('data-label-width'));
+      return { left: x, right: x + width };
+    };
+    const tagGap = 4;
+    for (const [tagId, lineId] of [
+      ['arena-entry-tag', 'arena-entry-line'],
+      ['arena-snipe-tp-tag', 'arena-snipe-tp-line'],
+      ['arena-snipe-sl-tag', 'arena-snipe-sl-line'],
+    ] as const) {
+      const bounds = tagBounds(tagId);
+      const [x1, x2] = lineXRange(lineId);
+      expect(x1).toBeGreaterThanOrEqual(bounds.right + tagGap - 0.05);
+      expect(x1).toBeLessThan(x2);
+      expect(x2).toBe(900);
+    }
+    const beBounds = tagBounds('arena-breakeven-tag');
+    const [beX1, beX2] = lineXRange('arena-breakeven-line');
+    expect(beX1).toBe(0);
+    expect(beX2).toBeLessThanOrEqual(beBounds.left - tagGap + 0.05);
+    expect(beX2).toBeGreaterThan(beX1);
+
     const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
     expect(css).toContain('.arena-level-tags-layer');
     expect(css).toContain('.arena-level-tag.is-offset-right');
@@ -276,7 +304,7 @@ describe('OpenMarketChart interactions', () => {
     for (const body of tagRuleBodies) {
       const bg = /background:\s*([^;]+);/.exec(body)?.[1]?.trim();
       if (bg) {
-        expect(bg).toBe('#0b1013');
+        expect(bg).toBe('rgba(11, 16, 19, 0.72)');
       }
     }
   });
