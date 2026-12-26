@@ -109,6 +109,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
         self._sequence_by_symbol: dict[str, int] = {}
         self._state_engine = MarketStateEngine()
         self._latest_market_state: dict[str, MarketState] = {}
+        self._latest_market_state_seq: dict[str, int] = {}
         # Per-symbol 1-second candle buckets: sec_epoch -> [open, high, low, close, buy_vol, sell_vol]
         self._candle_buckets: dict[str, dict[int, list[float]]] = {}
         # Real BBO state from books1/ticker: normalized -> (mono, bid, ask, bid_qty, ask_qty)
@@ -156,7 +157,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                 pass
             self._task = None
 
-    def ingest_ws_message(self, raw_message: str | dict[str, Any]) -> MarketState | None:
+    def ingest_ws_message(self, raw_message: str | dict[str, Any], *, classify_state: bool = True) -> MarketState | None:
         """Parse one Bitget V2 public ticker or trade push frame and update live caches."""
 
         if isinstance(raw_message, str):
@@ -200,7 +201,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
             inst_id = str(row.get("instId") or arg.get("instId") or "").strip().upper()
             if not inst_id:
                 continue
-            state = self._record_ticker_row(inst_id, row)
+            state = self._record_ticker_row(inst_id, row, classify_state=classify_state)
             if state is not None:
                 last_state = state
         return last_state
@@ -648,18 +649,41 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                 pass
         return super().get_flow(symbol)
 
+    def _classify_latest_state(self, normalized: str) -> MarketState | None:
+        tail_len = max(self._state_engine.config.window_size + 2, 12)
+        with self._lock:
+            seq = self._sequence_by_symbol.get(normalized, 0)
+            cached = self._latest_market_state.get(normalized)
+            cached_seq = self._latest_market_state_seq.get(normalized, 0)
+            if cached is not None and cached_seq == seq:
+                return cached
+            history = self._event_history.get(normalized)
+            if not history:
+                return cached
+            snapshot = tuple(history)[-tail_len:]
+        try:
+            state_events = self._state_engine.classify(snapshot)
+        except Exception:
+            logger.debug("MarketStateEngine evaluation skipped for %s", normalized, exc_info=True)
+            return cached
+        if not state_events:
+            return cached
+        classified = state_events[-1].state
+        with self._lock:
+            self._latest_market_state[normalized] = classified
+            self._latest_market_state_seq[normalized] = seq
+        return classified
+
     def get_market_state(self, symbol: str) -> MarketState | None:
         """Return the latest classified MarketState for symbol (triggering REST seed if cold)."""
 
         normalized = _normalize_symbol(symbol)
         self.ensure_subscribed(normalized)
-        with self._lock:
-            state = self._latest_market_state.get(normalized)
+        state = self._classify_latest_state(normalized)
         if state is not None:
             return state
         self.get_ticker(normalized)
-        with self._lock:
-            return self._latest_market_state.get(normalized)
+        return self._classify_latest_state(normalized)
 
     def _get_fresh_ws_row(self, bitget_symbol: str) -> dict[str, Any] | None:
         with self._lock:
@@ -670,7 +694,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
             return None
         return entry[1]
 
-    def _record_ticker_row(self, bitget_symbol: str, row: dict[str, Any]) -> MarketState | None:
+    def _record_ticker_row(self, bitget_symbol: str, row: dict[str, Any], *, classify_state: bool = True) -> MarketState | None:
         with self._lock:
             normalized = self._subscribed_map.get(bitget_symbol, bitget_symbol)
             self._ws_rows[bitget_symbol] = (time.monotonic(), row)
@@ -702,9 +726,14 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                 )
         except (KeyError, TypeError, ValueError):
             return None
-        return self._record_ticker_from_model(ticker)
+        return self._record_ticker_from_model(ticker, classify_state=classify_state)
 
-    def _record_ticker_from_model(self, ticker: Ticker) -> MarketState | None:
+    def _record_ticker_from_model(
+        self,
+        ticker: Ticker,
+        *,
+        classify_state: bool = True,
+    ) -> MarketState | None:
         normalized = ticker.symbol
         with self._lock:
             seq = self._sequence_by_symbol.get(normalized, 0) + 1
@@ -723,18 +752,9 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
             if history and event.timestamp < history[-1].timestamp:
                 event = event.model_copy(update={"timestamp": history[-1].timestamp})
             history.append(event)
-            snapshot = tuple(history)
-        try:
-            state_events = self._state_engine.classify(snapshot)
-        except Exception:
-            logger.debug("MarketStateEngine evaluation skipped for %s", normalized, exc_info=True)
+        if not classify_state:
             return None
-        if not state_events:
-            return None
-        classified = state_events[-1].state
-        with self._lock:
-            self._latest_market_state[normalized] = classified
-        return classified
+        return self._classify_latest_state(normalized)
 
     async def _run_ws_loop(self) -> None:
         assert self._stop_event is not None
@@ -752,6 +772,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                     if symbols:
                         await self._send_subscribe(ws, symbols)
                     last_ping = time.monotonic()
+                    frames_since_yield = 0
 
                     while not self._stop_event.is_set():
                         if self._pending_subscribes is not None:
@@ -770,7 +791,11 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                         except TimeoutError:
                             continue
                         if isinstance(raw, str):
-                            self.ingest_ws_message(raw)
+                            self.ingest_ws_message(raw, classify_state=False)
+                        frames_since_yield += 1
+                        if frames_since_yield >= 16:
+                            frames_since_yield = 0
+                            await asyncio.sleep(0)
             except asyncio.CancelledError:
                 raise
             except Exception:
