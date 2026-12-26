@@ -38,6 +38,10 @@ class Bar:
     volume: float
     flow: float
     timestamp: str
+    bid: float | None = None
+    ask: float | None = None
+    bid_qty: float | None = None
+    ask_qty: float | None = None
 
 
 @dataclass(frozen=True)
@@ -313,6 +317,10 @@ class SnipedAgentClient:
                 volume=float(b.get("volume", 0.0)),
                 flow=float(b.get("flow", 0.0)),
                 timestamp=str(b.get("timestamp", "")),
+                    bid=float(b["bid"]) if b.get("bid") is not None else None,
+                    ask=float(b["ask"]) if b.get("ask") is not None else None,
+                    bid_qty=float(b["bid_qty"]) if b.get("bid_qty") is not None else None,
+                    ask_qty=float(b["ask_qty"]) if b.get("ask_qty") is not None else None,
             )
             for b in raw_bars
         ]

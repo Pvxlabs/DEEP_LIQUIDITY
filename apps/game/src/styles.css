@@ -2961,7 +2961,11 @@ body,
   background: rgba(13, 17, 19, 0.92);
   border: 1px solid #323b3f;
   margin-left: 12px;
+  max-width: calc(100vw - 240px);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.arena-symbol-switcher::-webkit-scrollbar { display: none; }
 
 .arena-sym-pill {
   appearance: none;

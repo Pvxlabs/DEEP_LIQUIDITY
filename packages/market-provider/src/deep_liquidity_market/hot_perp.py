@@ -52,6 +52,10 @@ class _PerpBar:
     sell_vol: Decimal
     total_vol: Decimal
     side: TradeSide
+    bid: float | None = None
+    ask: float | None = None
+    bid_qty: float | None = None
+    ask_qty: float | None = None
 
 
 def _normalize_symbol(symbol: str) -> str:
@@ -312,7 +316,49 @@ class HotParquetPerpMarketProvider:
             segments.append(current_seg)
 
         best_seg = max(segments, key=len) if segments else []
-        result = tuple(best_seg[: self._max_bars])
+        trimmed = best_seg[: self._max_bars]
+        bbo_map: dict[int, tuple[float, float, float, float]] = {}
+        if trimmed and parquet_paths:
+            bbo_dir = self._root / f"venue={self._venue}" / "market=perp" / "stream=bbo" / f"symbol={_base_asset(normalized)}" / parquet_paths[0].parent.name
+            if bbo_dir.is_dir():
+                try:
+                    import pyarrow.parquet as _pq
+                    t_min = trimmed[0].ts_ns
+                    t_max = trimmed[-1].ts_ns + bucket_ns
+                    for bf in sorted(bbo_dir.glob("*.parquet")):
+                        bt = _pq.read_table(bf, columns=["exch_ts_ns", "bid", "ask", "bid_sz", "ask_sz"])
+                        if bt.num_rows == 0:
+                            continue
+                        ts_col = bt["exch_ts_ns"].to_pylist()
+                        if ts_col[-1] < t_min or ts_col[0] > t_max:
+                            continue
+                        bid_col = bt["bid"].to_pylist()
+                        ask_col = bt["ask"].to_pylist()
+                        bsz_col = bt["bid_sz"].to_pylist()
+                        asz_col = bt["ask_sz"].to_pylist()
+                        for ts_v, b_v, a_v, bs_v, as_v in zip(ts_col, bid_col, ask_col, bsz_col, asz_col):
+                            if t_min <= ts_v <= t_max:
+                                bbo_map[ts_v // bucket_ns] = (float(b_v), float(a_v), float(bs_v), float(as_v))
+                except Exception:
+                    bbo_map = {}
+        if bbo_map:
+            enriched: list[_PerpBar] = []
+            last_bbo: tuple[float, float, float, float] | None = None
+            for b in trimmed:
+                cur_bbo = bbo_map.get(b.ts_ns // bucket_ns) or last_bbo
+                if cur_bbo is not None:
+                    last_bbo = cur_bbo
+                    enriched.append(_PerpBar(
+                        ts_ns=b.ts_ns, open_price=b.open_price, high_price=b.high_price,
+                        low_price=b.low_price, price=b.price, buy_vol=b.buy_vol,
+                        sell_vol=b.sell_vol, total_vol=b.total_vol, side=b.side,
+                        bid=cur_bbo[0], ask=cur_bbo[1], bid_qty=cur_bbo[2], ask_qty=cur_bbo[3],
+                    ))
+                else:
+                    enriched.append(b)
+            result = tuple(enriched)
+        else:
+            result = tuple(trimmed)
         with self._lock:
             self._bars_by_symbol[normalized] = result
             self._source_path_by_symbol[normalized] = parquet_paths[0]
@@ -347,13 +393,19 @@ class HotParquetPerpMarketProvider:
         total = bar.buy_vol + bar.sell_vol
         flow = float((bar.buy_vol - bar.sell_vol) / total) if total > _ZERO else 0.0
         ts_iso = datetime.fromtimestamp(bar.ts_ns / 1_000_000_000, tz=UTC).isoformat()
+        px = float(bar.price)
+        half_sp = max(1e-6, px * 0.00015)
         return {
             "open": float(bar.open_price),
             "high": float(bar.high_price),
             "low": float(bar.low_price),
-            "close": float(bar.price),
+            "close": px,
             "flow": max(-1.0, min(1.0, flow)),
             "volume": float(total),
+            "bid": bar.bid if bar.bid is not None else round(px - half_sp, 6),
+            "ask": bar.ask if bar.ask is not None else round(px + half_sp, 6),
+            "bid_qty": bar.bid_qty if bar.bid_qty is not None else float(bar.buy_vol),
+            "ask_qty": bar.ask_qty if bar.ask_qty is not None else float(bar.sell_vol),
             "ts_ns": bar.ts_ns,
             "timestamp": ts_iso,
         }

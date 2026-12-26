@@ -561,7 +561,7 @@ export function PerpetualArena({
     }
   };
 
-  const ARENA_SYMBOLS = ['ETH-USDT', 'SOL-USDT', 'SUI-USDT', 'HYPE-USDT'] as const;
+  const ARENA_SYMBOLS = ['ETH-USDT', 'SOL-USDT', 'SUI-USDT', 'HYPE-USDT', 'NVDA-USDT', 'TSLA-USDT', 'MSTR-USDT', 'MU-USDT'] as const;
   const handleSelectSymbol = (nextSym: string) => {
     if (nextSym === symbol || (isRunning && side !== 'FLAT')) return;
     onSelectSymbol?.(nextSym);

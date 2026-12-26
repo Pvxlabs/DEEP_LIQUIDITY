@@ -72,6 +72,10 @@ class ArenaTickPoint(BaseModel):
     close: float
     flow: float
     volume: float = 0.0
+    bid: float | None = None
+    ask: float | None = None
+    bid_qty: float | None = None
+    ask_qty: float | None = None
     timestamp: str
 
 
@@ -441,6 +445,10 @@ class PerpetualArenaEngine:
                             close=cl,
                             flow=float(c["flow"]),
                             volume=float(c.get("volume", 0.0)),
+                            bid=float(c["bid"]) if c.get("bid") is not None else None,
+                            ask=float(c["ask"]) if c.get("ask") is not None else None,
+                            bid_qty=float(c["bid_qty"]) if c.get("bid_qty") is not None else None,
+                            ask_qty=float(c["ask_qty"]) if c.get("ask_qty") is not None else None,
                             timestamp=str(c.get("timestamp") or now_iso),
                         )
                     )
@@ -1337,6 +1345,10 @@ class PerpetualArenaEngine:
                 close=cl,
                 flow=float(candle["flow"]),
                 volume=float(candle.get("volume", 0.0)),
+                bid=float(candle["bid"]) if candle.get("bid") is not None else None,
+                ask=float(candle["ask"]) if candle.get("ask") is not None else None,
+                bid_qty=float(candle["bid_qty"]) if candle.get("bid_qty") is not None else None,
+                ask_qty=float(candle["ask_qty"]) if candle.get("ask_qty") is not None else None,
                 timestamp=ts_iso,
             )
             if bar_ts_ns is not None and record.history and record.last_bar_ts_ns == bar_ts_ns:
