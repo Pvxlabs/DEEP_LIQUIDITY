@@ -342,3 +342,87 @@ def test_taker_fee_vip3_00375_pct_exact_accounting() -> None:
     rc = engine.start_round(user_id=user_id, symbol='NVDA-USDT', initial_margin=10.0, base_leverage=100, market_provider=provider)
     assert rc.fee_group == 'C' and rc.taker_fee_rate == 0.000065
     assert r.fees_paid == 0.0  # reset cleanly for next round
+
+
+def test_arena_tick_finalizes_prev_bar_backfills_gaps_and_resets_after_long_pause() -> None:
+    now = [1000.0]
+    engine = PerpetualArenaEngine(monotonic_clock=lambda: now[0])
+    user_id = uuid4()
+
+    class _ContinuousCandleStub(_StubPerpProvider):
+        def __init__(self) -> None:
+            super().__init__(1575.0, 0.1)
+            self.bars: list[dict[str, object]] = [
+                {
+                    "open": 1575.0,
+                    "high": 1575.05,
+                    "low": 1574.98,
+                    "close": 1575.02,  # mid-second partial close
+                    "flow": 0.1,
+                    "volume": 1.0,
+                    "ts_ns": 1_800_000_000_000_000_000,
+                    "timestamp": "2026-12-26T10:59:00+00:00",
+                }
+            ]
+
+        def get_recent_candles(self, symbol: str, count: int = 300):
+            return list(self.bars[-count:])
+
+        def get_latest_candle(self, symbol: str):
+            return dict(self.bars[-1])
+
+    provider = _ContinuousCandleStub()
+    r = engine.start_round(
+        user_id=user_id, symbol="ETH-USDT", initial_margin=10.0, base_leverage=100, market_provider=provider
+    )
+    assert len(r.history) == 1
+    assert r.history[-1].close == 1575.02
+
+    # Bar 0 finalizes higher at 1575.15, and 3 seconds pass before next poll (secs 1, 2, 3)
+    provider.bars[0] = {
+        **provider.bars[0],
+        "high": 1575.18,
+        "close": 1575.15,
+        "volume": 5.0,
+    }
+    for offset, (o, c) in enumerate([(1575.15, 1575.20), (1575.20, 1575.10), (1575.10, 1575.25)], start=1):
+        provider.bars.append(
+            {
+                "open": o,
+                "high": max(o, c) + 0.02,
+                "low": min(o, c) - 0.02,
+                "close": c,
+                "flow": 0.1,
+                "volume": 2.0,
+                "ts_ns": 1_800_000_000_000_000_000 + offset * 1_000_000_000,
+                "timestamp": f"2026-12-26T10:59:0{offset}+00:00",
+            }
+        )
+    provider.price = 1575.25
+    now[0] = 1003.2
+    r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+    assert len(r.history) == 4
+    # Bar 0 got finalized (no mid-second freeze gap!), and every bar chains open == prev.close
+    assert r.history[0].close == 1575.15
+    for idx in range(1, len(r.history)):
+        assert r.history[idx].open == r.history[idx - 1].close
+
+    # Simulate 5-minute background tab pause (>60s gap): history snaps cleanly to fresh continuous tail
+    provider.bars = [
+        {
+            "open": 1580.0 + i * 0.1,
+            "high": 1580.1 + i * 0.1,
+            "low": 1579.95 + i * 0.1,
+            "close": 1580.1 + i * 0.1,
+            "flow": 0.2,
+            "volume": 3.0,
+            "ts_ns": 1_800_000_300_000_000_000 + i * 1_000_000_000,
+            "timestamp": f"2026-12-26T11:04:0{i}+00:00",
+        }
+        for i in range(5)
+    ]
+    provider.price = 1580.5
+    now[0] = 1305.0
+    r = engine.get_round(user_id=user_id, round_id=r.round_id, market_provider=provider)
+    assert len(r.history) == 5
+    assert r.history[0].open == 1580.0

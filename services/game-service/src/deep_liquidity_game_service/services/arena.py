@@ -1332,31 +1332,69 @@ class PerpetualArenaEngine:
             except Exception:
                 candle = None
         tick_sec = int(now_mono)
+        def _candle_to_point(c: dict[str, Any]) -> ArenaTickPoint:
+            c_close = float(c["close"])
+            return ArenaTickPoint(
+                price=c_close,
+                open=float(c["open"]),
+                high=float(c["high"]),
+                low=float(c["low"]),
+                close=c_close,
+                flow=float(c["flow"]),
+                volume=float(c.get("volume", 0.0)),
+                bid=float(c["bid"]) if c.get("bid") is not None else None,
+                ask=float(c["ask"]) if c.get("ask") is not None else None,
+                bid_qty=float(c["bid_qty"]) if c.get("bid_qty") is not None else None,
+                ask_qty=float(c["ask_qty"]) if c.get("ask_qty") is not None else None,
+                timestamp=str(c.get("timestamp") or now_iso),
+            )
+
         if candle is not None:
-            cl = float(candle["close"])
             bar_ts_ns_raw = candle.get("ts_ns")
             bar_ts_ns = int(bar_ts_ns_raw) if bar_ts_ns_raw is not None else None
-            ts_iso = str(candle.get("timestamp") or now_iso)
-            point = ArenaTickPoint(
-                price=cl,
-                open=float(candle["open"]),
-                high=float(candle["high"]),
-                low=float(candle["low"]),
-                close=cl,
-                flow=float(candle["flow"]),
-                volume=float(candle.get("volume", 0.0)),
-                bid=float(candle["bid"]) if candle.get("bid") is not None else None,
-                ask=float(candle["ask"]) if candle.get("ask") is not None else None,
-                bid_qty=float(candle["bid_qty"]) if candle.get("bid_qty") is not None else None,
-                ask_qty=float(candle["ask_qty"]) if candle.get("ask_qty") is not None else None,
-                timestamp=ts_iso,
-            )
+            point = _candle_to_point(candle)
             if bar_ts_ns is not None and record.history and record.last_bar_ts_ns == bar_ts_ns:
                 record.history[-1] = point
             else:
-                record.history.append(point)
-                record.last_bar_ts_ns = bar_ts_ns
-                record.last_tick_sec = tick_sec
+                synced_from_recent = False
+                get_recent_candles = getattr(market_provider, "get_recent_candles", None)
+                if (
+                    callable(get_recent_candles)
+                    and bar_ts_ns is not None
+                    and record.last_bar_ts_ns is not None
+                    and bar_ts_ns > record.last_bar_ts_ns
+                ):
+                    gap_sec = max(1, int((bar_ts_ns - record.last_bar_ts_ns) // 1_000_000_000))
+                    fetch_count = 300 if gap_sec > 60 else min(300, gap_sec + 3)
+                    try:
+                        recent = list(get_recent_candles(record.symbol, count=fetch_count))
+                    except Exception:
+                        recent = []
+                    recent_with_ts = [
+                        (int(c["ts_ns"]), c)
+                        for c in recent
+                        if isinstance(c, dict) and c.get("ts_ns") is not None
+                    ]
+                    if recent_with_ts and recent_with_ts[-1][0] >= bar_ts_ns:
+                        if gap_sec > 60:
+                            # After a long pause / background tab sleep, snap cleanly to the
+                            # continuous recent 1s window instead of gluing stale bars to live ticks.
+                            record.history = [_candle_to_point(c) for _, c in recent_with_ts[-300:]]
+                        else:
+                            # Finalize the previous 1s bar (which may have updated after last poll)
+                            # and backfill every intermediate second so bars never have gaps.
+                            for c_ts_ns, c in recent_with_ts:
+                                if c_ts_ns == record.last_bar_ts_ns and record.history:
+                                    record.history[-1] = _candle_to_point(c)
+                                elif c_ts_ns > record.last_bar_ts_ns:
+                                    record.history.append(_candle_to_point(c))
+                        record.last_bar_ts_ns = recent_with_ts[-1][0]
+                        record.last_tick_sec = tick_sec
+                        synced_from_recent = True
+                if not synced_from_recent:
+                    record.history.append(point)
+                    record.last_bar_ts_ns = bar_ts_ns
+                    record.last_tick_sec = tick_sec
         else:
             if record.history and record.last_tick_sec == tick_sec:
                 prev = record.history[-1]
