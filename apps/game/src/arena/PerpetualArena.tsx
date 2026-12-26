@@ -775,7 +775,7 @@ export function PerpetualArena({
     }
     setMarketsLoading(true);
     try {
-      const list = await fetchArenaMarkets(accessToken);
+      const list = await fetchArenaMarkets(accessToken, client.baseUrl);
       setMarkets(list.length > 0 ? list : FALLBACK_MARKETS);
     } catch {
       setMarkets(FALLBACK_MARKETS);

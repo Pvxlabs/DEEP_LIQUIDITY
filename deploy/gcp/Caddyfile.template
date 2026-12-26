@@ -1,0 +1,27 @@
+# SNIPED production Caddy configuration.
+# Installed to /etc/caddy/Caddyfile by deploy/gcp/bootstrap.sh.
+# Caddy automatically provisions a Let's Encrypt HTTPS certificate for
+# {$SNIPED_DOMAIN}; point DNS A/AAAA at this VM and allow ports 80/443.
+
+{$SNIPED_DOMAIN} {
+	encode zstd gzip
+
+	# REST API + WebSocket upgrades (Caddy reverse_proxy forwards Upgrade transparently).
+	@api path /api/*
+	handle @api {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# Hashed Vite assets are immutable; index.html must always revalidate.
+	@immutable path /assets/*
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
+	@index path /index.html
+	header @index Cache-Control "no-cache, no-store, must-revalidate"
+
+	# Built React SPA with history fallback for /session/* routes.
+	handle {
+		root * /opt/sniped/apps/game/dist
+		try_files {path} /index.html
+		file_server
+	}
+}

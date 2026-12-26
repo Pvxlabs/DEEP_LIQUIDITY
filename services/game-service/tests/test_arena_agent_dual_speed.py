@@ -350,3 +350,92 @@ def test_arena_candles_1m_strict_monotonic_limit_300_and_live_tick_aligned() -> 
 
     too_many = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=1m&limit=301")
     assert too_many.status_code == 422
+
+
+class _HistoricalCandleStub(_StubPerpProvider):
+    def __init__(self) -> None:
+        super().__init__(price=1600.0, flow=0.1)
+        self.base_sec = 1_766_448_000
+        self.tick_sec = self.base_sec + 135
+        self.hist_calls: list[tuple[str, int]] = []
+        self.historical = [
+            {
+                "open": 1500.0 + idx * 10,
+                "high": 1502.0 + idx * 10,
+                "low": 1498.0 + idx * 10,
+                "close": 1501.0 + idx * 10,
+                "volume": 5.0 + idx,
+                "flow": 0.2,
+                "ts_ns": (self.base_sec + idx * 60) * 1_000_000_000,
+            }
+            for idx in (2, 0, 1)  # deliberately unsorted
+        ]
+
+    def get_historical_1m_candles(self, symbol: str, limit: int = 120):
+        self.hist_calls.append((symbol, limit))
+        return list(self.historical)
+
+    def get_ticker(self, symbol: str) -> MarketRead[Ticker]:
+        ts = datetime.fromtimestamp(self.tick_sec, tz=UTC)
+        return MarketRead(
+            status=MarketDataStatus.FRESH,
+            data=Ticker(
+                symbol=symbol,
+                price=Decimal(str(self.price)),
+                volume=Decimal("12"),
+                timestamp=ts,
+            ),
+            observed_at=ts,
+            max_age_ms=5000,
+        )
+
+    def get_recent_candles(self, symbol: str, count: int = 300):
+        out: list[dict[str, object]] = []
+        for offset in range(3):
+            sec = self.tick_sec - offset
+            price = 1595.0 + offset
+            out.append(
+                {
+                    "open": price - 0.5,
+                    "high": price + 1.0,
+                    "low": price - 1.0,
+                    "close": price,
+                    "flow": 0.5,
+                    "volume": 1.0,
+                    "ts_ns": sec * 1_000_000_000,
+                    "bid": price - 0.25,
+                    "ask": price + 0.25,
+                    "bid_qty": 3.0,
+                    "ask_qty": 2.0,
+                }
+            )
+        return out
+
+    def get_bbo(self, symbol: str) -> dict[str, float]:
+        return {"bid": 1599.5, "ask": 1600.5, "bid_qty": 4.0, "ask_qty": 3.0}
+
+
+def test_arena_candles_prefers_bitget_rest_history_and_merges_live_tail() -> None:
+    provider = _HistoricalCandleStub()
+    client = TestClient(_make_test_app(provider))
+
+    resp = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=1m&limit=60")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert provider.hist_calls == [("ETH-USDT", 60)]
+    candles = body["candles"]
+    assert len(candles) == 3
+    ts_list = [c["ts_ns"] for c in candles]
+    assert ts_list == [c * 1_000_000_000 for c in (provider.base_sec, provider.base_sec + 60, provider.base_sec + 120)]
+    assert ts_list == sorted(ts_list)
+    assert len(set(ts_list)) == len(ts_list)
+    # Earliest historical open preserved, final tail pinned/merged to live tick.
+    assert candles[0]["open"] == 1500.0
+    assert candles[-1]["close"] == 1600.0
+    assert candles[-1]["high"] >= 1600.0
+    assert candles[-1]["low"] <= 1600.0
+    # Live BBO is attached to the latest candle.
+    assert candles[-1]["bid"] == 1599.5
+    assert candles[-1]["ask"] == 1600.5
+    assert candles[-1]["bid_qty"] == 4.0
+    assert candles[-1]["ask_qty"] == 3.0

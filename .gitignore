@@ -20,6 +20,7 @@ __pycache__/
 .env.*
 !.env.example
 !.env.test
+!deploy/gcp/.env.production.example
 *.log
 
 # Rust MicroFM hot-path bridge local build artifacts

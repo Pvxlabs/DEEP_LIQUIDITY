@@ -76,7 +76,7 @@ def _build_market_provider(source: str) -> object | None:
     normalized = source.strip().lower()
     if normalized in {"hot_perp", "hot-perp", "hot"}:
         return HotParquetPerpMarketProvider()
-    if normalized == "bitget":
+    if normalized in {"bitget", "bitget_ws", "bitget-ws", "bitgetws"}:
         return BitgetWebSocketMarketProvider()
     return None
 

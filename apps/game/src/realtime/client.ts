@@ -1,3 +1,4 @@
+import { resolveRealtimeBaseUrl } from '../api/runtime-config.ts';
 import type { ActionIntent } from '../engine/action-intent.ts';
 import type { GameState } from '../state/game-state.ts';
 import {
@@ -63,7 +64,8 @@ export interface ActionIntentSender {
 }
 
 export function createGameStreamUrl(realtimeBaseUrl: string, sessionId: string): string {
-  const base = realtimeBaseUrl.trim().replace(/\/$/, '');
+  const raw = realtimeBaseUrl.trim().replace(/\/$/, '');
+  const base = raw.length === 0 || raw === '/' ? resolveRealtimeBaseUrl() : raw;
   if (base.length === 0) {
     throw new Error('Realtime base URL is required.');
   }

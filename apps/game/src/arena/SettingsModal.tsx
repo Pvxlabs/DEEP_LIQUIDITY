@@ -7,6 +7,7 @@ import type {
   ArenaRoundSnapshot,
   MintArenaAgentKeyResponse,
 } from '../api/arena-client.ts';
+import { resolvePublicApiUrl, resolveRealtimeBaseUrl } from '../api/runtime-config.ts';
 
 import { SmcConfigDrawer } from './SmcConfigDrawer.tsx';
 import type { SmcConfig } from './smart-money-concepts.ts';
@@ -294,12 +295,9 @@ export function SettingsModal({
     }
   };
 
-  const proto =
-    typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'https' : 'http';
-  const host = typeof window !== 'undefined' ? window.location.hostname || '127.0.0.1' : '127.0.0.1';
-  const apiHost = client.baseUrl || `${proto}:${'//'}${host}:8000`;
-  const wsProto = apiHost.startsWith('https') ? 'wss' : 'ws';
-  const wsUrl = `${wsProto}:${'//'}${apiHost.replace(/^https?:\/\//, '')}/api/v1/arena/agent/stream`;
+  const apiHost = resolvePublicApiUrl(client.baseUrl);
+  const wsBase = resolveRealtimeBaseUrl(client.baseUrl) || apiHost.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+  const wsUrl = `${wsBase}/api/v1/arena/agent/stream`;
   const remoteMcpUrl = `${apiHost}/api/v1/arena/mcp?api_key=${mintedKey || '<MINT_30D_KEY>'}`;
   const sdkCmd = `SNIPED_API_KEY="${mintedKey || '<MINT_30D_KEY>'}" SNIPED_WS_URL="${wsUrl}" python3 packages/agent-sdk/examples/orderflow_breakout_agent.py`;
   const mcpJson = JSON.stringify(

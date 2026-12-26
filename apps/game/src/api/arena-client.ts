@@ -1,3 +1,5 @@
+import { normalizeApiBaseUrl, resolveApiBaseUrl } from './runtime-config.ts';
+
 export type ArenaActionType =
   | 'LONG'
   | 'SHORT'
@@ -60,6 +62,10 @@ export interface ArenaCandle {
   readonly flow: number;
   readonly timestamp: string;
   readonly ts_ns?: number;
+  readonly bid?: number | null;
+  readonly ask?: number | null;
+  readonly bid_qty?: number | null;
+  readonly ask_qty?: number | null;
 }
 
 export interface ArenaMarketDimensions {
@@ -216,7 +222,7 @@ export class ArenaApiClient {
   readonly baseUrl: string;
 
   constructor(baseUrl: string) {
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.baseUrl = normalizeApiBaseUrl(baseUrl);
   }
 
   private async request<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
@@ -360,8 +366,12 @@ export interface ArenaMarketSummary {
   readonly available: boolean;
 }
 
-export async function fetchArenaMarkets(accessToken: string): Promise<ArenaMarketSummary[]> {
-  const base = (typeof window !== 'undefined' && window.location?.hostname) ? `${window.location.protocol}//${window.location.hostname}:8000` : 'http://127.0.0.1:8000';
+export async function fetchArenaMarkets(
+  accessToken: string,
+  baseUrl?: string,
+): Promise<ArenaMarketSummary[]> {
+  const base =
+    baseUrl !== undefined ? normalizeApiBaseUrl(baseUrl) : resolveApiBaseUrl();
   const res = await fetch(`${base}/api/v1/arena/markets`, {
     method: 'GET',
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -379,12 +389,12 @@ export async function getCandles(
   limit = 120,
   options?: { readonly accessToken?: string | null; readonly baseUrl?: string },
 ): Promise<ArenaCandle[]> {
-  const base = options?.baseUrl ??
-    ((typeof window !== 'undefined' && window.location?.hostname)
-      ? `${window.location.protocol}//${window.location.hostname}:8000`
-      : 'http://127.0.0.1:8000');
+  const base =
+    options?.baseUrl !== undefined
+      ? normalizeApiBaseUrl(options.baseUrl)
+      : resolveApiBaseUrl();
   const params = new URLSearchParams({ symbol, tf, limit: String(limit) });
-  const res = await fetch(`${base.replace(/\/+$/, '')}/api/v1/arena/candles?${params.toString()}`, {
+  const res = await fetch(`${base}/api/v1/arena/candles?${params.toString()}`, {
     method: 'GET',
     headers: {
       Accept: 'application/json',

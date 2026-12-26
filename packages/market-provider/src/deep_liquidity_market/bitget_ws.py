@@ -11,6 +11,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, uuid5
 
 import websockets
@@ -42,6 +43,23 @@ _ONE = Decimal("1")
 _NEG_ONE = Decimal("-1")
 _MAX_OBSERVATIONS = 64
 _MAX_CANDLE_SECONDS = 600
+_HIST_1M_CACHE_TTL_SECONDS = 15.0
+_HIST_1M_COOLDOWN_SECONDS = 15.0
+_MAX_HIST_1M_LIMIT = 300
+
+# Full default SNIPED perpetual universe:
+# Group A (BTC/ETH/SOL), Group B (SUI/HYPE), Group C RWA (NVDA/TSLA/MSTR/MU).
+DEFAULT_BITGET_SYMBOLS: tuple[str, ...] = (
+    "BTC-USDT",
+    "ETH-USDT",
+    "SOL-USDT",
+    "SUI-USDT",
+    "HYPE-USDT",
+    "NVDA-USDT",
+    "TSLA-USDT",
+    "MSTR-USDT",
+    "MU-USDT",
+)
 
 
 def default_bitget_ws_url() -> str:
@@ -52,10 +70,11 @@ def default_bitget_ws_url() -> str:
 
 
 class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
-    """Bitget V2 public WebSocket ticker + trade provider with 1s OHLCV+flow candle aggregation.
+    """Bitget V2 public WebSocket + public REST history market provider.
 
-    Strictly public market data only (instType=USDT-FUTURES perpetual, channels=ticker,trade).
-    Never uses credentials.
+    Public market data only (instType=USDT-FUTURES perpetual, channels=ticker,books1,trade).
+    Produces continuous 1s OHLCV+flow+BBO candles from live pushes and can backfill 1m
+    historical candles through Bitget's public REST API without credentials.
     """
 
     def __init__(
@@ -68,7 +87,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
         cache_ttl_seconds: float = 0.5,
         poll_interval_seconds: float = 1.0,
         ping_interval_seconds: float = 25.0,
-        initial_symbols: tuple[str, ...] = ("BTC-USDT", "ETH-USDT", "SOL-USDT"),
+        initial_symbols: tuple[str, ...] = DEFAULT_BITGET_SYMBOLS,
         http_get: HttpGetFn | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -92,6 +111,13 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
         self._latest_market_state: dict[str, MarketState] = {}
         # Per-symbol 1-second candle buckets: sec_epoch -> [open, high, low, close, buy_vol, sell_vol]
         self._candle_buckets: dict[str, dict[int, list[float]]] = {}
+        # Real BBO state from books1/ticker: normalized -> (mono, bid, ask, bid_qty, ask_qty)
+        self._bbo_by_symbol: dict[str, tuple[float, float, float, float, float]] = {}
+        # Per-second BBO snapshots: normalized -> sec_epoch -> (bid, ask, bid_qty, ask_qty)
+        self._bbo_buckets: dict[str, dict[int, tuple[float, float, float, float]]] = {}
+        # Public REST 1m history cache/cooldown: normalized -> (mono, rows, fetched_limit)
+        self._hist_1m_cache: dict[str, tuple[float, tuple[dict[str, Any], ...], int]] = {}
+        self._hist_1m_cooldown_until: dict[str, float] = {}
         self._seed_attempted_at: dict[str, float] = {}
         self._task: asyncio.Task[None] | None = None
         self._stop_event: asyncio.Event | None = None
@@ -155,6 +181,13 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
             inst_id = str(arg.get("instId") or "").strip().upper()
             if inst_id:
                 self._record_trade_rows(inst_id, rows)
+            return None
+
+        if channel in {"books1", "books"}:
+            inst_id = str(arg.get("instId") or "").strip().upper()
+            if inst_id:
+                action = str(payload.get("action") or "snapshot").strip().lower()
+                self._record_books_rows(inst_id, action, rows)
             return None
 
         if channel != "ticker":
@@ -224,6 +257,113 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                     0.0 if is_buy else size,
                 )
 
+    @staticmethod
+    def _float_or_none(value: Any) -> float | None:
+        if value is None or value == "":
+            return None
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            return None
+        return parsed if parsed == parsed and parsed not in (float("inf"), float("-inf")) else None
+
+    @classmethod
+    def _first_level(cls, levels: Any) -> tuple[float | None, float | None]:
+        if not isinstance(levels, (list, tuple)) or not levels:
+            return None, None
+        top = levels[0]
+        if not isinstance(top, (list, tuple)) or len(top) < 2:
+            return None, None
+        return cls._float_or_none(top[0]), cls._float_or_none(top[1])
+
+    @classmethod
+    def _extract_bbo(cls, row: dict[str, Any]) -> tuple[float | None, float | None, float | None, float | None]:
+        def pick(*keys: str) -> Any:
+            for key in keys:
+                value = row.get(key)
+                if value is not None and value != "":
+                    return value
+            return None
+
+        bid = cls._float_or_none(pick("bidPr", "bid", "bidPrice", "bestBid"))
+        ask = cls._float_or_none(pick("askPr", "ask", "askPrice", "bestAsk"))
+        bid_qty = cls._float_or_none(pick("bidSz", "bidQty", "bidSize", "bid_qty"))
+        ask_qty = cls._float_or_none(pick("askSz", "askQty", "askSize", "ask_qty"))
+        return bid, ask, bid_qty, ask_qty
+
+    def _upsert_bbo_locked(
+        self,
+        normalized: str,
+        sec_epoch: int,
+        *,
+        bid: float | None,
+        ask: float | None,
+        bid_qty: float | None,
+        ask_qty: float | None,
+    ) -> None:
+        if bid is None or ask is None or bid <= 0.0 or ask <= 0.0 or ask < bid:
+            return
+        bbo = (float(bid), float(ask), max(0.0, float(bid_qty or 0.0)), max(0.0, float(ask_qty or 0.0)))
+        self._bbo_by_symbol[normalized] = (time.monotonic(), bbo[0], bbo[1], bbo[2], bbo[3])
+        buckets = self._bbo_buckets.setdefault(normalized, {})
+        buckets[sec_epoch] = bbo
+        if len(buckets) > _MAX_CANDLE_SECONDS + 120:
+            cutoff = sec_epoch - _MAX_CANDLE_SECONDS - 60
+            for old_sec in [key for key in buckets if key < cutoff]:
+                del buckets[old_sec]
+
+    def _record_books_rows(self, bitget_symbol: str, action: str, rows: list[Any]) -> None:
+        subscribed = self._subscribed_map.get(bitget_symbol)
+        normalized = subscribed or _normalize_symbol(bitget_symbol)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                ts_ms = int(float(row.get("ts") or 0))
+            except (TypeError, ValueError):
+                ts_ms = 0
+            if ts_ms <= 0:
+                ts_ms = int(self._clock().timestamp() * 1000)
+            sec_epoch = ts_ms // 1000
+            bid, bid_qty = self._first_level(row.get("bids") or row.get("b"))
+            ask, ask_qty = self._first_level(row.get("asks") or row.get("a"))
+            with self._lock:
+                prev = self._bbo_by_symbol.get(normalized)
+                if action == "snapshot":
+                    if bid is None:
+                        bid = prev[1] if prev and row.get("bids") is None else None
+                    if ask is None:
+                        ask = prev[2] if prev and row.get("asks") is None else None
+                if bid is None and prev is not None:
+                    bid, bid_qty = prev[1], prev[3]
+                if ask is None and prev is not None:
+                    ask, ask_qty = prev[2], prev[4]
+                if bid_qty is None and prev is not None and bid == prev[1]:
+                    bid_qty = prev[3]
+                if ask_qty is None and prev is not None and ask == prev[2]:
+                    ask_qty = prev[4]
+                self._upsert_bbo_locked(
+                    normalized,
+                    sec_epoch,
+                    bid=bid,
+                    ask=ask,
+                    bid_qty=bid_qty,
+                    ask_qty=ask_qty,
+                )
+
+    def get_bbo(self, symbol: str) -> dict[str, float] | None:
+        normalized = _normalize_symbol(symbol)
+        with self._lock:
+            entry = self._bbo_by_symbol.get(normalized)
+        if entry is None or (time.monotonic() - entry[0]) > self._stale_after_seconds:
+            return None
+        return {
+            "bid": float(entry[1]),
+            "ask": float(entry[2]),
+            "bid_qty": float(entry[3]),
+            "ask_qty": float(entry[4]),
+        }
+
     def _seed_recent_candles_if_needed(self, normalized: str) -> None:
         now_mono = time.monotonic()
         with self._lock:
@@ -234,14 +374,16 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
             self._seed_attempted_at[normalized] = now_mono
 
         bitget_symbol = to_bitget_symbol(normalized)
+        query = urlencode(
+            {
+                "symbol": bitget_symbol,
+                "productType": "USDT-FUTURES",
+                "limit": "500",
+            }
+        )
         try:
             payload = self._http_get(
-                f"{self._base_url}/api/v2/mix/market/fills",
-                {
-                    "symbol": bitget_symbol,
-                    "productType": "USDT-FUTURES",
-                    "limit": "500",
-                },
+                f"{self._base_url}/api/v2/mix/market/fills?{query}",
                 self._timeout_seconds,
             )
         except Exception:
@@ -260,20 +402,118 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
         )
         self._record_trade_rows(bitget_symbol, sorted_rows)
 
+    def get_historical_1m_candles(self, symbol: str, limit: int = 120) -> list[dict[str, Any]]:
+        """Backfill recent 1m perpetual candles from Bitget public REST with cache/cooldown."""
+
+        normalized = _normalize_symbol(symbol)
+        self.ensure_subscribed(normalized)
+        safe_limit = max(1, min(int(limit), _MAX_HIST_1M_LIMIT))
+        fetched_limit = max(120, safe_limit)
+        now_mono = time.monotonic()
+
+        with self._lock:
+            cached = self._hist_1m_cache.get(normalized)
+            if (
+                cached is not None
+                and (now_mono - cached[0]) < _HIST_1M_CACHE_TTL_SECONDS
+                and cached[2] >= safe_limit
+            ):
+                return [dict(row) for row in cached[1][-safe_limit:]]
+            if now_mono < self._hist_1m_cooldown_until.get(normalized, 0.0):
+                return []
+
+        bitget_symbol = to_bitget_symbol(normalized)
+        query = urlencode(
+            {
+                "symbol": bitget_symbol,
+                "productType": "USDT-FUTURES",
+                "granularity": "1m",
+                "limit": str(fetched_limit),
+            }
+        )
+        url = f"{self._base_url}/api/v2/mix/market/candles?{query}"
+        try:
+            payload = self._http_get(url, self._timeout_seconds)
+        except Exception:
+            logger.debug("Bitget 1m history fetch failed for %s", normalized, exc_info=True)
+            with self._lock:
+                self._hist_1m_cooldown_until[normalized] = (
+                    time.monotonic() + _HIST_1M_COOLDOWN_SECONDS
+                )
+            return []
+
+        if not isinstance(payload, dict) or str(payload.get("code", "")) != "00000":
+            with self._lock:
+                self._hist_1m_cooldown_until[normalized] = (
+                    time.monotonic() + _HIST_1M_COOLDOWN_SECONDS
+                )
+            return []
+        rows = payload.get("data")
+        if not isinstance(rows, list):
+            with self._lock:
+                self._hist_1m_cooldown_until[normalized] = (
+                    time.monotonic() + _HIST_1M_COOLDOWN_SECONDS
+                )
+            return []
+
+        dedup: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            if not isinstance(row, (list, tuple)) or len(row) < 6:
+                continue
+            try:
+                ts_ms = int(float(row[0]))
+                open_p = float(row[1])
+                high_p = float(row[2])
+                low_p = float(row[3])
+                close_p = float(row[4])
+                volume = abs(float(row[5]))
+            except (TypeError, ValueError):
+                continue
+            if ts_ms <= 0 or min(open_p, high_p, low_p, close_p) <= 0.0:
+                continue
+            ts_ns = ts_ms * 1_000_000
+            bucket_sec = ts_ns // 1_000_000_000
+            dedup[bucket_sec] = {
+                "open": open_p,
+                "high": max(high_p, open_p, close_p),
+                "low": min(low_p, open_p, close_p),
+                "close": close_p,
+                "flow": 0.0,
+                "volume": max(0.0, volume),
+                "ts_ns": ts_ns,
+                "timestamp": datetime.fromtimestamp(ts_ns / 1_000_000_000, tz=UTC).isoformat(),
+            }
+        parsed = [dedup[key] for key in sorted(dedup.keys())][-fetched_limit:]
+        with self._lock:
+            self._hist_1m_cache[normalized] = (
+                time.monotonic(),
+                tuple(dict(row) for row in parsed),
+                fetched_limit,
+            )
+            self._hist_1m_cooldown_until.pop(normalized, None)
+        return [dict(row) for row in parsed[-safe_limit:]]
+
     def _build_continuous_candles(self, normalized: str, count: int) -> list[dict[str, float | int | str]]:
         with self._lock:
             buckets = dict(self._candle_buckets.get(normalized, {}))
+            bbo_buckets = dict(self._bbo_buckets.get(normalized, {}))
         if not buckets:
             return []
 
         keys = sorted(buckets.keys())
         end_sec = max(keys[-1], int(self._clock().timestamp()))
         start_sec = max(keys[0], end_sec - max(1, count) + 1)
-        # Ensure we have a baseline close right before start_sec if available
+        # Ensure we have a baseline close and BBO right before start_sec if available
         prev_close: float | None = None
         for k in keys:
             if k < start_sec:
                 prev_close = buckets[k][3]
+            else:
+                break
+        last_bbo: tuple[float, float, float, float] | None = None
+        for k in sorted(bbo_buckets.keys()):
+            if k <= start_sec:
+                last_bbo = bbo_buckets[k]
             else:
                 break
 
@@ -281,13 +521,13 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
         for sec in range(start_sec, end_sec + 1):
             raw = buckets.get(sec)
             if raw is not None:
-                o, h, l, c, bv, sv = raw
-                open_p = prev_close if prev_close is not None else o
-                high_p = max(open_p, h)
-                low_p = min(open_p, l)
-                close_p = c
-                total_v = bv + sv
-                flow = ((bv - sv) / total_v) if total_v > 0.0 else 0.0
+                open_raw, high_raw, low_raw, close_raw, buy_raw, sell_raw = raw
+                open_p = prev_close if prev_close is not None else open_raw
+                high_p = max(open_p, high_raw)
+                low_p = min(open_p, low_raw)
+                close_p = close_raw
+                total_v = buy_raw + sell_raw
+                flow = ((buy_raw - sell_raw) / total_v) if total_v > 0.0 else 0.0
                 prev_close = close_p
             elif prev_close is not None:
                 open_p = high_p = low_p = close_p = prev_close
@@ -296,20 +536,27 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
             else:
                 continue
 
+            bbo_at_sec = bbo_buckets.get(sec)
+            if bbo_at_sec is not None:
+                last_bbo = bbo_at_sec
             ts_ns = sec * 1_000_000_000
             ts_iso = datetime.fromtimestamp(sec, tz=UTC).isoformat()
-            out.append(
-                {
-                    "open": float(open_p),
-                    "high": float(high_p),
-                    "low": float(low_p),
-                    "close": float(close_p),
-                    "flow": max(-1.0, min(1.0, float(flow))),
-                    "volume": float(total_v),
-                    "ts_ns": ts_ns,
-                    "timestamp": ts_iso,
-                }
-            )
+            candle: dict[str, Any] = {
+                "open": float(open_p),
+                "high": float(high_p),
+                "low": float(low_p),
+                "close": float(close_p),
+                "flow": max(-1.0, min(1.0, float(flow))),
+                "volume": float(total_v),
+                "ts_ns": ts_ns,
+                "timestamp": ts_iso,
+            }
+            if last_bbo is not None:
+                candle["bid"] = float(last_bbo[0])
+                candle["ask"] = float(last_bbo[1])
+                candle["bid_qty"] = float(last_bbo[2])
+                candle["ask_qty"] = float(last_bbo[3])
+            out.append(candle)
         return out[-count:]
 
     def get_recent_candles(self, symbol: str, count: int = 48) -> list[dict[str, float | int | str]]:
@@ -436,6 +683,7 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                 volume=_parse_decimal(row.get("baseVolume", "0")),
                 timestamp=timestamp,
             )
+            bid, ask, bid_qty, ask_qty = self._extract_bbo(row)
             with self._lock:
                 self._upsert_candle_locked(
                     normalized,
@@ -443,6 +691,14 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
                     float(price_dec),
                     0.0,
                     0.0,
+                )
+                self._upsert_bbo_locked(
+                    normalized,
+                    int(timestamp.timestamp()),
+                    bid=bid,
+                    ask=ask,
+                    bid_qty=bid_qty,
+                    ask_qty=ask_qty,
                 )
         except (KeyError, TypeError, ValueError):
             return None
@@ -528,6 +784,8 @@ class BitgetWebSocketMarketProvider(BitgetPublicMarketProvider):
     async def _send_subscribe(self, ws: Any, bitget_symbols: list[str]) -> None:
         args: list[dict[str, str]] = []
         for sym in bitget_symbols:
-            args.append({"instType": "USDT-FUTURES", "channel": "ticker", "instId": sym})
-            args.append({"instType": "USDT-FUTURES", "channel": "trade", "instId": sym})
+            for channel in ("ticker", "books1", "trade"):
+                args.append(
+                    {"instType": "USDT-FUTURES", "channel": channel, "instId": sym}
+                )
         await ws.send(json.dumps({"op": "subscribe", "args": args}))

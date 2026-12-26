@@ -1,9 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
+from urllib.parse import parse_qs, urlparse
 
 from deep_liquidity_market import (
+    DEFAULT_BITGET_SYMBOLS,
     BitgetWebSocketMarketProvider,
     MarketCondition,
     MarketDataStatus,
@@ -96,3 +100,150 @@ def test_bitget_ws_trade_builds_continuous_1s_candles() -> None:
     assert candles[2]["flow"] == 1.0
     latest = provider.get_latest_candle("ETH-USDT")
     assert latest is not None and latest["close"] == 1577.5
+
+
+def test_bitget_ws_default_universe_and_subscription_channels_include_books1() -> None:
+    provider = BitgetWebSocketMarketProvider(
+        http_get=lambda _url, _timeout: {"code": "00000", "data": []},
+    )
+    assert set(provider._subscribed_map.values()) == set(DEFAULT_BITGET_SYMBOLS)
+    assert set(DEFAULT_BITGET_SYMBOLS) == {
+        "BTC-USDT",
+        "ETH-USDT",
+        "SOL-USDT",
+        "SUI-USDT",
+        "HYPE-USDT",
+        "NVDA-USDT",
+        "TSLA-USDT",
+        "MSTR-USDT",
+        "MU-USDT",
+    }
+
+    sent_payloads: list[dict] = []
+
+    class _FakeWs:
+        async def send(self, payload: str) -> None:
+            sent_payloads.append(json.loads(payload))
+
+    asyncio.run(provider._send_subscribe(_FakeWs(), list(provider._subscribed_map.keys())))
+    assert len(sent_payloads) == 1
+    args = sent_payloads[0]["args"]
+    channels = {(item["channel"], item["instId"]) for item in args}
+    for bitget_symbol in provider._subscribed_map:
+        for channel in ("ticker", "books1", "trade"):
+            assert (channel, bitget_symbol) in channels
+
+
+def test_bitget_ws_books1_bbo_enriches_live_1s_candles() -> None:
+    base_sec = 1_798_231_300
+    now = datetime.fromtimestamp(base_sec + 1, tz=UTC)
+    provider = BitgetWebSocketMarketProvider(
+        initial_symbols=("BTC-USDT",),
+        http_get=lambda _url, _timeout: {"code": "00000", "data": []},
+        clock=lambda: now,
+    )
+    provider.ingest_ws_message(
+        {
+            "action": "snapshot",
+            "arg": {"instType": "USDT-FUTURES", "channel": "trade", "instId": "BTCUSDT"},
+            "data": [
+                {
+                    "ts": str(base_sec * 1000 + 100),
+                    "price": "50000.0",
+                    "size": "1.0",
+                    "side": "buy",
+                },
+                {
+                    "ts": str(base_sec * 1000 + 500),
+                    "price": "50010.0",
+                    "size": "2.0",
+                    "side": "sell",
+                },
+            ],
+        }
+    )
+    provider.ingest_ws_message(
+        {
+            "action": "snapshot",
+            "arg": {"instType": "USDT-FUTURES", "channel": "books1", "instId": "BTCUSDT"},
+            "data": [
+                {
+                    "bids": [["50008.0", "2.5"]],
+                    "asks": [["50012.0", "1.25"]],
+                    "ts": str(base_sec * 1000 + 700),
+                }
+            ],
+        }
+    )
+
+    candles = provider.get_recent_candles("BTC-USDT", count=5)
+    assert len(candles) == 2
+    assert candles[0]["bid"] == 50008.0
+    assert candles[0]["ask"] == 50012.0
+    assert candles[0]["bid_qty"] == 2.5
+    assert candles[0]["ask_qty"] == 1.25
+    assert candles[-1]["close"] == 50010.0
+    assert provider.get_bbo("BTC-USDT") == {
+        "bid": 50008.0,
+        "ask": 50012.0,
+        "bid_qty": 2.5,
+        "ask_qty": 1.25,
+    }
+
+
+def test_bitget_ws_historical_1m_candles_rest_parse_and_cache() -> None:
+    base_sec = 1_798_231_320  # minute aligned
+    calls: list[tuple[str, float]] = []
+
+    def fake_http_get(url: str, timeout: float) -> dict:
+        calls.append((url, timeout))
+        return {
+            "code": "00000",
+            "data": [
+                [str((base_sec + 60) * 1000), "50010", "50030", "50005", "50020", "12.5", "625000"],
+                [str(base_sec * 1000), "50000", "50020", "49990", "50010", "10.0", "500000"],
+            ],
+        }
+
+    provider = BitgetWebSocketMarketProvider(
+        initial_symbols=("ETH-USDT",),
+        http_get=fake_http_get,
+        clock=lambda: datetime.fromtimestamp(base_sec + 120, tz=UTC),
+    )
+    candles = provider.get_historical_1m_candles("ETH-USDT", limit=120)
+    assert len(calls) == 1
+    parsed = urlparse(calls[0][0])
+    assert parsed.path == "/api/v2/mix/market/candles"
+    query = parse_qs(parsed.query)
+    assert query["symbol"] == ["ETHUSDT"]
+    assert query["productType"] == ["USDT-FUTURES"]
+    assert query["granularity"] == ["1m"]
+    assert query["limit"] == ["120"]
+    assert [c["ts_ns"] for c in candles] == [base_sec * 10**9, (base_sec + 60) * 10**9]
+    assert candles[0]["open"] == 50000.0
+    assert candles[0]["close"] == 50010.0
+    assert candles[0]["high"] == 50020.0
+    assert candles[0]["low"] == 49990.0
+    assert candles[0]["volume"] == 10.0
+    assert candles[1]["close"] == 50020.0
+    assert candles[1]["volume"] == 12.5
+
+    cached = provider.get_historical_1m_candles("ETH-USDT", limit=120)
+    assert len(calls) == 1
+    assert cached == candles
+
+
+def test_bitget_ws_historical_1m_cooldown_after_failure() -> None:
+    calls: list[str] = []
+
+    def failing_http_get(url: str, _timeout: float) -> dict:
+        calls.append(url)
+        raise TimeoutError("bitget timeout")
+
+    provider = BitgetWebSocketMarketProvider(
+        initial_symbols=("BTC-USDT",),
+        http_get=failing_http_get,
+    )
+    assert provider.get_historical_1m_candles("BTC-USDT", limit=120) == []
+    assert provider.get_historical_1m_candles("BTC-USDT", limit=120) == []
+    assert len(calls) == 1

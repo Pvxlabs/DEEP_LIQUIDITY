@@ -1,0 +1,42 @@
+[Unit]
+Description=SNIPED API Gateway (FastAPI / Uvicorn)
+Documentation=https://github.com/Pvxlabs/SNIPED
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sniped
+Group=sniped
+WorkingDirectory=/opt/sniped
+EnvironmentFile=/opt/sniped/.env.production
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/sniped/.venv/bin/uvicorn deep_liquidity_api_gateway.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=2
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/opt/sniped/var
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

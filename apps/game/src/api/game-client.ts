@@ -5,6 +5,8 @@ import type {
   ServerSessionState,
 } from '../state/game-state.ts';
 
+import { resolveApiBaseUrl, resolveRealtimeBaseUrl } from './runtime-config.ts';
+
 export interface PublicRuntimeConfig {
   readonly apiBaseUrl: string;
   readonly realtimeBaseUrl: string;
@@ -56,18 +58,13 @@ export interface GameApiClient {
   ): Promise<ActionResponse>;
 }
 
-export function readPublicRuntimeConfig(environment: Record<string, string | undefined>): PublicRuntimeConfig {
-  const apiBaseUrl = environment.VITE_GAME_API_BASE_URL?.trim();
-  const realtimeBaseUrl = environment.VITE_GAME_REALTIME_BASE_URL?.trim();
-  if (apiBaseUrl === undefined || apiBaseUrl.length === 0) {
-    throw new Error('VITE_GAME_API_BASE_URL is required.');
-  }
-  if (realtimeBaseUrl === undefined || realtimeBaseUrl.length === 0) {
-    throw new Error('VITE_GAME_REALTIME_BASE_URL is required.');
-  }
+export function readPublicRuntimeConfig(
+  environment: Record<string, string | undefined>,
+): PublicRuntimeConfig {
+  const apiBaseUrl = resolveApiBaseUrl(environment);
   return {
-    apiBaseUrl: apiBaseUrl.replace(/\/$/, ''),
-    realtimeBaseUrl: realtimeBaseUrl.replace(/\/$/, ''),
+    apiBaseUrl,
+    realtimeBaseUrl: resolveRealtimeBaseUrl(apiBaseUrl, environment),
   };
 }
 

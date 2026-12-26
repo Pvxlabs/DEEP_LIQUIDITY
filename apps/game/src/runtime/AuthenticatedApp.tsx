@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { createArenaApiClient } from '../api/arena-client.ts';
 import { createAuthClient } from '../api/auth-client.ts';
+import { resolveApiBaseUrl } from '../api/runtime-config.ts';
 import { PerpetualArena } from '../arena/PerpetualArena.tsx';
 
 const ACCESS_TOKEN_STORAGE_KEY = 'deep_liquidity.access_token';
@@ -15,14 +16,6 @@ interface StoredSession {
   readonly refreshToken: string | null;
   readonly expiresAtMs: number | null;
   readonly userEmail: string | null;
-}
-
-function resolveApiBaseUrl(): string {
-  const env = import.meta.env as Record<string, string | undefined>;
-  const host = typeof window !== 'undefined' ? window.location.hostname || '127.0.0.1' : '127.0.0.1';
-  const httpScheme =
-    typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'https' : 'http';
-  return (env.VITE_GAME_API_BASE_URL?.trim() || `${httpScheme}://${host}:8000`).replace(/\/$/, '');
 }
 
 function readStoredSession(): StoredSession {

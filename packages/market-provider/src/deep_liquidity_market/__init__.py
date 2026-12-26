@@ -16,7 +16,7 @@ from .contracts import (
     TradeSide,
 )
 from .bitget import BitgetPublicMarketProvider, to_bitget_symbol
-from .bitget_ws import BitgetWebSocketMarketProvider
+from .bitget_ws import DEFAULT_BITGET_SYMBOLS, BitgetWebSocketMarketProvider
 from .hot_perp import HotParquetPerpMarketProvider
 from .provider import MarketProvider
 from .market_state import (
@@ -47,6 +47,7 @@ from .simulation import (
 __all__ = [
     "BitgetPublicMarketProvider",
     "BitgetWebSocketMarketProvider",
+    "DEFAULT_BITGET_SYMBOLS",
     "HotParquetPerpMarketProvider",
     "MarketDataFailure",
     "MarketDataStatus",

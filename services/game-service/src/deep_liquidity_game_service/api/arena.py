@@ -85,6 +85,10 @@ class ArenaCandleItem(BaseModel):
     flow: float
     timestamp: str
     ts_ns: int | None = None
+    bid: float | None = None
+    ask: float | None = None
+    bid_qty: float | None = None
+    ask_qty: float | None = None
 
 
 class ArenaCandlesResponse(BaseModel):
@@ -100,6 +104,22 @@ def _safe_float(value: object, default: float = 0.0) -> float:
     except (TypeError, ValueError):
         return default
     return parsed if parsed == parsed and parsed not in (float("inf"), float("-inf")) else default
+
+
+def _optional_float(value: object, *, positive: bool = False) -> float | None:
+    if value is None:
+        return None
+    try:
+        parsed = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if parsed != parsed or parsed in (float("inf"), float("-inf")):
+        return None
+    if positive and parsed <= 0:
+        return None
+    if not positive and parsed < 0:
+        return None
+    return parsed
 
 
 def _candle_epoch_seconds(candle: dict[str, object]) -> float | None:
@@ -137,7 +157,7 @@ def _aggregate_candles(
     # open/close are taken from the true earliest/latest tick in each bucket.
     parsed.sort(key=lambda item: item[0])
 
-    buckets: dict[int, dict[str, float | int]] = {}
+    buckets: dict[int, dict[str, float | int | None]] = {}
     for epoch, candle in parsed:
         close = _safe_float(candle.get("close"), _safe_float(candle.get("price")))
         open_px = _safe_float(candle.get("open"), close) or close
@@ -152,6 +172,13 @@ def _aggregate_candles(
         low = min(raw_low if raw_low > 0 else min(open_px, close), open_px, close)
         volume = max(0.0, _safe_float(candle.get("volume")))
         flow = max(-1.0, min(1.0, _safe_float(candle.get("flow"))))
+        bid = _optional_float(candle.get("bid"), positive=True)
+        ask = _optional_float(candle.get("ask"), positive=True)
+        if bid is not None and ask is not None and ask < bid:
+            bid = None
+            ask = None
+        bid_qty = _optional_float(candle.get("bid_qty"))
+        ask_qty = _optional_float(candle.get("ask_qty"))
         bucket = int(floor(epoch / bucket_seconds)) * bucket_seconds
         existing = buckets.get(bucket)
         if existing is None:
@@ -164,6 +191,10 @@ def _aggregate_candles(
                 "flow_weighted": flow * volume,
                 "flow_sum": flow,
                 "count": 1,
+                "bid": bid,
+                "ask": ask,
+                "bid_qty": bid_qty,
+                "ask_qty": ask_qty,
             }
             continue
         existing["high"] = max(float(existing["high"]), high)
@@ -173,6 +204,11 @@ def _aggregate_candles(
         existing["flow_weighted"] = float(existing["flow_weighted"]) + flow * volume
         existing["flow_sum"] = float(existing["flow_sum"]) + flow
         existing["count"] = int(existing["count"]) + 1
+        if bid is not None and ask is not None:
+            existing["bid"] = bid
+            existing["ask"] = ask
+            existing["bid_qty"] = bid_qty
+            existing["ask_qty"] = ask_qty
 
     out: list[ArenaCandleItem] = []
     for bucket in sorted(buckets.keys())[-limit:]:
@@ -191,9 +227,69 @@ def _aggregate_candles(
                 flow=round(max(-1.0, min(1.0, flow)), 4),
                 timestamp=ts_iso,
                 ts_ns=bucket * 1_000_000_000,
+                bid=round(float(item["bid"]), 6) if item["bid"] is not None else None,
+                ask=round(float(item["ask"]), 6) if item["ask"] is not None else None,
+                bid_qty=round(float(item["bid_qty"]), 6) if item["bid_qty"] is not None else None,
+                ask_qty=round(float(item["ask_qty"]), 6) if item["ask_qty"] is not None else None,
             )
         )
     return out
+
+
+def _merge_historical_1m(
+    historical: list[dict[str, object]],
+    live_raw_1s: list[dict[str, object]],
+    *,
+    limit: int,
+    max_epoch: float | None = None,
+) -> list[ArenaCandleItem]:
+    """Merge REST 1m history with live 1s/tick tail without double counting volume."""
+
+    historical_items = _aggregate_candles(
+        historical,
+        bucket_seconds=60,
+        limit=limit,
+        max_epoch=max_epoch,
+    )
+    if not live_raw_1s:
+        return historical_items
+    live_items = _aggregate_candles(
+        live_raw_1s,
+        bucket_seconds=60,
+        limit=min(limit, 10),
+        max_epoch=max_epoch,
+    )
+    if not live_items:
+        return historical_items
+
+    by_ts: dict[int, ArenaCandleItem] = {
+        int(item.ts_ns or 0): item for item in historical_items
+    }
+    first_hist = int(historical_items[0].ts_ns or 0) if historical_items else None
+    for live in live_items:
+        ts = int(live.ts_ns or 0)
+        if first_hist is not None and ts < first_hist:
+            continue
+        existing = by_ts.get(ts)
+        if existing is None:
+            by_ts[ts] = live
+            continue
+        use_live_flow = live.volume > 0 or existing.volume <= 0
+        by_ts[ts] = ArenaCandleItem(
+            open=existing.open,
+            high=round(max(existing.high, live.high), 6),
+            low=round(min(existing.low, live.low), 6),
+            close=live.close,
+            volume=round(max(existing.volume, live.volume), 6),
+            flow=live.flow if use_live_flow else existing.flow,
+            timestamp=existing.timestamp,
+            ts_ns=ts,
+            bid=live.bid if live.bid is not None else existing.bid,
+            ask=live.ask if live.ask is not None else existing.ask,
+            bid_qty=live.bid_qty if live.bid_qty is not None else existing.bid_qty,
+            ask_qty=live.ask_qty if live.ask_qty is not None else existing.ask_qty,
+        )
+    return [by_ts[key] for key in sorted(by_ts.keys())][-limit:]
 
 
 @router.get("/markets", response_model=ArenaMarketsResponse)
@@ -347,18 +443,12 @@ def get_arena_candles(
             detail=f"Unsupported timeframe: {tf}",
         )
     market_provider = getattr(request.app.state, "market_provider", None)
-    get_recent_candles = getattr(market_provider, "get_recent_candles", None)
-    raw_candles: list[dict[str, object]] = []
-    if callable(get_recent_candles):
-        try:
-            raw_candles = list(get_recent_candles(normalized_symbol, count=limit * bucket_seconds))
-        except Exception:
-            raw_candles = []
 
     # Pin aggregated candles to the current live tick: never emit a bucket past the
     # live tick timestamp, and make the latest candle close match the live tick price.
     live_tick_epoch: float | None = None
     live_tick_price: float | None = None
+    live_bbo: dict[str, float] | None = None
     get_ticker = getattr(market_provider, "get_ticker", None)
     if callable(get_ticker):
         try:
@@ -381,16 +471,65 @@ def get_arena_candles(
         except Exception:
             live_tick_epoch = None
             live_tick_price = None
+    get_bbo = getattr(market_provider, "get_bbo", None)
+    if callable(get_bbo):
+        try:
+            raw_bbo = get_bbo(normalized_symbol)
+            if isinstance(raw_bbo, dict):
+                live_bbo = raw_bbo
+        except Exception:
+            live_bbo = None
 
-    candles = _aggregate_candles(
-        raw_candles,
-        bucket_seconds=bucket_seconds,
-        limit=limit,
-        max_epoch=live_tick_epoch,
-    )
+    historical_1m: list[dict[str, object]] = []
+    if bucket_seconds == 60:
+        get_historical_1m = getattr(market_provider, "get_historical_1m_candles", None)
+        if callable(get_historical_1m):
+            try:
+                historical_1m = list(get_historical_1m(normalized_symbol, limit=limit))
+            except Exception:
+                historical_1m = []
+
+    get_recent_candles = getattr(market_provider, "get_recent_candles", None)
+    raw_candles: list[dict[str, object]] = []
+    if callable(get_recent_candles):
+        try:
+            # When REST 1m history is available, only pull the live 1s window for tail merge.
+            recent_count = min(limit * bucket_seconds, 600) if historical_1m else limit * bucket_seconds
+            raw_candles = list(get_recent_candles(normalized_symbol, count=recent_count))
+        except Exception:
+            raw_candles = []
+
+    if historical_1m:
+        candles = _merge_historical_1m(
+            historical_1m,
+            raw_candles if bucket_seconds == 60 else [],
+            limit=limit,
+            max_epoch=live_tick_epoch,
+        )
+    else:
+        candles = _aggregate_candles(
+            raw_candles,
+            bucket_seconds=bucket_seconds,
+            limit=limit,
+            max_epoch=live_tick_epoch,
+        )
     if candles and live_tick_price is not None:
         last = candles[-1]
         rounded_live = round(float(live_tick_price), 6)
+        live_bid = _optional_float((live_bbo or {}).get("bid"), positive=True)
+        live_ask = _optional_float((live_bbo or {}).get("ask"), positive=True)
+        used_bid = live_bid if live_bid is not None and live_ask is not None and live_ask >= live_bid else last.bid
+        used_ask = live_ask if live_bid is not None and live_ask is not None and live_ask >= live_bid else last.ask
+        used_bid_qty = (
+            _optional_float((live_bbo or {}).get("bid_qty"))
+            if used_bid is not None and used_bid == live_bid
+            else last.bid_qty
+        )
+        used_ask_qty = (
+            _optional_float((live_bbo or {}).get("ask_qty"))
+            if used_ask is not None and used_ask == live_ask
+            else last.ask_qty
+        )
         candles[-1] = ArenaCandleItem(
             open=last.open,
             high=round(max(last.high, rounded_live), 6),
@@ -400,5 +539,9 @@ def get_arena_candles(
             flow=last.flow,
             timestamp=last.timestamp,
             ts_ns=last.ts_ns,
+            bid=used_bid,
+            ask=used_ask,
+            bid_qty=used_bid_qty,
+            ask_qty=used_ask_qty,
         )
     return ArenaCandlesResponse(symbol=normalized_symbol, tf="1m" if bucket_seconds == 60 else "1s", candles=candles)
