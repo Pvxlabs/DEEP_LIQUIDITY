@@ -3352,11 +3352,36 @@ body,
 }
 
 .arena-target-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   font-size: 0.56rem;
-  line-height: 1.15;
-  padding: 0.3rem 0.15rem;
+  line-height: 1.12;
+  padding: 0.28rem 0.08rem;
   white-space: normal;
+  overflow: visible;
   min-width: 0;
+}
+
+.arena-target-mode {
+  display: block;
+  font-size: 0.58rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.arena-target-roe {
+  display: block;
+  font-size: 0.5rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.12;
+  white-space: nowrap;
+  opacity: 0.88;
 }
 
 .arena-autobe-toggle {
@@ -3367,8 +3392,8 @@ body,
   align-items: center;
   justify-content: center;
   gap: 1px;
-  min-width: 54px;
-  padding: 0.2rem 0.32rem;
+  min-width: 58px;
+  padding: 0.24rem 0.36rem;
   border: 1px solid #344046;
   background: #0a0e10;
   color: #7c8a91;
@@ -3378,13 +3403,13 @@ body,
 }
 
 .arena-autobe-toggle span {
-  font-size: 0.5rem;
+  font-size: 0.52rem;
   font-weight: 800;
   letter-spacing: 0.06em;
 }
 
 .arena-autobe-toggle strong {
-  font-size: 0.64rem;
+  font-size: 0.68rem;
   font-weight: 900;
   letter-spacing: 0.06em;
 }

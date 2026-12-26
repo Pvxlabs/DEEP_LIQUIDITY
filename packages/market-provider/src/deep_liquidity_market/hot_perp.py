@@ -39,6 +39,7 @@ _ONE = Decimal("1")
 _NEG_ONE = Decimal("-1")
 _BPS_SPREAD = Decimal("0.00015")
 _MAX_AGE_MS = 5000
+DEFAULT_MAX_FILL_GAP_SECONDS = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +115,9 @@ class HotParquetPerpMarketProvider:
         raw_max_gap = (
             max_fill_gap_seconds
             if max_fill_gap_seconds is not None
-            else int(os.getenv("DEEP_HOT_PARQUET_MAX_FILL_GAP", "5"))
+            else int(
+                os.getenv("DEEP_HOT_PARQUET_MAX_FILL_GAP", str(DEFAULT_MAX_FILL_GAP_SECONDS))
+            )
         )
         self._max_fill_gap_seconds = max(0, int(raw_max_gap))
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -374,7 +377,10 @@ class HotParquetPerpMarketProvider:
 
     def _current_index(self, bars: tuple[_PerpBar, ...]) -> int:
         elapsed = max(0.0, self._monotonic_clock() - self._start_monotonic)
-        base_offset = 300 if len(bars) > 300 else (60 if len(bars) > 60 else 0)
+        if len(bars) >= 7200:
+            base_offset = 3600
+        else:
+            base_offset = min(len(bars) // 2, 3600)
         return (base_offset + int(elapsed * self._ticks_per_second)) % len(bars)
 
     def _window_bars(self, symbol: str, window: int = 24) -> tuple[_PerpBar, ...]:
@@ -382,11 +388,9 @@ class HotParquetPerpMarketProvider:
         if not bars:
             return ()
         idx = self._current_index(bars)
-        count = min(window, len(bars))
-        start = idx - count + 1
-        if start >= 0:
-            return bars[start : idx + 1]
-        return bars[start:] + bars[: idx + 1]
+        count = max(1, min(window, len(bars)))
+        start = max(0, idx - count + 1)
+        return bars[start : idx + 1]
 
 
     def _bar_to_candle(self, bar: _PerpBar) -> dict[str, float | int | str]:

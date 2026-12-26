@@ -4,6 +4,15 @@ import type { ArenaCandle, ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
 import { arenaSfx } from './arena-sfx.ts';
 import {
+  clampYAxisZoom,
+  computeEffectiveViewport,
+  createLiveChartViewport,
+  panChartViewportTo,
+  resetLiveChartViewport,
+  zoomChartViewport,
+  type ChartViewportState,
+} from './chart-viewport.ts';
+import {
   computeSmartMoneyConcepts,
   readStoredSmcConfig,
   type SmcCombatEvent,
@@ -192,8 +201,6 @@ export interface ChartIndicatorsState {
 }
 
 const INDICATORS_STORAGE_KEY = 'deep_liquidity.chart_indicators.v1';
-const VISIBLE_BAR_WINDOW = 60;
-
 const DEFAULT_INDICATORS: ChartIndicatorsState = {
   smc: true,
   vwap: true,
@@ -336,6 +343,22 @@ export function OpenMarketChart({
   const combatRoundRef = useRef<string>('');
   const combatTimersRef = useRef<number[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const plotRef = useRef<HTMLDivElement | null>(null);
+  const priceAxisRef = useRef<HTMLDivElement | null>(null);
+  const dragPanCleanupRef = useRef<(() => void) | null>(null);
+  const dragYCleanupRef = useRef<(() => void) | null>(null);
+  const wheelBarCountRef = useRef(0);
+  const [viewport, setViewport] = useState<ChartViewportState>(() => createLiveChartViewport());
+  const [yAxisZoom, setYAxisZoom] = useState(1);
+  const [isPanning, setIsPanning] = useState(false);
+  const [isYAxisDragging, setIsYAxisDragging] = useState(false);
+  const [hover, setHover] = useState<{
+    readonly x: number;
+    readonly y: number;
+    readonly price: number;
+    readonly timeLabel: string;
+    readonly candleIndex: number;
+  } | null>(null);
 
   const toggleIndicator = (key: keyof ChartIndicatorsState) => {
     setIndicators((prev) => {
@@ -433,6 +456,13 @@ export function OpenMarketChart({
     };
   }, [menuOpen]);
 
+  useEffect(() => {
+    return () => {
+      dragPanCleanupRef.current?.();
+      dragYCleanupRef.current?.();
+    };
+  }, []);
+
   const activeIndicatorCount = INDICATOR_META.filter((item) => indicators[item.key]).length;
 
   // Pure plot coordinate space (right price axis & bottom time axis are native HTML so text NEVER distorts)
@@ -478,6 +508,14 @@ export function OpenMarketChart({
 
   const combatFxEnabled = indicators.smc && smcConfig.showCombatFx !== false;
 
+  const chartViewport = computeEffectiveViewport(viewport, allCandles.length);
+  const visibleStart = Math.max(0, Math.floor(chartViewport.leftEdge) - 1);
+  const visibleEnd = Math.min(
+    allCandles.length,
+    Math.ceil(chartViewport.rightEdge) + 1,
+  );
+  const candles = allCandles.slice(visibleStart, visibleEnd);
+
   // Cleanup pending combat FX timers on unmount
   useEffect(() => {
     return () => {
@@ -494,8 +532,8 @@ export function OpenMarketChart({
       prevRenderedZonesRef.current = new Map();
       return;
     }
-    const winStart = Math.max(0, allCandles.length - VISIBLE_BAR_WINDOW);
-    const vis = allCandles.slice(winStart);
+    const winStart = visibleStart;
+    const vis = candles;
     const scVals = vis.flatMap((c) => [c.high, c.low]);
     if (round.entry_price !== null) scVals.push(round.entry_price);
     const vMin = Math.min(...scVals);
@@ -601,12 +639,20 @@ export function OpenMarketChart({
       }, 720);
       combatTimersRef.current.push(ghostTimer);
     }
-  }, [allCandles.length, combatFxEnabled, round.round_id, smcResult]);
+  }, [allCandles, combatFxEnabled, round.round_id, smcResult, visibleEnd, visibleStart]);
 
-  const visibleStart = Math.max(0, allCandles.length - VISIBLE_BAR_WINDOW);
-  const candles = allCandles.slice(visibleStart);
-
-  const lastCandle = candles[candles.length - 1];
+  const latestCandle = allCandles[allCandles.length - 1] ?? {
+    open: round.mark_price,
+    high: round.mark_price,
+    low: round.mark_price,
+    close: round.mark_price,
+    flow: round.flow,
+    volume: 0,
+    timestamp: new Date().toISOString(),
+    isBull: true,
+  };
+  const displayCandle =
+    hover && allCandles[hover.candleIndex] ? allCandles[hover.candleIndex] : latestCandle;
   const lastPrice = round.mark_price;
   const takerFeeRate = round.taker_fee_rate ?? 0.00015;
   const rtFeeRate = takerFeeRate * 2;
@@ -622,27 +668,35 @@ export function OpenMarketChart({
   const scaleValues = candles.flatMap((c) => [c.high, c.low]);
   if (round.entry_price !== null) scaleValues.push(round.entry_price);
   if (breakevenPrice !== null) scaleValues.push(breakevenPrice);
+  if (round.target_price !== null) scaleValues.push(round.target_price);
+  if (round.liquidation_price !== null) scaleValues.push(round.liquidation_price);
   if (snipeTarget?.tpPrice != null) scaleValues.push(snipeTarget.tpPrice);
   if (snipeTarget?.slPrice != null) scaleValues.push(snipeTarget.slPrice);
+  if (scaleValues.length === 0) scaleValues.push(lastPrice);
   const sMin = Math.min(...scaleValues);
   const sMax = Math.max(...scaleValues);
   const spread = sMax - sMin;
   const padPrice = spread > 0 ? spread * 0.24 : Math.max(0.1, lastPrice * 0.0008);
-  const minP = sMin - padPrice;
-  const maxP = sMax + padPrice;
+  const autoMinP = sMin - padPrice;
+  const autoMaxP = sMax + padPrice;
+  const effectiveYAxisZoom = clampYAxisZoom(yAxisZoom);
+  const autoCenterP = (autoMinP + autoMaxP) / 2;
+  const autoHalfP = Math.max(1e-9, (autoMaxP - autoMinP) / 2);
+  const minP = autoCenterP - autoHalfP / effectiveYAxisZoom;
+  const maxP = autoCenterP + autoHalfP / effectiveYAxisZoom;
   const rangeP = Math.max(1e-9, maxP - minP);
 
   const yForPrice = (p: number) => padTop + (1 - (p - minP) / rangeP) * innerH;
   const yPct = (y: number) => `${Math.max(3, Math.min(97, (y / plotH) * 100)).toFixed(2)}%`;
 
-  const changeVal = lastCandle.close - lastCandle.open;
-  const changePct = lastCandle.open > 0 ? (changeVal / lastCandle.open) * 100 : 0;
+  const changeVal = displayCandle.close - displayCandle.open;
+  const changePct = displayCandle.open > 0 ? (changeVal / displayCandle.open) * 100 : 0;
   const isBarUp = changeVal >= 0;
 
-  const slotCount = Math.max(candles.length + 6, 66);
-  const slotW = plotW / slotCount;
-  const candleW = Math.max(3, Math.min(9, slotW * 0.62));
-  const startOffset = (slotCount - 6 - candles.length) * slotW;
+  const slotCount = chartViewport.visibleCount;
+  const slotW = plotW / Math.max(1e-6, slotCount);
+  const candleW = Math.max(2, Math.min(22, slotW * 0.62));
+  const startOffset = (visibleStart - chartViewport.leftEdge) * slotW;
 
   const maxVol = Math.max(1e-6, ...candles.map((c) => c.volume));
   const volBaseY = plotH;
@@ -660,7 +714,7 @@ export function OpenMarketChart({
   const volMaPath = volMaPoints
     .map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
     .join(' ');
-  const latestVolMa = volMaPoints[volMaPoints.length - 1]?.avg ?? lastCandle.volume;
+  const latestVolMa = volMaPoints[volMaPoints.length - 1]?.avg ?? latestCandle.volume;
 
   const xForGlobalIdx = (gIdx: number) => startOffset + (gIdx - visibleStart + 0.5) * slotW;
   const xPct = (x: number) => `${Math.max(1, Math.min(98.5, (x / plotW) * 100)).toFixed(2)}%`;
@@ -831,9 +885,9 @@ export function OpenMarketChart({
     const prevMaxP = Math.max(...prevCandles.map((c) => c.high));
     const prevMinCvd = Math.min(...prevCvd.map((d) => d.cvd));
     const prevMaxCvd = Math.max(...prevCvd.map((d) => d.cvd));
-    if (lastCandle.low <= prevMinP && latestCvdItem.cvd > prevMinCvd && latestCvdBull) {
+    if (latestCandle.low <= prevMinP && latestCvdItem.cvd > prevMinCvd && latestCvdBull) {
       cvdDivergence = 'BULL DIV';
-    } else if (lastCandle.high >= prevMaxP && latestCvdItem.cvd < prevMaxCvd && !latestCvdBull) {
+    } else if (latestCandle.high >= prevMaxP && latestCvdItem.cvd < prevMaxCvd && !latestCvdBull) {
       cvdDivergence = 'BEAR DIV';
     }
   }
@@ -849,7 +903,7 @@ export function OpenMarketChart({
   const heatmapBands = useMemo(() => {
     const bands: { y: number; cells: { x: number; fill: string; opacity: number }[] }[] = [];
     const bandRows = 14;
-    const colCount = Math.min(72, slotCount);
+    const colCount = Math.max(8, Math.min(72, Math.round(slotCount)));
     const colW = plotW / colCount;
     for (let r = 0; r < bandRows; r++) {
       const frac = (r + 0.5) / bandRows;
@@ -860,7 +914,7 @@ export function OpenMarketChart({
       const cells: { x: number; fill: string; opacity: number }[] = [];
       const isStrongWall = roundScore > 0.72;
       const isMidWall = roundScore > 0.52;
-      for (let c = 0; c < colCount - 4; c++) {
+      for (let c = 0; c < Math.max(1, colCount - 4); c++) {
         const wave = Math.sin((c + r * 3) * 0.28 + roundScore * 6);
         if (!isStrongWall && wave < -0.15) continue;
         const fill = isStrongWall
@@ -878,8 +932,9 @@ export function OpenMarketChart({
     return bands;
   }, [maxP, plotW, rangeP, slotCount]);
 
-  const latestX = startOffset + (candles.length - 0.5) * slotW;
+  const latestX = xForGlobalIdx(allCandles.length - 1);
   const latestY = yForPrice(lastPrice);
+  const latestVisible = latestX >= 0 && latestX <= plotW;
   const latestXPct = `${Math.max(4, Math.min(94, (latestX / plotW) * 100)).toFixed(2)}%`;
   const latestYPct = yPct(latestY);
 
@@ -934,19 +989,166 @@ export function OpenMarketChart({
       ? yForPrice(snipeTarget.slPrice)
       : null;
 
-  const timeTicks = [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => {
-    const cIdx = Math.min(candles.length - 1, Math.max(0, Math.floor(f * (candles.length - 1))));
-    const cx = startOffset + (cIdx + 0.5) * slotW;
+  const timeTicks = [0.08, 0.29, 0.5, 0.71, 0.92].map((f) => {
+    const gIdx = Math.max(
+      0,
+      Math.min(allCandles.length - 1, Math.floor(chartViewport.leftEdge + f * chartViewport.visibleCount)),
+    );
+    const cx = Math.max(0, Math.min(plotW, xForGlobalIdx(gIdx)));
     return {
       leftPct: `${Math.max(5, Math.min(95, (cx / plotW) * 100)).toFixed(2)}%`,
-      label: fmtTimeShort(candles[cIdx].timestamp),
+      label: fmtTimeShort(allCandles[gIdx]?.timestamp ?? ''),
     };
   });
+
+  wheelBarCountRef.current = allCandles.length;
+
+  // Mouse wheel zoom anchored at the cursor's time position.
+  useEffect(() => {
+    const el = plotRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.('.om-ind-control, .om-live-btn')) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const rectWidth = rect.width > 0 ? rect.width : plotW;
+      const rectLeft = rect.left || 0;
+      const anchorFraction = (e.clientX - rectLeft) / rectWidth;
+      const delta = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      const factor = Math.exp(delta * 0.0015);
+      const barCount = wheelBarCountRef.current;
+      setViewport((prev) => zoomChartViewport(prev, barCount, anchorFraction, factor));
+      setHover(null);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const resetViewportToLive = () => {
+    setViewport(resetLiveChartViewport());
+    setHover(null);
+  };
+
+  const handlePlotMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragPanCleanupRef.current !== null || allCandles.length === 0) return;
+    const el = plotRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const rectWidth = rect.width > 0 ? rect.width : plotW;
+    const rectHeight = rect.height > 0 ? rect.height : plotH;
+    const rectLeft = rect.left || 0;
+    const rectTop = rect.top || 0;
+    const x = Math.max(0, Math.min(plotW, ((e.clientX - rectLeft) / rectWidth) * plotW));
+    const y = Math.max(0, Math.min(plotH, ((e.clientY - rectTop) / rectHeight) * plotH));
+    const rawIdx =
+      chartViewport.leftEdge + (x / plotW) * chartViewport.visibleCount - 0.5;
+    const candleIndex = Math.max(0, Math.min(allCandles.length - 1, Math.round(rawIdx)));
+    const rawPrice = minP + (1 - (y - padTop) / innerH) * rangeP;
+    const price = Math.max(minP, Math.min(maxP, rawPrice));
+    const candle = allCandles[candleIndex];
+    setHover({
+      x,
+      y,
+      price,
+      timeLabel: fmtTimeShort(candle.timestamp),
+      candleIndex,
+    });
+  };
+
+  const handlePlotMouseLeave = () => {
+    setHover(null);
+  };
+
+  const handlePlotMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || allCandles.length === 0) return;
+    const target = e.target as Element | null;
+    if (target?.closest?.('.om-ind-control, .om-live-btn')) return;
+    const el = plotRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const rectWidth = rect.width > 0 ? rect.width : plotW;
+    const startX = e.clientX;
+    const startViewport = viewport;
+    const startRightEdge = chartViewport.rightEdge;
+    const barCount = allCandles.length;
+    const pixelsPerBar = rectWidth / Math.max(1e-6, chartViewport.visibleCount);
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      if (Math.abs(dx) > 1) setHover(null);
+      const deltaBars = -dx / Math.max(1e-6, pixelsPerBar);
+      setViewport(
+        panChartViewportTo(startViewport, barCount, startRightEdge + deltaBars),
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      dragPanCleanupRef.current = null;
+      setIsPanning(false);
+    };
+    dragPanCleanupRef.current = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    setIsPanning(true);
+    setHover(null);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handlePlotDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element | null;
+    if (target?.closest?.('.om-ind-control, .om-live-btn')) return;
+    e.preventDefault();
+    resetViewportToLive();
+  };
+
+  const handlePriceAxisMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startZoom = clampYAxisZoom(yAxisZoom);
+    const onMove = (ev: MouseEvent) => {
+      const dy = ev.clientY - startY;
+      setYAxisZoom(clampYAxisZoom(startZoom * Math.exp(-dy * 0.006)));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      dragYCleanupRef.current = null;
+      setIsYAxisDragging(false);
+    };
+    dragYCleanupRef.current = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    setIsYAxisDragging(true);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handlePriceAxisDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setYAxisZoom(1);
+    setIsYAxisDragging(false);
+  };
 
   return (
     <div className={`om-chart-grid${indicators.cvd ? '' : ' is-no-cvd'}`} data-testid="arena-price-chart">
       {/* Main Plot Area (SVG graphics + crisp HTML overlays) */}
-      <div className="om-plot-area">
+      <div
+        ref={plotRef}
+        className={`om-plot-area${isPanning ? ' is-panning' : ''}`}
+        data-testid="arena-plot-area"
+        data-viewport-mode={chartViewport.mode}
+        data-visible-count={chartViewport.visibleCount.toFixed(2)}
+        data-left-edge={chartViewport.leftEdge.toFixed(3)}
+        onMouseDown={handlePlotMouseDown}
+        onMouseMove={handlePlotMouseMove}
+        onMouseLeave={handlePlotMouseLeave}
+        onDoubleClick={handlePlotDoubleClick}
+      >
         <div className="om-chart-legend" aria-hidden="true">
           {round.position_side !== 'FLAT' && (
             <div className="om-legend-title">
@@ -956,10 +1158,10 @@ export function OpenMarketChart({
             </div>
           )}
           <div className="om-legend-ohlc">
-            <span>O <b>{fmtPrice(lastCandle.open)}</b></span>
-            <span>H <b>{fmtPrice(lastCandle.high)}</b></span>
-            <span>L <b>{fmtPrice(lastCandle.low)}</b></span>
-            <span>C <b>{fmtPrice(lastCandle.close)}</b></span>
+            <span>O <b>{fmtPrice(displayCandle.open)}</b></span>
+            <span>H <b>{fmtPrice(displayCandle.high)}</b></span>
+            <span>L <b>{fmtPrice(displayCandle.low)}</b></span>
+            <span>C <b>{fmtPrice(displayCandle.close)}</b></span>
             <span className={isBarUp ? 'om-up' : 'om-down'}>
               {`${isBarUp ? '+' : ''}${changeVal.toFixed(2)} (${isBarUp ? '+' : ''}${changePct.toFixed(2)}%)`}
             </span>
@@ -967,7 +1169,7 @@ export function OpenMarketChart({
           <div className="om-legend-vol">
             {indicators.volume && (
               <>
-                <span>VOL <b>{lastCandle.volume.toFixed(2)}</b></span>
+                <span>VOL <b>{displayCandle.volume.toFixed(2)}</b></span>
                 <span>MA <b className="om-ma-val">{latestVolMa.toFixed(2)}</b></span>
               </>
             )}
@@ -1680,6 +1882,7 @@ export function OpenMarketChart({
           </span>
         )}
 
+        {latestVisible && (
         <div
           className={`sniper-reticle ${reticleState}`}
           style={{ left: latestXPct, top: latestYPct }}
@@ -1712,8 +1915,9 @@ export function OpenMarketChart({
             </span>
           )}
         </div>
+        )}
 
-        {hitCallouts.map((callout, idx) => (
+        {latestVisible && hitCallouts.map((callout, idx) => (
           <div
             key={callout.id}
             className={`sniper-callout callout-${callout.tone}`}
@@ -2369,7 +2573,7 @@ export function OpenMarketChart({
             y1={latestY}
             x2={plotW}
             y2={latestY}
-            stroke={lastCandle.isBull ? 'rgba(200, 255, 61, 0.55)' : 'rgba(255, 93, 69, 0.55)'}
+            stroke={latestCandle.isBull ? 'rgba(200, 255, 61, 0.55)' : 'rgba(255, 93, 69, 0.55)'}
             strokeWidth="1"
             strokeDasharray="2 3"
             vectorEffect="non-scaling-stroke"
@@ -2409,11 +2613,61 @@ export function OpenMarketChart({
             );
           })}
 
+          {hover && (
+            <g className="om-crosshair" data-testid="chart-crosshair" aria-hidden="true">
+              <line
+                x1={hover.x.toFixed(1)}
+                y1={0}
+                x2={hover.x.toFixed(1)}
+                y2={plotH}
+                stroke="rgba(233, 231, 222, 0.6)"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+                vectorEffect="non-scaling-stroke"
+              />
+              <line
+                x1={0}
+                y1={hover.y.toFixed(1)}
+                x2={plotW}
+                y2={hover.y.toFixed(1)}
+                stroke="rgba(233, 231, 222, 0.6)"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          )}
+
         </svg>
+
+        {chartViewport.mode === 'manual' && (
+          <button
+            type="button"
+            className="om-live-btn"
+            data-testid="chart-live-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              resetViewportToLive();
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            LIVE ⇥
+          </button>
+        )}
       </div>
 
       {/* Crisp Native HTML Right Price Axis (Zero Distortion) */}
-      <div className="om-price-axis" aria-hidden="true">
+      <div
+        ref={priceAxisRef}
+        className={`om-price-axis${isYAxisDragging ? ' is-dragging' : ''}`}
+        data-testid="chart-price-axis"
+        data-y-zoom={effectiveYAxisZoom.toFixed(3)}
+        role="group"
+        aria-label="Price axis scale"
+        onMouseDown={handlePriceAxisMouseDown}
+        onDoubleClick={handlePriceAxisDoubleClick}
+      >
         {priceTicks.map((t, idx) => (
           <span
             key={`pa-${idx}`}
@@ -2424,11 +2678,20 @@ export function OpenMarketChart({
           </span>
         ))}
         <span
-          className={`om-axis-live-pill ${lastCandle.isBull ? 'is-bull' : 'is-bear'}`}
+          className={`om-axis-live-pill ${latestCandle.isBull ? 'is-bull' : 'is-bear'}`}
           style={{ top: latestYPct }}
         >
           {fmtPrice(lastPrice)}
         </span>
+        {hover && (
+          <span
+            className="om-axis-crosshair-label"
+            data-testid="chart-crosshair-price"
+            style={{ top: yPct(hover.y) }}
+          >
+            {fmtPrice(hover.price)}
+          </span>
+        )}
       </div>
 
       {/* OpenMarket-Style CVD Sub-Pane (Smooth Dual-Color Area vs EMA Baseline) */}
@@ -2549,8 +2812,17 @@ export function OpenMarketChart({
             {t.label}
           </span>
         ))}
+        {hover && (
+          <span
+            className="om-time-crosshair-label"
+            data-testid="chart-crosshair-time"
+            style={{ left: `${Math.max(5, Math.min(95, (hover.x / plotW) * 100)).toFixed(2)}%` }}
+          >
+            {hover.timeLabel}
+          </span>
+        )}
       </div>
-      <div className="om-axis-corner" aria-hidden="true">1s</div>
+      <div className="om-axis-corner" aria-hidden="true">{timeframe === '1m' ? '1m' : '1s'}</div>
     </div>
   );
 }

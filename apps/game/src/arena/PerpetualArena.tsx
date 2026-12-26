@@ -46,13 +46,15 @@ type SnipeTargetMode = 'QUICK' | 'HEADSHOT' | 'MAX';
 
 const SNIPE_TARGET_MODES: readonly {
   readonly mode: SnipeTargetMode;
+  readonly name: string;
+  readonly roeLabel: string;
   readonly label: string;
   readonly tpRoePct: number | null;
   readonly slRoePct: number | null;
 }[] = [
-  { mode: 'QUICK', label: 'QUICK (+15%/-15%)', tpRoePct: 15, slRoePct: -15 },
-  { mode: 'HEADSHOT', label: 'HEADSHOT (+30%/-20%)', tpRoePct: 30, slRoePct: -20 },
-  { mode: 'MAX', label: 'MAX (FREE)', tpRoePct: null, slRoePct: null },
+  { mode: 'QUICK', name: 'QUICK', roeLabel: '(+15%/-15%)', label: 'QUICK (+15%/-15%)', tpRoePct: 15, slRoePct: -15 },
+  { mode: 'HEADSHOT', name: 'HEADSHOT', roeLabel: '(+30%/-20%)', label: 'HEADSHOT (+30%/-20%)', tpRoePct: 30, slRoePct: -20 },
+  { mode: 'MAX', name: 'MAX', roeLabel: '(FREE)', label: 'MAX (FREE)', tpRoePct: null, slRoePct: null },
 ];
 
 function pickSettlementQuip(round: ArenaRoundSnapshot): string {
@@ -523,7 +525,7 @@ export function PerpetualArena({
       }
       setMinuteLoading(true);
       try {
-        const rows = await candleClient.getCandles(symbol, '1m', 60);
+        const rows = await candleClient.getCandles(symbol, '1m', 120);
         if (!cancelled) {
           setMinuteCandles(Array.isArray(rows) ? rows : []);
         }
@@ -1193,7 +1195,8 @@ export function PerpetualArena({
                       aria-pressed={targetMode === item.mode}
                       onClick={() => setTargetMode(item.mode)}
                     >
-                      {item.label}
+                      <span className="arena-target-mode">{item.name}</span>{' '}
+                      <span className="arena-target-roe">{item.roeLabel}</span>
                     </button>
                   ))}
                 </div>

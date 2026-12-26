@@ -65,16 +65,18 @@ def test_hot_perp_provider_reads_hive_parquet_and_classifies_market_state(tmp_pa
     assert isinstance(provider, MarketProvider)
     assert provider.source_file_for("ETH-USDT") == parquet_path
 
+    # 6 bars -> base_offset = 3 (mid-history start)
     t0 = provider.get_ticker("ETH-USDT")
     assert t0.status is MarketDataStatus.FRESH
     assert t0.data is not None
-    assert t0.data.price == Decimal("1518.5")
+    assert t0.data.price == Decimal("1522.1")
 
     tick_now[0] = 5.0
     t5 = provider.get_ticker("ETH-USDT")
     assert t5.status is MarketDataStatus.FRESH
     assert t5.data is not None
-    assert t5.data.price == Decimal("1524")
+    # (3 + 5) % 6 == 2 -> 1520.8
+    assert t5.data.price == Decimal("1520.8")
 
     flow = provider.get_flow("ETH-USDT")
     assert flow.status is MarketDataStatus.FRESH
@@ -139,27 +141,28 @@ def test_hot_perp_provider_loads_full_day_in_chronological_order_at_1tps(tmp_pat
     files = provider.source_files_for("ETH-USDT")
     assert [p.name for p in files] == ["00.parquet", "01.parquet"]
 
+    # 3 bars -> base_offset = 1
     c0 = provider.get_latest_candle("ETH-USDT")
     assert c0 is not None
-    assert c0["close"] == 1500.0
+    assert c0["close"] == 1501.0
     assert isinstance(c0["ts_ns"], int)
     assert "2026-12-23" in str(c0["timestamp"])
 
-    # Within the same second (+0.25s, +0.50s, +0.75s), candle stays on bar 0
+    # Within the same second (+0.25s, +0.50s, +0.75s), candle stays on bar 1
     mono[0] = 10.75
     c0_same = provider.get_latest_candle("ETH-USDT")
     assert c0_same is not None and c0_same["ts_ns"] == c0["ts_ns"]
 
-    # At +1.0s, advances to bar 1; at +3.0s, reaches hour 01.parquet (1510.0)
+    # At +1.0s advances to bar 2; at +2.0s wraps modulo length back to bar 0
     mono[0] = 11.0
     c1 = provider.get_latest_candle("ETH-USDT")
-    assert c1 is not None and c1["close"] == 1501.0
-    # Gap between 00:00:02 and 01:00:00 is > max_fill_gap (3598s), so the provider selects
+    assert c1 is not None and c1["close"] == 1502.0
+    # Gap between 00:00:02 and 01:00:00 is > max_fill_gap, so the provider selects
     # only the longest contiguous segment (00.parquet: 3 bars) and never stitches a fake cliff!
     mono[0] = 12.0
     c2 = provider.get_latest_candle("ETH-USDT")
     assert c2 is not None
-    assert c2["close"] == 1502.0
+    assert c2["close"] == 1500.0
 
 
 def test_hot_perp_fills_short_quiet_seconds_with_flat_carry_forward_bars(tmp_path: Path) -> None:
@@ -199,7 +202,8 @@ def test_hot_perp_fills_short_quiet_seconds_with_flat_carry_forward_bars(tmp_pat
         clock=lambda: BASE_TIME,
         monotonic_clock=lambda: mono[0],
     )
-    mono[0] = 3.0
+    # 4 bars -> base_offset 2; elapsed 1s -> idx 3, enough history for 4 bars.
+    mono[0] = 1.0
     candles = provider.get_recent_candles("ETH-USDT", count=4)
     assert len(candles) == 4
     # t=1s & t=2s are zero-volume carry-forward bars at 1500.0
@@ -248,10 +252,85 @@ def test_hot_perp_skips_long_recorder_outage_gaps_without_flatline(tmp_path: Pat
         clock=lambda: BASE_TIME,
         monotonic_clock=lambda: mono[0],
     )
-    mono[0] = 2.0
+    # 3 bars -> base_offset 1; elapsed 1s -> idx 2, returns the whole contiguous segment.
+    mono[0] = 1.0
     candles = provider.get_recent_candles("ETH-USDT", count=10)
     # Selects only the longest contiguous segment (t=45..47s) with zero dropout cliff
     assert len(candles) == 3
     assert candles[0]["open"] == 1508.01 and candles[0]["close"] == 1508.01
     assert candles[1]["open"] == 1508.01 and candles[1]["close"] == 1508.50
     assert candles[2]["open"] == 1508.50 and candles[2]["close"] == 1509.10
+
+
+def test_hot_perp_window_bars_never_wraps_or_leaks_future_bars(tmp_path: Path) -> None:
+    target_dir = (
+        tmp_path
+        / "venue=bitget"
+        / "market=perp"
+        / "stream=trade"
+        / "symbol=ETH"
+        / "date=2026-12-23"
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    base_ns = 1_797_984_000_000_000_000
+    rows = []
+    for sec in range(12):
+        ts_ns = base_ns + sec * 1_000_000_000
+        rows.append((ts_ns, ts_ns, "bitget", "perp", "ETH", 100.0 + sec, 1.0, 1))
+    table = pa.table(
+        {
+            "recv_ts_ns": pa.array([r[0] for r in rows], type=pa.int64()),
+            "exch_ts_ns": pa.array([r[1] for r in rows], type=pa.int64()),
+            "venue": pa.array([r[2] for r in rows], type=pa.string()),
+            "market": pa.array([r[3] for r in rows], type=pa.string()),
+            "symbol": pa.array([r[4] for r in rows], type=pa.string()),
+            "price": pa.array([r[5] for r in rows], type=pa.float64()),
+            "size": pa.array([r[6] for r in rows], type=pa.float64()),
+            "side": pa.array([r[7] for r in rows], type=pa.int8()),
+        }
+    )
+    pq.write_table(table, target_dir / "00.parquet")
+
+    mono = [0.0]
+    provider = HotParquetPerpMarketProvider(
+        parquet_root=tmp_path,
+        replay_date="2026-12-23",
+        clock=lambda: BASE_TIME,
+        monotonic_clock=lambda: mono[0],
+    )
+    # 12 bars -> base_offset 6. Asking for 50 bars must return bars[0:7] only,
+    # never wrap around to append bars from the tail of the array.
+    candles = provider.get_recent_candles("ETH-USDT", count=50)
+    assert len(candles) == 7
+    ts_list = [int(c["ts_ns"]) for c in candles]
+    assert ts_list == sorted(ts_list)
+    assert len(set(ts_list)) == len(ts_list)
+    assert [c["close"] for c in candles] == [100.0 + i for i in range(7)]
+    latest = provider.get_latest_candle("ETH-USDT")
+    assert latest is not None and latest["ts_ns"] == ts_list[-1]
+    ticker = provider.get_ticker("ETH-USDT")
+    assert ticker.data is not None and ticker.data.price == Decimal("106")
+
+
+def test_hot_perp_current_index_base_offset_formula(tmp_path: Path) -> None:
+    provider = HotParquetPerpMarketProvider(
+        parquet_root=tmp_path,
+        monotonic_clock=lambda: 0.0,
+    )
+    assert provider._current_index(tuple(range(7200))) == 3600
+    assert provider._current_index(tuple(range(7199))) == 3599
+    assert provider._current_index(tuple(range(100))) == 50
+    assert provider._current_index(tuple(range(3))) == 1
+    assert provider._current_index(tuple(range(1))) == 0
+
+
+def test_hot_perp_max_fill_gap_defaults_to_30_and_honors_env(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.delenv("DEEP_HOT_PARQUET_MAX_FILL_GAP", raising=False)
+    provider = HotParquetPerpMarketProvider(parquet_root=tmp_path)
+    assert provider._max_fill_gap_seconds == 30
+
+    monkeypatch.setenv("DEEP_HOT_PARQUET_MAX_FILL_GAP", "12")
+    provider_env = HotParquetPerpMarketProvider(parquet_root=tmp_path)
+    assert provider_env._max_fill_gap_seconds == 12

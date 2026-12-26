@@ -118,12 +118,27 @@ def _candle_epoch_seconds(candle: dict[str, object]) -> float | None:
     return None
 
 
-def _aggregate_candles(raw_candles: list[dict[str, object]], *, bucket_seconds: int, limit: int) -> list[ArenaCandleItem]:
-    buckets: dict[int, dict[str, float | int]] = {}
+def _aggregate_candles(
+    raw_candles: list[dict[str, object]],
+    *,
+    bucket_seconds: int,
+    limit: int,
+    max_epoch: float | None = None,
+) -> list[ArenaCandleItem]:
+    parsed: list[tuple[float, dict[str, object]]] = []
     for candle in raw_candles:
         epoch = _candle_epoch_seconds(candle)
         if epoch is None:
             continue
+        if max_epoch is not None and epoch > max_epoch + 1e-6:
+            continue
+        parsed.append((epoch, candle))
+    # Never trust raw ordering: sort chronologically before OHLC aggregation so
+    # open/close are taken from the true earliest/latest tick in each bucket.
+    parsed.sort(key=lambda item: item[0])
+
+    buckets: dict[int, dict[str, float | int]] = {}
+    for epoch, candle in parsed:
         close = _safe_float(candle.get("close"), _safe_float(candle.get("price")))
         open_px = _safe_float(candle.get("open"), close) or close
         if close <= 0 and open_px <= 0:
@@ -339,5 +354,51 @@ def get_arena_candles(
             raw_candles = list(get_recent_candles(normalized_symbol, count=limit * bucket_seconds))
         except Exception:
             raw_candles = []
-    candles = _aggregate_candles(raw_candles, bucket_seconds=bucket_seconds, limit=limit)
+
+    # Pin aggregated candles to the current live tick: never emit a bucket past the
+    # live tick timestamp, and make the latest candle close match the live tick price.
+    live_tick_epoch: float | None = None
+    live_tick_price: float | None = None
+    get_ticker = getattr(market_provider, "get_ticker", None)
+    if callable(get_ticker):
+        try:
+            ticker_read = get_ticker(normalized_symbol)
+            ticker_data = getattr(ticker_read, "data", None)
+            if ticker_data is not None:
+                raw_price = _safe_float(getattr(ticker_data, "price", None), 0.0)
+                if raw_price > 0:
+                    live_tick_price = raw_price
+                ticker_ts = getattr(ticker_data, "timestamp", None)
+                if isinstance(ticker_ts, datetime):
+                    live_tick_epoch = ticker_ts.timestamp()
+                elif isinstance(ticker_ts, str) and ticker_ts:
+                    try:
+                        live_tick_epoch = datetime.fromisoformat(
+                            ticker_ts.replace("Z", "+00:00")
+                        ).timestamp()
+                    except ValueError:
+                        live_tick_epoch = None
+        except Exception:
+            live_tick_epoch = None
+            live_tick_price = None
+
+    candles = _aggregate_candles(
+        raw_candles,
+        bucket_seconds=bucket_seconds,
+        limit=limit,
+        max_epoch=live_tick_epoch,
+    )
+    if candles and live_tick_price is not None:
+        last = candles[-1]
+        rounded_live = round(float(live_tick_price), 6)
+        candles[-1] = ArenaCandleItem(
+            open=last.open,
+            high=round(max(last.high, rounded_live), 6),
+            low=round(min(last.low, rounded_live), 6),
+            close=rounded_live,
+            volume=last.volume,
+            flow=last.flow,
+            timestamp=last.timestamp,
+            ts_ns=last.ts_ns,
+        )
     return ArenaCandlesResponse(symbol=normalized_symbol, tf="1m" if bucket_seconds == 60 else "1s", candles=candles)

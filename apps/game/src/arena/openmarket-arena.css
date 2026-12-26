@@ -20,6 +20,45 @@
   min-height: 0;
   overflow: hidden;
   background: #0a0e10;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+.om-plot-area.is-panning {
+  cursor: grabbing;
+}
+
+.om-crosshair {
+  pointer-events: none;
+}
+
+.om-live-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 7;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid rgba(200, 255, 61, 0.72);
+  background: rgba(10, 14, 16, 0.92);
+  color: #c8ff3d;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.om-live-btn:hover {
+  background: #c8ff3d;
+  border-color: #c8ff3d;
+  color: #060911;
 }
 
 .om-chart-svg {
@@ -37,8 +76,14 @@
   border-left: 1px solid #323b3f;
   overflow: hidden;
   user-select: none;
+  cursor: ns-resize;
+  touch-action: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.om-price-axis.is-dragging {
+  cursor: grabbing;
 }
 
 .om-price-tick {
@@ -84,6 +129,24 @@
   color: #0a0e10;
 }
 
+.om-axis-crosshair-label {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  transform: translateY(-50%);
+  padding: 2px 4px;
+  border: 1px solid rgba(233, 231, 222, 0.55);
+  background: #232a2e;
+  color: #e9e7de;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+  z-index: 5;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Native HTML Bottom Time Axis */
 .om-time-axis {
   position: relative;
@@ -103,6 +166,22 @@
   font-weight: 600;
   color: #899194;
   white-space: nowrap;
+}
+
+.om-time-crosshair-label {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px 6px;
+  border: 1px solid rgba(233, 231, 222, 0.55);
+  background: #232a2e;
+  color: #e9e7de;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  z-index: 5;
+  pointer-events: none;
 }
 
 .om-axis-corner {

@@ -102,7 +102,7 @@ describe('SNIPED arena upgrades', () => {
     fireEvent.click(screen.getByTestId('chart-tf-1m'));
 
     await waitFor(() => {
-      expect(getCandles).toHaveBeenCalledWith('ETH-USDT', '1m', 60);
+      expect(getCandles).toHaveBeenCalledWith('ETH-USDT', '1m', 120);
     });
     expect(await screen.findByLabelText(/ETH-USDT perpetual 1m live candlestick chart/i)).toBeTruthy();
     await waitFor(() => {

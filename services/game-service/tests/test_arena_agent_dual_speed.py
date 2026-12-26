@@ -259,3 +259,94 @@ def test_arena_candles_aggregates_1s_feed_into_1m_ohlcv_and_flow() -> None:
 
     bad = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=15x&limit=60")
     assert bad.status_code == 400
+
+
+class _CandleAlignmentStub(_StubPerpProvider):
+    def __init__(self) -> None:
+        super().__init__(price=1600.0, flow=0.1)
+        self.base_ns = 1_797_984_000_000_000_000
+        self.tick_epoch = self.base_ns / 1e9 + 125.0
+        self.raw: list[dict[str, object]] = []
+        for sec in range(126):
+            p = 1500.0 + sec * 0.1
+            ts_ns = self.base_ns + sec * 1_000_000_000
+            self.raw.append(
+                {
+                    "open": p - 0.05,
+                    "high": p + 0.1,
+                    "low": p - 0.1,
+                    "close": p,
+                    "flow": 0.2,
+                    "volume": 1.0,
+                    "ts_ns": ts_ns,
+                }
+            )
+        # Future leakage candidates beyond the live tick must be discarded.
+        for sec in range(127, 131):
+            ts_ns = self.base_ns + sec * 1_000_000_000
+            self.raw.append(
+                {
+                    "open": 9999.0,
+                    "high": 9999.0,
+                    "low": 9999.0,
+                    "close": 9999.0,
+                    "flow": 1.0,
+                    "volume": 50.0,
+                    "ts_ns": ts_ns,
+                }
+            )
+        # Deliberately unsorted to verify deterministic chronological aggregation.
+        self.raw.reverse()
+
+    def get_ticker(self, symbol: str) -> MarketRead[Ticker]:
+        ts = datetime.fromtimestamp(self.tick_epoch, tz=UTC)
+        return MarketRead(
+            status=MarketDataStatus.FRESH,
+            data=Ticker(
+                symbol=symbol,
+                price=Decimal(str(self.price)),
+                volume=Decimal("12"),
+                timestamp=ts,
+            ),
+            observed_at=ts,
+            max_age_ms=5000,
+        )
+
+    def get_recent_candles(self, symbol: str, count: int = 300):
+        return list(self.raw)
+
+
+def test_arena_candles_1m_strict_monotonic_limit_300_and_live_tick_aligned() -> None:
+    provider = _CandleAlignmentStub()
+    client = TestClient(_make_test_app(provider))
+
+    resp = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=1m&limit=300")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["tf"] == "1m"
+    candles = body["candles"]
+    assert len(candles) == 3
+    ts_list = [c["ts_ns"] for c in candles]
+    assert ts_list == sorted(ts_list)
+    assert len(set(ts_list)) == len(ts_list)
+    # Earliest open preserved despite reversed raw input.
+    assert candles[0]["open"] == round(1500.0 - 0.05, 6)
+    # Future bars beyond live tick are not included and last close matches ticker.
+    ticker_ts_ns = int(provider.tick_epoch * 1_000_000_000)
+    assert ts_list[-1] <= ticker_ts_ns
+    assert candles[-1]["close"] == 1600.0
+    assert candles[-1]["high"] >= 1600.0
+    assert candles[-1]["low"] <= 1600.0
+
+    resp_1s = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=1s&limit=300")
+    assert resp_1s.status_code == 200
+    candles_1s = resp_1s.json()["candles"]
+    ts_1s = [c["ts_ns"] for c in candles_1s]
+    assert len(candles_1s) == 126
+    assert ts_1s == sorted(ts_1s)
+    assert len(set(ts_1s)) == len(ts_1s)
+    assert ts_1s[-1] <= ticker_ts_ns
+    assert candles_1s[-1]["close"] == 1600.0
+
+    too_many = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=1m&limit=301")
+    assert too_many.status_code == 422

@@ -291,7 +291,7 @@ export class ArenaApiClient {
   getCandles(
     symbol: string,
     tf: '1s' | '1m' | string = '1m',
-    limit = 60,
+    limit = 120,
   ): Promise<ArenaCandle[]> {
     const params = new URLSearchParams({
       symbol,
@@ -376,7 +376,7 @@ export async function fetchArenaMarkets(accessToken: string): Promise<ArenaMarke
 export async function getCandles(
   symbol: string,
   tf: '1s' | '1m' | string = '1m',
-  limit = 60,
+  limit = 120,
   options?: { readonly accessToken?: string | null; readonly baseUrl?: string },
 ): Promise<ArenaCandle[]> {
   const base = options?.baseUrl ??
@@ -401,7 +401,7 @@ export async function getCandles(
 export async function fetchArenaCandles(
   symbol: string,
   tf: '1s' | '1m' | string = '1m',
-  limit = 60,
+  limit = 120,
   accessToken?: string | null,
 ): Promise<ArenaCandle[]> {
   return getCandles(symbol, tf, limit, { accessToken });
