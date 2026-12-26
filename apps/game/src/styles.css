@@ -183,7 +183,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .pressure-core[data-state='CRITICAL'] .pressure-meter span { width: 100%; background: #ff5d45; }
 .pressure-core small { display: block; margin-top: 7px; color: #929a9d; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 8px; }
 .protocol-panel { display: flex; flex: 0 0 auto; flex-direction: column; }
-.protocol-panel::before { width: 28px; height: 2px; background: #a86bff; opacity: 0.8; }
+.protocol-panel::before { background: #a86bff; }
 .protocol-heading strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; letter-spacing: 0.08em; }
 .protocol-grid { display: grid; flex: 0 0 auto; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .protocol-button { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 62px; gap: 6px; padding: 10px 11px; overflow: hidden; color: #e9e7de; background: #0d1316; border: 1px solid #202a2e; border-radius: 6px; cursor: pointer; text-align: left; }
@@ -1598,12 +1598,10 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 .arena-rail .protocol-panel {
   flex: 0 0 auto;
-  padding: 12px;
+  padding: 10px 11px 11px;
   display: flex;
   flex-direction: column;
-  border-color: #1f292d;
-  border-radius: 8px;
-  background: #0b1013;
+  border-radius: 0;
 }
 
 .arena-rail .protocol-grid {
