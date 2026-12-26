@@ -3061,28 +3061,30 @@ body,
   position: relative;
   z-index: 20;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px;
+  gap: 0;
+  padding: 0;
   border-bottom: 1px solid #242e33;
-  background: rgba(11, 15, 17, 0.95);
+  background: rgba(11, 15, 17, 0.96);
+  height: 36px;
   min-height: 36px;
 }
 
 .arena-toolbar-left {
   display: inline-flex;
-  align-items: center;
-  gap: 14px;
+  align-items: stretch;
+  gap: 0;
   min-width: 0;
 }
 
 .arena-toolbar-right {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
+  gap: 0;
   margin-left: auto;
   flex-shrink: 0;
+  border-left: 1px solid #242e33;
 }
 
 .arena-symbol-trigger {
@@ -3090,21 +3092,22 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  background: #141a1e;
-  border: 1px solid #344046;
+  height: 100%;
+  padding: 0 12px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid #242e33;
   color: #f3f7f8;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.05em;
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: background 110ms ease, color 110ms ease;
 }
 
 .arena-symbol-trigger:hover {
-  border-color: #c8ff2e;
-  background: #192226;
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .arena-symbol-caret {
@@ -3115,19 +3118,21 @@ body,
 .arena-fee-badge {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 2px 5px;
+  border-radius: 3px;
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  border: 1px solid #364147;
+  letter-spacing: 0.05em;
+  border: 0;
   color: #c8ff2e;
-  background: rgba(200, 255, 46, 0.08);
+  background: rgba(200, 255, 46, 0.11);
 }
 
 .arena-toolbar-metrics {
   display: inline-flex;
   align-items: center;
   gap: 14px;
+  padding: 0 14px;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
@@ -3335,38 +3340,37 @@ body,
 /* === Arena Timeframe Switch (1S / 1M) === */
 .arena-tf-switch {
   display: inline-flex;
-  align-items: center;
-  border: 1px solid #344046;
-  background: #0d1215;
-  overflow: hidden;
+  align-items: stretch;
+  border: 0;
+  border-right: 1px solid #242e33;
+  background: transparent;
+  overflow: visible;
 }
 
 .arena-tf-btn {
   appearance: none;
   border: 0;
   background: transparent;
-  color: #9aa7ad;
+  color: #8c99a0;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  padding: 5px 10px;
+  padding: 0 11px;
+  height: 100%;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
-}
-
-.arena-tf-btn + .arena-tf-btn {
-  border-left: 1px solid #344046;
+  transition: background 110ms ease, color 110ms ease, box-shadow 110ms ease;
 }
 
 .arena-tf-btn:hover {
   color: #e9e7de;
-  background: #172026;
+  background: rgba(255, 255, 255, 0.045);
 }
 
 .arena-tf-btn.is-active {
-  background: #c8ff2e;
-  color: #060911;
+  background: rgba(200, 255, 46, 0.09);
+  color: #c8ff2e;
+  box-shadow: inset 0 -2px 0 #c8ff2e;
 }
 
 .arena-tf-loading {
