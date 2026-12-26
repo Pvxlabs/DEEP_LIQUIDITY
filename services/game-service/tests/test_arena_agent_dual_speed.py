@@ -235,3 +235,27 @@ def test_system1_websocket_stream_and_bidirectional_execution() -> None:
         res2 = ws.receive_json()
         assert res2["ok"] is True
         assert res2["round"]["round_number"] == 2
+
+
+def test_arena_candles_aggregates_1s_feed_into_1m_ohlcv_and_flow() -> None:
+    provider = _StubPerpProvider(price=1540.0, flow=0.55)
+    client = TestClient(_make_test_app(provider))
+
+    resp = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=1m&limit=60")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["symbol"] == "ETH-USDT"
+    assert body["tf"] == "1m"
+    candles = body["candles"]
+    # Stub only exposes 60 raw 1s candles (< 3600), aggregation should still work.
+    assert len(candles) == 1
+    candle = candles[0]
+    assert candle["open"] <= candle["high"]
+    assert candle["low"] <= candle["close"]
+    assert candle["high"] > candle["low"]
+    assert candle["volume"] > 0
+    assert -1.0 <= candle["flow"] <= 1.0
+    assert candle["timestamp"].endswith("Z")
+
+    bad = client.get("/api/v1/arena/candles?symbol=ETH-USDT&tf=15x&limit=60")
+    assert bad.status_code == 400

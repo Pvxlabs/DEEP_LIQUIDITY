@@ -89,6 +89,9 @@ def _allows_arena_agent_key(path: str) -> bool:
 
 
 def _service_context_for_path(path: str) -> str | None:
+    # Public read-only market candles feed (no identity/order data).
+    if path == "/api/v1/arena/candles":
+        return None
     if (
         path == "/api/v1/game"
         or path.startswith("/api/v1/game/")

@@ -5,6 +5,7 @@ import {
   ArenaApiError,
   type ArenaActionType,
   type ArenaAgentPolicy,
+  type ArenaCandle,
   type ArenaConditionalTriggers,
   fetchArenaMarkets,
   type ArenaMarketSummary,
@@ -40,6 +41,19 @@ const fmtPrice = (val: number) =>
   val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const fmtSignedUsd = (val: number) => `${val >= 0 ? '+' : '-'}$${Math.abs(val).toFixed(2)}`;
+
+type SnipeTargetMode = 'QUICK' | 'HEADSHOT' | 'MAX';
+
+const SNIPE_TARGET_MODES: readonly {
+  readonly mode: SnipeTargetMode;
+  readonly label: string;
+  readonly tpRoePct: number | null;
+  readonly slRoePct: number | null;
+}[] = [
+  { mode: 'QUICK', label: 'QUICK (+15%/-15%)', tpRoePct: 15, slRoePct: -15 },
+  { mode: 'HEADSHOT', label: 'HEADSHOT (+30%/-20%)', tpRoePct: 30, slRoePct: -20 },
+  { mode: 'MAX', label: 'MAX (FREE)', tpRoePct: null, slRoePct: null },
+];
 
 function pickSettlementQuip(round: ArenaRoundSnapshot): string {
   const key = `${round.round_id}:${round.round_number}`;
@@ -143,6 +157,13 @@ export function PerpetualArena({
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [lastSettingsTab, setLastSettingsTab] = useState<SettingsTab>('account');
   const [smcConfig, setSmcConfig] = useState<SmcConfig>(() => readStoredSmcConfig());
+  const [chartTimeframe, setChartTimeframe] = useState<'1s' | '1m'>('1s');
+  const [minuteCandles, setMinuteCandles] = useState<readonly ArenaCandle[]>([]);
+  const [minuteLoading, setMinuteLoading] = useState(false);
+  const [targetMode, setTargetMode] = useState<SnipeTargetMode>('QUICK');
+  const [autoBeEnabled, setAutoBeEnabled] = useState(true);
+  const autoBeStateRef = useRef<{ key: string; armed: boolean }>({ key: '', armed: false });
+  const autoCloseInFlightRef = useRef(false);
 
   const handleSmcConfigChange = useCallback((next: SmcConfig) => {
     setSmcConfig(next);
@@ -479,6 +500,155 @@ export function PerpetualArena({
     [accessToken, client, handleApiError, marginChoice, onOpenLogin, pushCallout, triggerLaserFx],
   );
 
+  const activeTargetSpec =
+    SNIPE_TARGET_MODES.find((item) => item.mode === targetMode) ?? SNIPE_TARGET_MODES[0];
+
+  // 1M candles fetch for chart timeframe switch
+  useEffect(() => {
+    if (chartTimeframe !== '1m') {
+      setMinuteLoading(false);
+      return;
+    }
+    if (!accessToken) {
+      setMinuteCandles([]);
+      return;
+    }
+    let cancelled = false;
+    const loadMinuteCandles = async () => {
+      const candleClient = client as ArenaApiClient & {
+        getCandles?: (sym: string, tf?: string, limit?: number) => Promise<ArenaCandle[]>;
+      };
+      if (typeof candleClient.getCandles !== 'function') {
+        return;
+      }
+      setMinuteLoading(true);
+      try {
+        const rows = await candleClient.getCandles(symbol, '1m', 60);
+        if (!cancelled) {
+          setMinuteCandles(Array.isArray(rows) ? rows : []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          if (err instanceof ArenaApiError && err.status === 401) {
+            handleApiError(err);
+          }
+        }
+      } finally {
+        if (!cancelled) {
+          setMinuteLoading(false);
+        }
+      }
+    };
+    void loadMinuteCandles();
+    const timer = window.setInterval(() => {
+      void loadMinuteCandles();
+    }, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [accessToken, chartTimeframe, client, handleApiError, symbol]);
+
+  // Merge live 1s latest tick into latest 1M candle so chart stays realtime
+  const mergedMinuteCandles = useMemo(() => {
+    if (chartTimeframe !== '1m' || minuteCandles.length === 0) {
+      return undefined;
+    }
+    const history = round?.history ?? [];
+    const latest = history[history.length - 1];
+    if (!latest) {
+      return minuteCandles;
+    }
+    const latestPrice = latest.close ?? latest.price ?? round?.mark_price;
+    if (!Number.isFinite(latestPrice)) {
+      return minuteCandles;
+    }
+    const last = minuteCandles[minuteCandles.length - 1];
+    const mergedLast: ArenaCandle = {
+      ...last,
+      high: Math.max(last.high, latestPrice, latest.high ?? latestPrice),
+      low: Math.min(last.low, latestPrice, latest.low ?? latestPrice),
+      close: latestPrice,
+      flow: latest.flow ?? last.flow,
+    };
+    return [...minuteCandles.slice(0, -1), mergedLast];
+  }, [chartTimeframe, minuteCandles, round?.history, round?.mark_price]);
+
+  // Snipe target TP/SL visual levels derived from selected ROE target and leverage
+  const snipeTarget = useMemo(() => {
+    const spec = activeTargetSpec;
+    const entry = round?.entry_price ?? null;
+    const side = round?.position_side ?? 'FLAT';
+    if (spec.mode === 'MAX' || side === 'FLAT' || entry === null || entry <= 0) {
+      return {
+        mode: spec.mode,
+        tpPrice: null as number | null,
+        slPrice: null as number | null,
+        tpRoePct: spec.tpRoePct,
+        slRoePct: spec.slRoePct,
+      };
+    }
+    const lev = Math.max(1, round?.effective_leverage ?? leverageChoice);
+    const dir = side === 'LONG' ? 1 : -1;
+    const tpPrice =
+      spec.tpRoePct !== null ? entry * (1 + (dir * (spec.tpRoePct / 100)) / lev) : null;
+    const slPrice =
+      spec.slRoePct !== null ? entry * (1 + (dir * (spec.slRoePct / 100)) / lev) : null;
+    return {
+      mode: spec.mode,
+      tpPrice,
+      slPrice,
+      tpRoePct: spec.tpRoePct,
+      slRoePct: spec.slRoePct,
+    };
+  }, [activeTargetSpec, leverageChoice, round?.effective_leverage, round?.entry_price, round?.position_side]);
+
+  // Auto-BE + snipe target auto close (client-side tactical assist on authoritative snapshot)
+  useEffect(() => {
+    const active = round;
+    if (!active || active.status !== 'RUNNING' || active.position_side === 'FLAT') {
+      autoBeStateRef.current = { key: '', armed: false };
+      autoCloseInFlightRef.current = false;
+      return;
+    }
+    const marginBase = Math.max(0.01, active.initial_margin || 1);
+    const inconsistentFixture =
+      Math.abs(active.unrealized_pnl) > 0 &&
+      Math.abs(active.net_pnl) === 0 &&
+      Math.abs(active.equity - active.initial_margin) < 0.01;
+    const netUsd = inconsistentFixture ? active.unrealized_pnl : active.net_pnl;
+    const roePct = (netUsd / marginBase) * 100;
+    const effLev = Math.max(1, active.effective_leverage ?? leverageChoice);
+    const takerRate = active.taker_fee_rate ?? 0.00015;
+    const rtFeeBps = Math.max(0, takerRate) * 2 * 10000;
+    const safeRoePct = Math.max(8, (rtFeeBps * effLev) / 100 * 2.5);
+    const posKey = `${active.round_id}:${active.round_number}:${active.position_side}:${active.entry_price ?? 0}:${active.position_stacks ?? 1}`;
+    if (autoBeStateRef.current.key !== posKey) {
+      autoBeStateRef.current = { key: posKey, armed: false };
+    }
+    if (!autoBeEnabled) {
+      autoBeStateRef.current.armed = false;
+    } else if (roePct >= safeRoePct) {
+      autoBeStateRef.current.armed = true;
+    }
+    const spec = SNIPE_TARGET_MODES.find((item) => item.mode === targetMode) ?? SNIPE_TARGET_MODES[0];
+    const hitTargetTp = spec.tpRoePct !== null && roePct >= spec.tpRoePct;
+    const hitTargetSl = spec.slRoePct !== null && roePct <= spec.slRoePct;
+    const autoBeTrailHit =
+      autoBeEnabled && autoBeStateRef.current.armed && roePct <= 2;
+    if (
+      !(hitTargetTp || hitTargetSl || autoBeTrailHit) ||
+      busyAction !== null ||
+      autoCloseInFlightRef.current
+    ) {
+      return;
+    }
+    autoCloseInFlightRef.current = true;
+    void sendAction('CLOSE').finally(() => {
+      autoCloseInFlightRef.current = false;
+    });
+  }, [autoBeEnabled, busyAction, leverageChoice, round, sendAction, targetMode]);
+
   // Instant keyboard controls (A/Up=LONG, S/Down=SHORT, X/Space=CLOSE, 1-4=Skills, Enter=Next Round)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -741,6 +911,29 @@ export function PerpetualArena({
                   <span className="arena-fee-badge">{activeFeeBp}bp</span>
                   <span className="arena-symbol-caret" aria-hidden="true">▾</span>
                 </button>
+                <div className="arena-tf-switch" role="group" aria-label="Chart Timeframe">
+                  <button
+                    type="button"
+                    className={`arena-tf-btn${chartTimeframe === '1s' ? ' is-active' : ''}`}
+                    data-testid="chart-tf-1s"
+                    aria-pressed={chartTimeframe === '1s'}
+                    onClick={() => setChartTimeframe('1s')}
+                  >
+                    1S
+                  </button>
+                  <button
+                    type="button"
+                    className={`arena-tf-btn${chartTimeframe === '1m' ? ' is-active' : ''}`}
+                    data-testid="chart-tf-1m"
+                    aria-pressed={chartTimeframe === '1m'}
+                    onClick={() => setChartTimeframe('1m')}
+                  >
+                    1M
+                  </button>
+                </div>
+                <span className="arena-tf-loading" aria-live="polite">
+                  {chartTimeframe === '1m' && minuteLoading ? 'SYNC...' : ''}
+                </span>
                 <div className="arena-toolbar-metrics">
                   <span className="arena-toolbar-chip">
                     <em>MARK</em>
@@ -850,7 +1043,17 @@ export function PerpetualArena({
 
             <div className="arena-chart-stage">
               {round && round.history.length > 0 ? (
-                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} fireControl={fireControl} smcConfig={smcConfig} toolbarRightEl={toolbarRightEl} />
+                <OpenMarketChart
+                  round={round}
+                  laserShot={laserShot}
+                  hitCallouts={hitCallouts}
+                  fireControl={fireControl}
+                  smcConfig={smcConfig}
+                  toolbarRightEl={toolbarRightEl}
+                  candles={mergedMinuteCandles}
+                  timeframe={chartTimeframe}
+                  snipeTarget={snipeTarget}
+                />
               ) : (
                 <div className="arena-chart-empty">
                   {accessToken ? (
@@ -975,6 +1178,35 @@ export function PerpetualArena({
                     {lv}x
                   </button>
                 ))}
+              </div>
+            </div>
+            <div className="arena-seg-group arena-target-group">
+              <span className="arena-seg-label">TARGET</span>
+              <div className="arena-target-body">
+                <div className="arena-seg-pills arena-target-pills" role="group" aria-label="Snipe Target Mode">
+                  {SNIPE_TARGET_MODES.map((item) => (
+                    <button
+                      key={item.mode}
+                      type="button"
+                      className={`arena-seg-btn arena-target-btn${targetMode === item.mode ? ' is-active' : ''}`}
+                      data-testid={`target-mode-${item.mode.toLowerCase()}`}
+                      aria-pressed={targetMode === item.mode}
+                      onClick={() => setTargetMode(item.mode)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className={`arena-autobe-toggle${autoBeEnabled ? ' is-on' : ''}`}
+                  data-testid="auto-be-toggle"
+                  aria-pressed={autoBeEnabled}
+                  onClick={() => setAutoBeEnabled((prev) => !prev)}
+                >
+                  <span>AUTO-BE</span>
+                  <strong>{autoBeEnabled ? 'ON' : 'OFF'}</strong>
+                </button>
               </div>
             </div>
           </div>

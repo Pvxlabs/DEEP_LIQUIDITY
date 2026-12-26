@@ -51,6 +51,17 @@ export interface ArenaPlayerStats {
   readonly cumulative_fees?: number;
 }
 
+export interface ArenaCandle {
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly close: number;
+  readonly volume: number;
+  readonly flow: number;
+  readonly timestamp: string;
+  readonly ts_ns?: number;
+}
+
 export interface ArenaMarketDimensions {
   readonly trend: string;
   readonly volatility: string;
@@ -277,6 +288,28 @@ export class ArenaApiClient {
     return this.request<ArenaPlayerStats>('/api/v1/arena/stats', accessToken);
   }
 
+  getCandles(
+    symbol: string,
+    tf: '1s' | '1m' | string = '1m',
+    limit = 60,
+  ): Promise<ArenaCandle[]> {
+    const params = new URLSearchParams({
+      symbol,
+      tf,
+      limit: String(limit),
+    });
+    return fetch(`${this.baseUrl}/api/v1/arena/candles?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    }).then(async (response) => {
+      if (!response.ok) {
+        throw new ArenaApiError(response.status, `Candles fetch failed (${response.status})`);
+      }
+      const data = (await response.json()) as { candles?: ArenaCandle[] };
+      return data.candles ?? [];
+    });
+  }
+
   getAgentPolicy(accessToken: string): Promise<ArenaAgentPolicy> {
     return this.request<ArenaAgentPolicy>('/api/v1/arena/agent/policy', accessToken);
   }
@@ -338,4 +371,38 @@ export async function fetchArenaMarkets(accessToken: string): Promise<ArenaMarke
   }
   const data = (await res.json()) as { markets?: ArenaMarketSummary[] };
   return data.markets ?? [];
+}
+
+export async function getCandles(
+  symbol: string,
+  tf: '1s' | '1m' | string = '1m',
+  limit = 60,
+  options?: { readonly accessToken?: string | null; readonly baseUrl?: string },
+): Promise<ArenaCandle[]> {
+  const base = options?.baseUrl ??
+    ((typeof window !== 'undefined' && window.location?.hostname)
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : 'http://127.0.0.1:8000');
+  const params = new URLSearchParams({ symbol, tf, limit: String(limit) });
+  const res = await fetch(`${base.replace(/\/+$/, '')}/api/v1/arena/candles?${params.toString()}`, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/json',
+      ...(options?.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {}),
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Candles fetch failed (${res.status})`);
+  }
+  const data = (await res.json()) as { candles?: ArenaCandle[] };
+  return data.candles ?? [];
+}
+
+export async function fetchArenaCandles(
+  symbol: string,
+  tf: '1s' | '1m' | string = '1m',
+  limit = 60,
+  accessToken?: string | null,
+): Promise<ArenaCandle[]> {
+  return getCandles(symbol, tf, limit, { accessToken });
 }

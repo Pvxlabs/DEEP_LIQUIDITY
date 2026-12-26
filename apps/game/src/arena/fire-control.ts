@@ -170,15 +170,27 @@ export function computeFireControl(
     { key: 'REG', active: regOk && candidateDir !== null, tone: regOk && candidateDir !== null ? dirTone : 'off' },
   ];
   const score = lamps.filter((l) => l.active).length;
+  const takerFeeRate = round.taker_fee_rate ?? 0.00015;
+  const rtFeeBps = Math.max(0, takerFeeRate) * 2 * 10000;
+  const feeVolFloorBps = rtFeeBps * 1.6;
+  const lowVolNoise = vol15sBps < feeVolFloorBps;
 
   let strikeAction: StrikeAction = 'WAIT';
   let reticleLabel = 'AIM // READY';
   let strikeReason = 'WAIT CONFLUENCE';
 
-  if (candidateDir && flowOk && score >= 3) {
+  if (lowVolNoise) {
+    strikeAction = 'HOLD_FIRE';
+    reticleLabel = 'NOISE // LOW VOL';
+    strikeReason = `VOL ${vol15sBps.toFixed(1)}bp < ${feeVolFloorBps.toFixed(1)}bp FEE FLOOR`;
+  } else if (candidateDir && flowOk && score >= 3) {
     strikeAction = candidateDir === 'long' ? 'STRIKE_LONG' : 'STRIKE_SHORT';
-    reticleLabel = candidateDir === 'long' ? 'STRIKE // LONG' : 'STRIKE // SHORT';
+    reticleLabel = candidateDir === 'long' ? 'LOCKED // LONG' : 'LOCKED // SHORT';
     strikeReason = mode === 'REVERT' ? 'EXTREME REVERT' : 'VWAP + FLOW';
+  } else if (score === 2) {
+    strikeAction = 'WAIT';
+    reticleLabel = 'PRESSURE // READY';
+    strikeReason = '2/4 CONFLUENCE · COILING';
   } else if (volRegime === 'SPIKE' || Math.abs(delta15s) < 0.1) {
     strikeAction = 'HOLD_FIRE';
     reticleLabel = 'HOLD FIRE';

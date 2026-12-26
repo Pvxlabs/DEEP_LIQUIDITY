@@ -3288,3 +3288,171 @@ body,
   .arena-market-table th,
   .arena-market-table td { padding: 10px 12px; font-size: 11px; }
 }
+
+/* === Arena Timeframe Switch (1S / 1M) === */
+.arena-tf-switch {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #344046;
+  background: #0d1215;
+  overflow: hidden;
+}
+
+.arena-tf-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #9aa7ad;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.arena-tf-btn + .arena-tf-btn {
+  border-left: 1px solid #344046;
+}
+
+.arena-tf-btn:hover {
+  color: #e9e7de;
+  background: #172026;
+}
+
+.arena-tf-btn.is-active {
+  background: #c8ff2e;
+  color: #060911;
+}
+
+.arena-tf-loading {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #7c8a91;
+  min-width: 38px;
+}
+
+/* === Snipe Target Mode + Auto-BE compact controls === */
+.arena-target-group {
+  align-items: stretch;
+}
+
+.arena-target-body {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.arena-target-pills {
+  flex: 1 1 auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: row;
+}
+
+.arena-target-btn {
+  font-size: 0.56rem;
+  line-height: 1.15;
+  padding: 0.3rem 0.15rem;
+  white-space: normal;
+  min-width: 0;
+}
+
+.arena-autobe-toggle {
+  appearance: none;
+  flex: 0 0 auto;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 54px;
+  padding: 0.2rem 0.32rem;
+  border: 1px solid #344046;
+  background: #0a0e10;
+  color: #7c8a91;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.arena-autobe-toggle span {
+  font-size: 0.5rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.arena-autobe-toggle strong {
+  font-size: 0.64rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.arena-autobe-toggle.is-on {
+  border-color: rgba(40, 255, 138, 0.65);
+  background: rgba(10, 28, 18, 0.85);
+  color: #28ff8a;
+}
+
+/* === Breakeven + Snipe Target Chart Levels === */
+.arena-level-tag.tag-be {
+  background: rgba(28, 24, 8, 0.56);
+  border: 1px solid rgba(255, 215, 74, 0.52);
+  color: rgba(255, 215, 74, 0.92);
+}
+
+.arena-level-tag.tag-be.is-profit {
+  background: rgba(8, 30, 18, 0.62);
+  border-color: rgba(40, 255, 138, 0.72);
+  color: #28ff8a;
+}
+
+.arena-level-tag.tag-snipe-tp {
+  background: rgba(8, 24, 32, 0.56);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+
+.arena-level-tag.tag-snipe-sl {
+  background: rgba(32, 20, 8, 0.56);
+  border: 1px solid rgba(255, 179, 71, 0.55);
+  color: #ffc078;
+}
+
+/* === Snipe Lock Reticle States === */
+.sniper-reticle.reticle-noise {
+  --reticle-color: #8c99a0;
+}
+
+.sniper-reticle.reticle-noise .sniper-ring-outer {
+  border-style: dashed;
+  opacity: 0.36;
+  animation-duration: 12s;
+}
+
+.sniper-reticle.reticle-noise .sniper-ring-inner {
+  animation: none;
+  opacity: 0.34;
+}
+
+.sniper-reticle.reticle-pressure {
+  --reticle-color: #ffd74a;
+}
+
+.sniper-reticle.reticle-pressure .sniper-ring-inner {
+  animation: sniperPulse 1.1s ease-in-out infinite;
+}
+
+.sniper-reticle.reticle-strike-long .sniper-ring-outer,
+.sniper-reticle.reticle-strike-short .sniper-ring-outer {
+  border-style: solid;
+  border-width: 1.6px;
+  opacity: 0.9;
+  animation: sniperSpin 2.4s linear infinite, sniperLockTighten 1s ease-in-out infinite;
+}
+
+@keyframes sniperLockTighten {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.84); }
+}

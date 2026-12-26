@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ArenaRoundSnapshot } from '../api/arena-client.ts';
+import type { ArenaCandle, ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
 import { arenaSfx } from './arena-sfx.ts';
 import {
@@ -294,6 +294,9 @@ export function OpenMarketChart({
   fireControl,
   smcConfig: externalSmcConfig,
   toolbarRightEl,
+  candles: candlesOverride,
+  timeframe = '1s',
+  snipeTarget,
 }: {
   readonly round: ArenaRoundSnapshot;
   readonly laserShot: { readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null;
@@ -301,6 +304,15 @@ export function OpenMarketChart({
   readonly fireControl?: FireControlTelemetry;
   readonly smcConfig?: SmcConfig;
   readonly toolbarRightEl?: HTMLDivElement | null;
+  readonly candles?: readonly ArenaCandle[];
+  readonly timeframe?: '1s' | '1m' | string;
+  readonly snipeTarget?: {
+    readonly mode: 'QUICK' | 'HEADSHOT' | 'MAX';
+    readonly tpPrice: number | null;
+    readonly slPrice: number | null;
+    readonly tpRoePct: number | null;
+    readonly slRoePct: number | null;
+  } | null;
 }) {
   const [indicators, setIndicators] = useState<ChartIndicatorsState>(() => readStoredIndicators());
   const [customIndicators, setCustomIndicators] = useState<CustomIndicatorSpec[]>(() =>
@@ -431,11 +443,17 @@ export function OpenMarketChart({
   const innerH = plotH - padTop - padBottom;
 
   const history = round.history;
+  const sourceHistory: readonly (ArenaCandle | (typeof history)[number])[] =
+    candlesOverride && candlesOverride.length > 0 ? candlesOverride : history;
   const allCandles = useMemo(
     () =>
-      history.map((pt, idx) => {
-        const prevClose = idx > 0 ? (history[idx - 1].close ?? history[idx - 1].price) : pt.price;
-        const close = pt.close ?? pt.price;
+      sourceHistory.map((pt, idx) => {
+        const ptPrice = 'price' in pt ? pt.price : pt.close;
+        const close = pt.close ?? ptPrice;
+        const prevRaw = idx > 0 ? sourceHistory[idx - 1] : null;
+        const prevClose = prevRaw
+          ? prevRaw.close ?? ('price' in prevRaw ? prevRaw.price : close)
+          : close;
         const open = pt.open ?? prevClose;
         const high = pt.high ?? Math.max(open, close);
         const low = pt.low ?? Math.min(open, close);
@@ -450,7 +468,7 @@ export function OpenMarketChart({
           isBull: close >= open,
         };
       }),
-    [history],
+    [sourceHistory],
   );
 
   const smcResult = useMemo(
@@ -590,8 +608,22 @@ export function OpenMarketChart({
 
   const lastCandle = candles[candles.length - 1];
   const lastPrice = round.mark_price;
+  const takerFeeRate = round.taker_fee_rate ?? 0.00015;
+  const rtFeeRate = takerFeeRate * 2;
+  const breakevenPrice =
+    round.position_side !== 'FLAT' && round.entry_price !== null
+      ? round.position_side === 'LONG'
+        ? round.entry_price * (1 + rtFeeRate)
+        : round.entry_price * (1 - rtFeeRate)
+      : null;
+  const breakevenInProfit =
+    breakevenPrice !== null &&
+    (round.position_side === 'LONG' ? lastPrice >= breakevenPrice : lastPrice <= breakevenPrice);
   const scaleValues = candles.flatMap((c) => [c.high, c.low]);
   if (round.entry_price !== null) scaleValues.push(round.entry_price);
+  if (breakevenPrice !== null) scaleValues.push(breakevenPrice);
+  if (snipeTarget?.tpPrice != null) scaleValues.push(snipeTarget.tpPrice);
+  if (snipeTarget?.slPrice != null) scaleValues.push(snipeTarget.slPrice);
   const sMin = Math.min(...scaleValues);
   const sMax = Math.max(...scaleValues);
   const spread = sMax - sMin;
@@ -863,11 +895,15 @@ export function OpenMarketChart({
           ? activeFireControl?.exitAlert?.type === 'TAKE_PROFIT'
             ? 'reticle-locked-long'
             : 'reticle-locked-short'
-          : activeFireControl?.strikeAction === 'STRIKE_LONG'
-            ? 'reticle-strike-long'
-            : activeFireControl?.strikeAction === 'STRIKE_SHORT'
-              ? 'reticle-strike-short'
-              : 'reticle-aiming';
+          : activeFireControl?.reticleLabel === 'NOISE // LOW VOL'
+            ? 'reticle-noise'
+            : activeFireControl?.reticleLabel === 'PRESSURE // READY'
+              ? 'reticle-pressure'
+              : activeFireControl?.strikeAction === 'STRIKE_LONG'
+                ? 'reticle-strike-long reticle-locked-long'
+                : activeFireControl?.strikeAction === 'STRIKE_SHORT'
+                  ? 'reticle-strike-short reticle-locked-short'
+                  : 'reticle-aiming';
 
   const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
   const isAvgCost = (round.position_stacks ?? 0) > 1;
@@ -884,6 +920,18 @@ export function OpenMarketChart({
     round.liquidation_price >= minP &&
     round.liquidation_price <= maxP
       ? yForPrice(round.liquidation_price)
+      : null;
+  const breakevenY =
+    breakevenPrice !== null && breakevenPrice >= minP && breakevenPrice <= maxP
+      ? yForPrice(breakevenPrice)
+      : null;
+  const snipeTargetTpY =
+    snipeTarget?.tpPrice != null && snipeTarget.tpPrice >= minP && snipeTarget.tpPrice <= maxP
+      ? yForPrice(snipeTarget.tpPrice)
+      : null;
+  const snipeTargetSlY =
+    snipeTarget?.slPrice != null && snipeTarget.slPrice >= minP && snipeTarget.slPrice <= maxP
+      ? yForPrice(snipeTarget.slPrice)
       : null;
 
   const timeTicks = [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => {
@@ -1604,6 +1652,33 @@ export function OpenMarketChart({
             LIQ {fmtPrice(round.liquidation_price)}
           </span>
         )}
+        {breakevenY !== null && breakevenPrice !== null && (
+          <span
+            className={`arena-level-tag tag-be${breakevenInProfit ? ' is-profit' : ''}`}
+            data-testid="arena-breakeven-tag"
+            style={{ top: yPct(breakevenY) }}
+          >
+            {breakevenInProfit ? `BE ✓ $${fmtPrice(breakevenPrice)}` : `BE $${fmtPrice(breakevenPrice)}`}
+          </span>
+        )}
+        {snipeTargetTpY !== null && snipeTarget?.tpPrice != null && (
+          <span
+            className="arena-level-tag tag-snipe-tp"
+            data-testid="arena-snipe-tp-tag"
+            style={{ top: yPct(snipeTargetTpY) }}
+          >
+            {snipeTarget.mode} TP {snipeTarget.tpRoePct !== null ? `+${snipeTarget.tpRoePct}% ` : ''}${fmtPrice(snipeTarget.tpPrice)}
+          </span>
+        )}
+        {snipeTargetSlY !== null && snipeTarget?.slPrice != null && (
+          <span
+            className="arena-level-tag tag-snipe-sl"
+            data-testid="arena-snipe-sl-tag"
+            style={{ top: yPct(snipeTargetSlY) }}
+          >
+            {snipeTarget.mode} SL {snipeTarget.slRoePct !== null ? `${snipeTarget.slRoePct}% ` : ''}${fmtPrice(snipeTarget.slPrice)}
+          </span>
+        )}
 
         <div
           className={`sniper-reticle ${reticleState}`}
@@ -1743,7 +1818,7 @@ export function OpenMarketChart({
           viewBox={`0 0 ${plotW} ${plotH}`}
           preserveAspectRatio="none"
           role="img"
-          aria-label={`${round.symbol} perpetual 1s live candlestick chart`}
+          aria-label={`${round.symbol} perpetual ${timeframe === '1m' ? '1m' : '1s'} live candlestick chart`}
         >
           {priceTicks.map((t, idx) => (
             <line
@@ -2234,6 +2309,53 @@ export function OpenMarketChart({
                 vectorEffect="non-scaling-stroke"
               />
             </g>
+          )}
+          {breakevenY !== null && (
+            <g className="arena-breakeven-line-group">
+              <line
+                className={`arena-breakeven-line${breakevenInProfit ? ' is-profit' : ''}`}
+                data-testid="arena-breakeven-line"
+                x1={0}
+                y1={breakevenY}
+                x2={plotW}
+                y2={breakevenY}
+                stroke={breakevenInProfit ? '#28ff8a' : '#ffd74a'}
+                strokeWidth="1.6"
+                strokeDasharray="3 3"
+                strokeOpacity={breakevenInProfit ? '0.95' : '0.72'}
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          )}
+          {snipeTargetTpY !== null && (
+            <line
+              className="arena-snipe-target-line is-tp"
+              data-testid="arena-snipe-tp-line"
+              x1={0}
+              y1={snipeTargetTpY}
+              x2={plotW}
+              y2={snipeTargetTpY}
+              stroke="#38bdf8"
+              strokeWidth="1.35"
+              strokeDasharray="7 4"
+              strokeOpacity="0.85"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+          {snipeTargetSlY !== null && (
+            <line
+              className="arena-snipe-target-line is-sl"
+              data-testid="arena-snipe-sl-line"
+              x1={0}
+              y1={snipeTargetSlY}
+              x2={plotW}
+              y2={snipeTargetSlY}
+              stroke="#ffb347"
+              strokeWidth="1.35"
+              strokeDasharray="7 4"
+              strokeOpacity="0.85"
+              vectorEffect="non-scaling-stroke"
+            />
           )}
           {tpY !== null && (
             <line x1={0} y1={tpY} x2={plotW} y2={tpY} stroke="#c8ff3d" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
