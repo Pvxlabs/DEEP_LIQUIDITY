@@ -668,8 +668,6 @@ export function OpenMarketChart({
   const scaleValues = candles.flatMap((c) => [c.high, c.low]);
   if (round.entry_price !== null) scaleValues.push(round.entry_price);
   if (breakevenPrice !== null) scaleValues.push(breakevenPrice);
-  if (round.target_price !== null) scaleValues.push(round.target_price);
-  if (round.liquidation_price !== null) scaleValues.push(round.liquidation_price);
   if (snipeTarget?.tpPrice != null) scaleValues.push(snipeTarget.tpPrice);
   if (snipeTarget?.slPrice != null) scaleValues.push(snipeTarget.slPrice);
   if (scaleValues.length === 0) scaleValues.push(lastPrice);
@@ -966,16 +964,6 @@ export function OpenMarketChart({
   const isShortPos = round.position_side === 'SHORT';
   const sidePrefix = isLongPos ? 'LONG // ' : isShortPos ? 'SHORT // ' : '';
   const costLineColor = isLongPos ? '#c8ff3d' : isShortPos ? '#ff5d45' : '#e9e7de';
-  const tpY =
-    round.target_price !== null && round.target_price >= minP && round.target_price <= maxP
-      ? yForPrice(round.target_price)
-      : null;
-  const liqY =
-    round.liquidation_price !== null &&
-    round.liquidation_price >= minP &&
-    round.liquidation_price <= maxP
-      ? yForPrice(round.liquidation_price)
-      : null;
   const breakevenY =
     breakevenPrice !== null && breakevenPrice >= minP && breakevenPrice <= maxP
       ? yForPrice(breakevenPrice)
@@ -988,6 +976,8 @@ export function OpenMarketChart({
     snipeTarget?.slPrice != null && snipeTarget.slPrice >= minP && snipeTarget.slPrice <= maxP
       ? yForPrice(snipeTarget.slPrice)
       : null;
+  const beTagOffsetRight =
+    entryY !== null && breakevenY !== null && Math.abs(breakevenY - entryY) < 20;
 
   const timeTicks = [0.08, 0.29, 0.5, 0.71, 0.92].map((f) => {
     const gIdx = Math.max(
@@ -1833,55 +1823,6 @@ export function OpenMarketChart({
           </div>
         )}
 
-        {entryY !== null && round.entry_price !== null && (
-          <span
-            key={`cost-${round.position_stacks ?? 1}`}
-            className={`arena-level-tag tag-entry${isLongPos ? ' is-long' : isShortPos ? ' is-short' : ''}${isAvgCost ? ' tag-cost' : ''}`}
-            style={{ top: yPct(entryY) }}
-          >
-            {isAvgCost
-              ? `${sidePrefix}AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
-              : `${sidePrefix}ENTRY $${fmtPrice(round.entry_price)}`}
-          </span>
-        )}
-        {tpY !== null && round.target_price !== null && (
-          <span className="arena-level-tag tag-tp" style={{ top: yPct(tpY) }}>
-            TP {fmtPrice(round.target_price)}
-          </span>
-        )}
-        {liqY !== null && round.liquidation_price !== null && (
-          <span className="arena-level-tag tag-liq" style={{ top: yPct(liqY) }}>
-            LIQ {fmtPrice(round.liquidation_price)}
-          </span>
-        )}
-        {breakevenY !== null && breakevenPrice !== null && (
-          <span
-            className={`arena-level-tag tag-be${breakevenInProfit ? ' is-profit' : ''}`}
-            data-testid="arena-breakeven-tag"
-            style={{ top: yPct(breakevenY) }}
-          >
-            {breakevenInProfit ? `BE ✓ $${fmtPrice(breakevenPrice)}` : `BE $${fmtPrice(breakevenPrice)}`}
-          </span>
-        )}
-        {snipeTargetTpY !== null && snipeTarget?.tpPrice != null && (
-          <span
-            className="arena-level-tag tag-snipe-tp"
-            data-testid="arena-snipe-tp-tag"
-            style={{ top: yPct(snipeTargetTpY) }}
-          >
-            {snipeTarget.mode} TP {snipeTarget.tpRoePct !== null ? `+${snipeTarget.tpRoePct}% ` : ''}${fmtPrice(snipeTarget.tpPrice)}
-          </span>
-        )}
-        {snipeTargetSlY !== null && snipeTarget?.slPrice != null && (
-          <span
-            className="arena-level-tag tag-snipe-sl"
-            data-testid="arena-snipe-sl-tag"
-            style={{ top: yPct(snipeTargetSlY) }}
-          >
-            {snipeTarget.mode} SL {snipeTarget.slRoePct !== null ? `${snipeTarget.slRoePct}% ` : ''}${fmtPrice(snipeTarget.slPrice)}
-          </span>
-        )}
-
         {latestVisible && (
         <div
           className={`sniper-reticle ${reticleState}`}
@@ -2561,12 +2502,6 @@ export function OpenMarketChart({
               vectorEffect="non-scaling-stroke"
             />
           )}
-          {tpY !== null && (
-            <line x1={0} y1={tpY} x2={plotW} y2={tpY} stroke="#c8ff3d" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
-          )}
-          {liqY !== null && (
-            <line x1={0} y1={liqY} x2={plotW} y2={liqY} stroke="#ff5d45" strokeWidth="1.4" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
-          )}
 
           <line
             x1={0}
@@ -2639,6 +2574,49 @@ export function OpenMarketChart({
           )}
 
         </svg>
+
+        {/* Level tags render after the main SVG so they stay strictly above every dashed level line. */}
+        <div className="arena-level-tags-layer" data-testid="arena-level-tags-layer">
+          {entryY !== null && round.entry_price !== null && (
+            <span
+              key={`cost-${round.position_stacks ?? 1}`}
+              className={`arena-level-tag tag-entry${isLongPos ? ' is-long' : isShortPos ? ' is-short' : ''}${isAvgCost ? ' tag-cost' : ''}`}
+              data-testid="arena-entry-tag"
+              style={{ top: yPct(entryY) }}
+            >
+              {isAvgCost
+                ? `${sidePrefix}AVG COST x${round.position_stacks} · $${fmtPrice(round.entry_price)}`
+                : `${sidePrefix}ENTRY $${fmtPrice(round.entry_price)}`}
+            </span>
+          )}
+          {breakevenY !== null && breakevenPrice !== null && (
+            <span
+              className={`arena-level-tag tag-be${breakevenInProfit ? ' is-profit' : ''}${beTagOffsetRight ? ' is-offset-right' : ''}`}
+              data-testid="arena-breakeven-tag"
+              style={{ top: yPct(breakevenY) }}
+            >
+              {breakevenInProfit ? `BE ✓ $${fmtPrice(breakevenPrice)}` : `BE $${fmtPrice(breakevenPrice)}`}
+            </span>
+          )}
+          {snipeTargetTpY !== null && snipeTarget?.tpPrice != null && (
+            <span
+              className="arena-level-tag tag-snipe-tp"
+              data-testid="arena-snipe-tp-tag"
+              style={{ top: yPct(snipeTargetTpY) }}
+            >
+              {snipeTarget.mode} TP {snipeTarget.tpRoePct !== null ? `+${snipeTarget.tpRoePct}% ` : ''}${fmtPrice(snipeTarget.tpPrice)}
+            </span>
+          )}
+          {snipeTargetSlY !== null && snipeTarget?.slPrice != null && (
+            <span
+              className="arena-level-tag tag-snipe-sl"
+              data-testid="arena-snipe-sl-tag"
+              style={{ top: yPct(snipeTargetSlY) }}
+            >
+              {snipeTarget.mode} SL {snipeTarget.slRoePct !== null ? `${snipeTarget.slRoePct}% ` : ''}${fmtPrice(snipeTarget.slPrice)}
+            </span>
+          )}
+        </div>
 
         {chartViewport.mode === 'manual' && (
           <button

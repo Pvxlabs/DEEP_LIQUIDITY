@@ -950,7 +950,7 @@ export function PerpetualArena({
             </div>
           </div>
 
-          {/* Real-time Perpetual Chart with Entry / TP / Liq lines */}
+          {/* Real-time Perpetual Chart with Entry / BE / snipe TP-SL lines */}
           <section className="arena-chart-panel">
             <div className="arena-chart-toolbar">
               <div className="arena-toolbar-left">

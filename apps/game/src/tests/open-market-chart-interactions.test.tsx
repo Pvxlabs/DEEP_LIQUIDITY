@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -154,5 +156,128 @@ describe('OpenMarketChart interactions', () => {
     cleanup();
     renderChart(2, '1s');
     expect(document.querySelector('.om-axis-corner')?.textContent).toBe('1s');
+  });
+
+  it('removes TP/LIQ chart lines and keeps auto-fit anchored to candles after firing', () => {
+    const base = makeSnapshot(60);
+    const history = Array.from({ length: 60 }, (_, idx) => {
+      const price = 2500 + Math.sin(idx / 4) * 2;
+      return {
+        price,
+        open: price - 0.4,
+        high: price + 0.8,
+        low: price - 0.8,
+        close: price,
+        flow: idx % 2 === 0 ? 0.2 : -0.2,
+        volume: 10,
+        timestamp: new Date(Date.UTC(2026, 11, 25, 10, 0, idx)).toISOString(),
+      };
+    });
+    const snap = {
+      ...base,
+      history,
+      position_side: 'LONG' as const,
+      entry_price: 2500,
+      liquidation_price: 1800,
+      target_price: 3200,
+      mark_price: history[history.length - 1].close,
+    };
+    render(
+      <OpenMarketChart
+        round={snap}
+        laserShot={null}
+        hitCallouts={[]}
+        timeframe="1s"
+      />,
+    );
+
+    expect(screen.getByTestId('arena-entry-tag')).toBeTruthy();
+    expect(document.querySelector('.tag-tp')).toBeNull();
+    expect(document.querySelector('.tag-liq')).toBeNull();
+
+    const plot = screen.getByTestId('arena-plot-area');
+    const wickLines = Array.from(plot.querySelectorAll('g[data-candle] line'));
+    const ys = wickLines.flatMap((line) => [
+      Number(line.getAttribute('y1')),
+      Number(line.getAttribute('y2')),
+    ]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(100);
+
+    const tpLiqLines = Array.from(plot.querySelectorAll('svg.om-chart-svg line')).filter((line) => {
+      const stroke = line.getAttribute('stroke');
+      const dash = line.getAttribute('stroke-dasharray');
+      return dash === '4 3' && (stroke === '#c8ff3d' || stroke === '#ff5d45');
+    });
+    expect(tpLiqLines).toHaveLength(0);
+  });
+
+  it('stacks opaque level tags above the main SVG and offsets BE away from ENTRY when close', () => {
+    const base = makeSnapshot(60);
+    const history = Array.from({ length: 60 }, (_, idx) => {
+      const price = 2500 + Math.sin(idx / 5) * 20;
+      return {
+        price,
+        open: price - 0.5,
+        high: price + 1,
+        low: price - 1,
+        close: price,
+        flow: idx % 2 === 0 ? 0.2 : -0.2,
+        volume: 10,
+        timestamp: new Date(Date.UTC(2026, 11, 25, 10, 0, idx)).toISOString(),
+      };
+    });
+    const snap = {
+      ...base,
+      history,
+      position_side: 'LONG' as const,
+      entry_price: 2500,
+      liquidation_price: 1800,
+      target_price: 3200,
+      mark_price: history[history.length - 1].close,
+    };
+    render(
+      <OpenMarketChart
+        round={snap}
+        laserShot={null}
+        hitCallouts={[]}
+        timeframe="1s"
+        snipeTarget={{
+          mode: 'QUICK',
+          tpPrice: 2503.75,
+          slPrice: 2496.25,
+          tpRoePct: 15,
+          slRoePct: -15,
+        }}
+      />,
+    );
+
+    const plot = screen.getByTestId('arena-plot-area');
+    const mainSvg = plot.querySelector('svg.om-chart-svg');
+    const layer = screen.getByTestId('arena-level-tags-layer');
+    expect(mainSvg).toBeTruthy();
+    expect(mainSvg!.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+
+    const tags = Array.from(layer.querySelectorAll('.arena-level-tag'));
+    expect(tags.length).toBeGreaterThanOrEqual(4);
+    expect(tags).toContain(screen.getByTestId('arena-entry-tag'));
+    expect(tags).toContain(screen.getByTestId('arena-breakeven-tag'));
+    expect(tags).toContain(screen.getByTestId('arena-snipe-tp-tag'));
+    expect(tags).toContain(screen.getByTestId('arena-snipe-sl-tag'));
+
+    expect(screen.getByTestId('arena-breakeven-tag')).toHaveClass('is-offset-right');
+
+    const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    expect(css).toContain('.arena-level-tags-layer');
+    expect(css).toContain('.arena-level-tag.is-offset-right');
+    const tagRuleBodies = [...css.matchAll(/\.arena-level-tag(?![\w-])[^{}]*\{([^}]*)\}/g)].map(
+      (match) => match[1],
+    );
+    expect(tagRuleBodies.length).toBeGreaterThan(0);
+    for (const body of tagRuleBodies) {
+      const bg = /background:\s*([^;]+);/.exec(body)?.[1]?.trim();
+      if (bg) {
+        expect(bg).toBe('#0b1013');
+      }
+    }
   });
 });

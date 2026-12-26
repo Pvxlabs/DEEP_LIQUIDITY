@@ -1246,6 +1246,14 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   color: #64748b;
 }
 
+.arena-level-tags-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+}
+
 .arena-level-tag {
   position: absolute;
   left: 0.65rem;
@@ -1255,12 +1263,18 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   letter-spacing: 0.06em;
   padding: 0.12rem 0.42rem;
   border-radius: 2px;
+  background: #0b1013;
   pointer-events: none;
-  z-index: 3;
+  z-index: 6;
+}
+
+.arena-level-tag.is-offset-right {
+  left: auto;
+  right: 0.65rem;
 }
 
 .arena-level-tag.tag-entry {
-  background: rgba(13, 17, 19, 0.52);
+  background: #0b1013;
   border: 1px solid rgba(233, 231, 222, 0.55);
   color: rgba(233, 231, 222, 0.9);
   font-size: 0.74rem;
@@ -1275,14 +1289,14 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-level-tag.tag-entry.is-long {
-  background: rgba(13, 24, 10, 0.52);
+  background: #0b1013;
   border-color: rgba(200, 255, 61, 0.58);
   color: rgba(200, 255, 61, 0.9);
   box-shadow: none;
 }
 
 .arena-level-tag.tag-entry.is-short {
-  background: rgba(34, 12, 10, 0.52);
+  background: #0b1013;
   border-color: rgba(255, 93, 69, 0.58);
   color: rgba(255, 93, 69, 0.9);
   box-shadow: none;
@@ -1304,22 +1318,6 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   100% {
     transform: translateY(-50%) scale(1);
   }
-}
-
-.arena-level-tag.tag-tp {
-  background: rgba(13, 24, 10, 0.48);
-  border: 1px solid rgba(200, 255, 61, 0.48);
-  border-radius: 0;
-  color: rgba(200, 255, 61, 0.88);
-  box-shadow: none;
-}
-
-.arena-level-tag.tag-liq {
-  background: rgba(34, 12, 10, 0.48);
-  border: 1px solid rgba(255, 93, 69, 0.48);
-  border-radius: 0;
-  color: rgba(255, 93, 69, 0.88);
-  box-shadow: none;
 }
 
 /* Settlement Overlay on Chart */
@@ -3473,25 +3471,25 @@ body,
 
 /* === Breakeven + Snipe Target Chart Levels === */
 .arena-level-tag.tag-be {
-  background: rgba(28, 24, 8, 0.56);
+  background: #0b1013;
   border: 1px solid rgba(255, 215, 74, 0.52);
   color: rgba(255, 215, 74, 0.92);
 }
 
 .arena-level-tag.tag-be.is-profit {
-  background: rgba(8, 30, 18, 0.62);
+  background: #0b1013;
   border-color: rgba(40, 255, 138, 0.72);
   color: #28ff8a;
 }
 
 .arena-level-tag.tag-snipe-tp {
-  background: rgba(8, 24, 32, 0.56);
+  background: #0b1013;
   border: 1px solid rgba(56, 189, 248, 0.55);
   color: #7dd3fc;
 }
 
 .arena-level-tag.tag-snipe-sl {
-  background: rgba(32, 20, 8, 0.56);
+  background: #0b1013;
   border: 1px solid rgba(255, 179, 71, 0.55);
   color: #ffc078;
 }

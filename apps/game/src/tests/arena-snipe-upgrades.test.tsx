@@ -142,7 +142,7 @@ describe('SNIPED arena upgrades', () => {
     expect(screen.getByTestId('arena-breakeven-line')).toBeTruthy();
   });
 
-  it('exposes TARGET modes, AUTO-BE toggle, and snipe TP/SL chart levels without overriding LIQ', async () => {
+  it('exposes TARGET modes, AUTO-BE toggle, and snipe TP/SL chart levels while LIQ/TP stay telemetry-only', async () => {
     const snap = makeSnapshot({
       position_side: 'LONG',
       entry_price: 2500,
@@ -182,7 +182,12 @@ describe('SNIPED arena upgrades', () => {
 
     expect(await screen.findByTestId('arena-snipe-tp-line')).toBeTruthy();
     expect(screen.getByTestId('arena-snipe-sl-line')).toBeTruthy();
-    expect(document.body.textContent).toContain('LIQ 2,498.00');
+    expect(document.querySelector('.tag-tp')).toBeNull();
+    expect(document.querySelector('.tag-liq')).toBeNull();
+    const riskTelemetry = screen.getByText('RISK TELEMETRY').closest('.fire-control');
+    expect(riskTelemetry?.textContent).toContain('LIQ PRICE');
+    expect(riskTelemetry?.textContent).toContain('$2,498.00');
+    expect(riskTelemetry?.textContent).toContain('$2,550.00');
 
     fireEvent.click(headshot);
     expect(headshot).toHaveAttribute('aria-pressed', 'true');
