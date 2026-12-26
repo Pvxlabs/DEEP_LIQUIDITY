@@ -312,3 +312,30 @@ export class ArenaApiClient {
 export function createArenaApiClient(baseUrl: string): ArenaApiClient {
   return new ArenaApiClient(baseUrl);
 }
+
+export interface ArenaMarketSummary {
+  readonly symbol: string;
+  readonly category: 'CRYPTO' | 'RWA';
+  readonly fee_group: string;
+  readonly taker_fee_rate: number;
+  readonly taker_fee_bps: number;
+  readonly round_trip_fee_bps: number;
+  readonly mark_price: number | null;
+  readonly change_60s_pct: number | null;
+  readonly vol_60s_bps: number | null;
+  readonly volume_60s_usdt: number | null;
+  readonly available: boolean;
+}
+
+export async function fetchArenaMarkets(accessToken: string): Promise<ArenaMarketSummary[]> {
+  const base = (typeof window !== 'undefined' && window.location?.hostname) ? `${window.location.protocol}//${window.location.hostname}:8000` : 'http://127.0.0.1:8000';
+  const res = await fetch(`${base}/api/v1/arena/markets`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    throw new Error(`Markets fetch failed (${res.status})`);
+  }
+  const data = (await res.json()) as { markets?: ArenaMarketSummary[] };
+  return data.markets ?? [];
+}

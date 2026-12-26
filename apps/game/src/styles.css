@@ -3011,3 +3011,291 @@ body,
     min-height: 28px;
   }
 }
+
+/* === Chart Toolbar & Arena Market Selector Modal === */
+.arena-chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  background: rgba(11, 15, 18, 0.96);
+  border-bottom: 1px solid #262f34;
+  flex-shrink: 0;
+}
+
+.arena-symbol-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: rgba(20, 27, 31, 0.95);
+  border: 1px solid #354147;
+  color: #f3f7f8;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.arena-symbol-trigger:hover {
+  border-color: #c8ff2e;
+  background: rgba(28, 37, 42, 0.98);
+}
+
+.arena-symbol-name {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.arena-symbol-caret {
+  font-size: 11px;
+  color: #9ba7ac;
+}
+
+.arena-fee-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border: 1px solid #364147;
+  color: #b5c1c7;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.arena-fee-badge.is-grp-a {
+  border-color: rgba(200, 255, 46, 0.45);
+  color: #c8ff2e;
+  background: rgba(200, 255, 46, 0.08);
+}
+
+.arena-fee-badge.is-grp-b {
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.08);
+}
+
+.arena-fee-badge.is-grp-c {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.10);
+}
+
+.arena-toolbar-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.arena-toolbar-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.arena-toolbar-chip em {
+  font-style: normal;
+  color: #6d7980;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.arena-toolbar-chip strong {
+  color: #e4ecee;
+  font-weight: 700;
+}
+
+.arena-toolbar-chip.is-muted strong {
+  color: #8b989f;
+}
+
+.arena-market-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(4, 7, 9, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.arena-market-modal {
+  width: min(760px, 96vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: #0d1215;
+  border: 1px solid #354147;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.arena-market-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid #242e33;
+}
+
+.arena-market-kicker {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #7c8a91;
+  margin-bottom: 3px;
+}
+
+.arena-market-modal-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f3f7f8;
+}
+
+.arena-market-close {
+  appearance: none;
+  background: transparent;
+  border: 1px solid #323c42;
+  color: #9ba7ac;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.arena-market-close:hover {
+  border-color: #c8ff2e;
+  color: #c8ff2e;
+}
+
+.arena-market-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #1f282d;
+  background: rgba(16, 22, 26, 0.8);
+}
+
+.arena-market-tab {
+  appearance: none;
+  border: 1px solid #2c363b;
+  background: transparent;
+  color: #8b989f;
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.arena-market-tab.is-active {
+  border-color: #c8ff2e;
+  color: #0b0f12;
+  background: #c8ff2e;
+}
+
+.arena-market-lock-note {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fbbf24;
+  letter-spacing: 0.08em;
+}
+
+.arena-market-table-wrap {
+  overflow: auto;
+  padding: 6px 0 10px;
+}
+
+.arena-market-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.arena-market-table th {
+  text-align: left;
+  padding: 8px 16px;
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  color: #6e7c83;
+  border-bottom: 1px solid #1e272c;
+}
+
+.arena-market-table th:not(:first-child),
+.arena-market-table td:not(:first-child) {
+  text-align: right;
+}
+
+.arena-market-row {
+  cursor: pointer;
+  border-bottom: 1px solid rgba(36, 46, 51, 0.55);
+  transition: background 120ms ease;
+}
+
+.arena-market-row:hover {
+  background: rgba(200, 255, 46, 0.07);
+}
+
+.arena-market-row.is-active {
+  background: rgba(200, 255, 46, 0.12);
+}
+
+.arena-market-row.is-locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.arena-market-table td {
+  padding: 11px 16px;
+  color: #e6eff2;
+}
+
+.arena-mkt-sym-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arena-mkt-px-cell,
+.arena-mkt-fee-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.arena-mkt-px-cell span,
+.arena-mkt-fee-cell span {
+  font-size: 10px;
+  color: #7c8a91;
+}
+
+.arena-mkt-px-cell span.txt-up { color: #c8ff2e; }
+.arena-mkt-px-cell span.txt-dn { color: #ff5b5b; }
+.arena-market-table strong.txt-hot { color: #fbbf24; }
+
+.arena-market-loading {
+  padding: 18px;
+  text-align: center;
+  font-size: 11px;
+  color: #7c8a91;
+}
+
+@media (max-width: 760px) {
+  .arena-toolbar-chip.is-muted { display: none; }
+  .arena-market-table th,
+  .arena-market-table td { padding: 9px 10px; font-size: 11px; }
+}
