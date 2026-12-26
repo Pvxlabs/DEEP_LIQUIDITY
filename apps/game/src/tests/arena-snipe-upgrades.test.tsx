@@ -168,20 +168,121 @@ describe('SNIPED arena upgrades', () => {
 
     const quick = await screen.findByTestId('target-mode-quick');
     expect(quick).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: /HEADSHOT \(\+30%\/-20%\)/i })).toBeTruthy();
+    expect(quick.textContent).toBe('QUICK');
+    expect(quick).toHaveAttribute('title', 'QUICK: TP +15% / SL -15%');
+
+    const headshot = screen.getByTestId('target-mode-headshot');
+    expect(headshot.textContent).toBe('HEADSHOT');
+    expect(headshot).toHaveAttribute('title', 'HEADSHOT: TP +30% / SL -20%');
+    expect(screen.getByTestId('target-mode-max').textContent).toBe('MAX');
+    expect(screen.getByTestId('target-mode-max')).toHaveAttribute('title', 'MAX: Free target');
+    expect(screen.getByTestId('auto-be-toggle').textContent).toBe('AUTO-BE');
     expect(screen.getByTestId('auto-be-toggle')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('auto-be-toggle')).toHaveClass('is-on');
+
     expect(await screen.findByTestId('arena-snipe-tp-line')).toBeTruthy();
     expect(screen.getByTestId('arena-snipe-sl-line')).toBeTruthy();
     expect(document.body.textContent).toContain('LIQ 2,498.00');
 
+    fireEvent.click(headshot);
+    expect(headshot).toHaveAttribute('aria-pressed', 'true');
+    expect(quick).toHaveAttribute('aria-pressed', 'false');
+
     fireEvent.click(screen.getByTestId('auto-be-toggle'));
     expect(screen.getByTestId('auto-be-toggle')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('auto-be-toggle')).not.toHaveClass('is-on');
 
     fireEvent.click(screen.getByTestId('target-mode-max'));
+    expect(screen.getByTestId('target-mode-max')).toHaveAttribute('aria-pressed', 'true');
+    expect(headshot).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() => {
       expect(screen.queryByTestId('arena-snipe-tp-line')).toBeNull();
       expect(screen.queryByTestId('arena-snipe-sl-line')).toBeNull();
     });
+  });
+
+  it('switches MARGIN and LEVERAGE via dual-column selects and restarts a flat round', async () => {
+    const snap = makeSnapshot({ status: 'RUNNING', position_side: 'FLAT' });
+    const startRound = vi.fn().mockResolvedValue(snap);
+    const getRound = vi.fn().mockResolvedValue(snap);
+    const client = {
+      baseUrl: '',
+      startRound,
+      getRound,
+      submitAction: vi.fn().mockResolvedValue(snap),
+    } as unknown as ArenaApiClient;
+
+    render(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-test"
+        symbol="ETH-USDT"
+        onUnauthorized={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(startRound).toHaveBeenCalledTimes(1);
+    });
+    const marginSelect = screen.getByLabelText('MARGIN') as HTMLSelectElement;
+    const leverageSelect = screen.getByLabelText('LEVERAGE') as HTMLSelectElement;
+    expect(marginSelect.value).toBe('10');
+    expect(leverageSelect.value).toBe('100');
+
+    fireEvent.change(marginSelect, { target: { value: '5' } });
+    await waitFor(() => {
+      expect(startRound).toHaveBeenLastCalledWith('ETH-USDT', 'tok-test', {
+        initialMargin: 5,
+        baseLeverage: 100,
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('margin-select')).not.toBeDisabled();
+    });
+
+    fireEvent.change(screen.getByTestId('leverage-select'), { target: { value: '200' } });
+    await waitFor(() => {
+      expect(startRound).toHaveBeenLastCalledWith('ETH-USDT', 'tok-test', {
+        initialMargin: 5,
+        baseLeverage: 200,
+      });
+    });
+    expect((screen.getByTestId('margin-select') as HTMLSelectElement).value).toBe('5');
+    expect((screen.getByTestId('leverage-select') as HTMLSelectElement).value).toBe('200');
+  });
+
+  it('renders concise tactical skill titles, hotkey brackets, and compact effect values', async () => {
+    const snap = makeSnapshot({
+      skills: [
+        { code: 'OVERDRIVE', name: 'OVERDRIVE // 100x', hotkey: '1', description: '', status: 'READY', remaining_seconds: 0 },
+        { code: 'AEGIS', name: 'AEGIS // BUNKER', hotkey: '2', description: '', status: 'READY', remaining_seconds: 0 },
+        { code: 'FLIP', name: 'FLIP // PIVOT', hotkey: '3', description: '', status: 'READY', remaining_seconds: 0 },
+        { code: 'LOCK', name: 'LOCK // RATCHET', hotkey: '4', description: '', status: 'READY', remaining_seconds: 0 },
+      ],
+    });
+    const client = {
+      baseUrl: '',
+      startRound: vi.fn().mockResolvedValue(snap),
+      getRound: vi.fn().mockResolvedValue(snap),
+      submitAction: vi.fn().mockResolvedValue(snap),
+    } as unknown as ArenaApiClient;
+
+    render(
+      <PerpetualArena
+        client={client}
+        accessToken="tok-test"
+        symbol="ETH-USDT"
+        onUnauthorized={vi.fn()}
+      />,
+    );
+
+    const overdrive = await screen.findByRole('button', { name: /OVERDRIVE/i });
+    expect(overdrive.textContent).not.toContain('//');
+    expect(overdrive.querySelector('.protocol-hotkey')?.textContent).toBe('[1]');
+    expect(screen.getByRole('button', { name: /AEGIS/i }).textContent).not.toContain('//');
+    expect(screen.getByRole('button', { name: /FLIP/i }).textContent).not.toContain('//');
+    expect(screen.getByRole('button', { name: /^LOCK\b/i }).textContent).not.toContain('//');
+    expect(document.body.textContent).toContain('10s 2x UPSIDE · +12s');
   });
 
   it('arms AUTO-BE after safe ROE and auto-closes on pullback to +2%', async () => {

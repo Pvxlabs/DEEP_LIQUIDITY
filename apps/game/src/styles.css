@@ -184,17 +184,17 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .pressure-core[data-state='CRITICAL'] .pressure-meter span { width: 100%; background: #ff5d45; }
 .pressure-core small { display: block; margin-top: 7px; color: #929a9d; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 8px; }
 .protocol-panel { display: flex; flex: 0 0 auto; flex-direction: column; }
-.protocol-panel::before { background: #a86bff; }
-.protocol-heading strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; }
-.protocol-grid { display: grid; flex: 0 0 auto; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; }
-.protocol-button { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 67px; gap: 4px; padding: 8px; overflow: hidden; color: #e9e7de; background: #111719; border: 1px solid #374145; cursor: pointer; text-align: left; }
-.protocol-button::after { position: absolute; right: -16px; bottom: -25px; width: 45px; height: 60px; content: ''; background: rgba(168, 107, 255, 0.12); transform: rotate(24deg); }
+.protocol-panel::before { width: 28px; height: 2px; background: #a86bff; opacity: 0.8; }
+.protocol-heading strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; letter-spacing: 0.08em; }
+.protocol-grid { display: grid; flex: 0 0 auto; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.protocol-button { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 62px; gap: 6px; padding: 10px 11px; overflow: hidden; color: #e9e7de; background: #0d1316; border: 1px solid #202a2e; border-radius: 6px; cursor: pointer; text-align: left; }
+.protocol-button::after { display: none; }
 .protocol-button:disabled { cursor: not-allowed; opacity: 0.68; }
-.protocol-button[data-availability='READY'] { border-color: #c8ff3d; }
+.protocol-button[data-availability='READY'] { border-color: rgba(200, 255, 61, 0.42); }
 .protocol-button[data-availability='ACTIVE'] { border-color: #a86bff; background: #191426; }
 .protocol-button strong, .protocol-button span, .protocol-button small { position: relative; z-index: 1; }
-.protocol-button strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; }
-.protocol-button span, .protocol-button small { color: #929a9d; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 8px; }
+.protocol-button strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; letter-spacing: 0.02em; }
+.protocol-button span, .protocol-button small { color: #929a9d; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 8.5px; }
 .protocol-button[data-availability='READY'] small { color: #c8ff3d; }
 .protocol-button[data-availability='ACTIVE'] small { color: #c9afff; }
 
@@ -1599,27 +1599,32 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 
 .arena-rail .protocol-panel {
   flex: 0 0 auto;
-  padding: 9px 10px 10px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
+  border-color: #1f292d;
+  border-radius: 8px;
+  background: #0b1013;
 }
 
 .arena-rail .protocol-grid {
   flex: 0 0 auto;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 .arena-rail .protocol-button {
-  min-height: 58px;
-  padding: 8px 9px;
-  gap: 5px;
+  min-height: 62px;
+  padding: 10px 11px;
+  gap: 6px;
   justify-content: space-between;
+  border-color: #202a2e;
   transition: border-color 110ms cubic-bezier(0.2, 0, 0, 1), background-color 110ms cubic-bezier(0.2, 0, 0, 1), transform 90ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .arena-rail .protocol-button:not(:disabled):hover {
-  background: #161e22;
+  border-color: #334147;
+  background: #121a1e;
 }
 
 .arena-rail .protocol-button:not(:disabled):active {
@@ -1638,13 +1643,13 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 }
 
 .arena-rail .protocol-btn-top strong {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.02em;
   line-height: 1.1;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
+  text-overflow: clip;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1652,10 +1657,11 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   flex: none;
   display: inline-grid;
   place-items: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
+  min-width: 22px;
+  height: 16px;
+  padding: 0 4px;
   border: 1px solid #3c474c;
+  border-radius: 4px;
   background: rgba(7, 10, 13, 0.88);
   color: #a9b4b8;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -1678,8 +1684,8 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
 .arena-rail .protocol-button small {
   font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 0.02em;
-  line-height: 1.1;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2033,64 +2039,93 @@ body,
 
 .arena-config-bar {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   padding: 0;
   background: transparent;
   border: 0;
 }
 
-.arena-seg-group {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  padding: 0.38rem 0.55rem;
-  background: rgba(13, 17, 19, 0.96);
-  border: 1px solid #323b3f;
+.arena-param-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
 }
 
-.arena-seg-label {
-  font-size: 0.64rem;
-  font-weight: 900;
-  letter-spacing: 0.12em;
+.arena-param-label {
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  color: #7f8b90;
+}
+
+.arena-select-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.arena-param-select {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 38px;
+  padding: 0 28px 0 11px;
+  border: 1px solid #263136;
+  border-radius: 6px;
+  background: #0b1013;
+  color: #e9e7de;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 110ms ease, background-color 110ms ease, box-shadow 110ms ease;
+}
+
+.arena-param-select:hover:not(:disabled) {
+  border-color: #3a4a52;
+  background: #0e161a;
+}
+
+.arena-param-select:focus-visible {
+  outline: none;
+  border-color: #c8ff3d;
+  box-shadow: 0 0 0 2px rgba(200, 255, 61, 0.16);
+}
+
+.arena-param-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.arena-param-select option {
+  background: #0b1013;
   color: #e9e7de;
 }
 
-.arena-seg-pills {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 0.25rem;
+.arena-select-caret {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  color: #8a979c;
+  font-size: 10px;
+  line-height: 1;
+  pointer-events: none;
+  transform: translateY(-52%);
+  transition: color 110ms ease;
 }
 
-.arena-seg-btn {
-  appearance: none;
-  border: 1px solid #323b3f;
-  background: #0a0e10;
-  color: #cbd5e1;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.72rem;
-  font-weight: 800;
-  padding: 0.32rem 0.2rem;
-  cursor: pointer;
-  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
-}
-
-.arena-seg-btn:hover:not(:disabled) {
-  border-color: #38bdf8;
-  color: #f8fafc;
-}
-
-.arena-seg-btn.is-active {
-  background: #b7ff3c;
-  border-color: #b7ff3c;
-  color: #060911;
-}
-
-.arena-seg-btn:disabled {
-  opacity: 0.48;
-  cursor: not-allowed;
+.arena-param-field:focus-within .arena-select-caret {
+  color: #c8ff3d;
 }
 
 
@@ -2680,7 +2715,8 @@ body,
    ========================================================================== */
 
 .primary-command,
-.arena-seg-btn,
+.arena-target-btn,
+.arena-param-select,
 .protocol-button,
 .arena-next-btn,
 .sniped-btn,
@@ -2694,7 +2730,7 @@ body,
 @media (prefers-reduced-motion: no-preference) {
   .primary-command:active:not(:disabled),
   .protocol-button:active:not(:disabled),
-  .arena-seg-btn:active:not(:disabled),
+  .arena-target-btn:active:not(:disabled),
   .arena-next-btn:active:not(:disabled) {
     transform: scale(0.975);
     transition: transform 80ms cubic-bezier(0.2, 0, 0, 1);
@@ -2852,26 +2888,36 @@ body,
 
   /* Side-by-side compact Margin & Leverage selector */
   .arena-config-bar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .arena-param-field {
+    gap: 5px;
+  }
+
+  .arena-param-label {
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+  }
+
+  .arena-param-select {
+    height: 36px;
+    font-size: 12px;
+  }
+
+  .arena-target-label {
+    font-size: 8.5px;
+    letter-spacing: 0.12em;
+  }
+
+  .arena-target-grid {
     gap: 6px;
   }
 
-  .arena-seg-group {
-    grid-template-columns: 1fr;
-    gap: 4px;
-    padding: 5px 6px;
-  }
-
-  .arena-seg-label {
-    font-size: 8.5px;
-    letter-spacing: 0.1em;
-    opacity: 0.8;
-  }
-
-  .arena-seg-btn {
-    min-height: 32px;
-    font-size: 11px;
-    padding: 4px 2px;
+  .arena-target-btn {
+    min-height: 34px;
+    padding: 0 4px;
+    font-size: 9.5px;
   }
 
   /* Large, responsive thumb buttons for LONG / SHORT / CLOSE */
@@ -2901,18 +2947,18 @@ body,
 
   /* 2x2 Tactical Skills with generous touch targets */
   .protocol-panel {
-    padding: 8px;
-    gap: 6px;
+    padding: 10px;
+    gap: 0;
   }
 
   .protocol-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    gap: 8px;
   }
 
   .protocol-button {
-    min-height: 52px;
-    padding: 7px 8px;
+    min-height: 56px;
+    padding: 9px 10px;
   }
 
   /* Compact settlement overlay on narrow screens */
@@ -3335,89 +3381,93 @@ body,
 
 /* === Snipe Target Mode + Auto-BE compact controls === */
 .arena-target-group {
-  align-items: stretch;
-}
-
-.arena-target-body {
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   gap: 6px;
-  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
-.arena-target-pills {
-  flex: 1 1 auto;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-flow: row;
+.arena-target-label {
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  color: #7f8b90;
+}
+
+.arena-target-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .arena-target-btn {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  font-size: 0.56rem;
-  line-height: 1.12;
-  padding: 0.28rem 0.08rem;
-  white-space: normal;
-  overflow: visible;
-  min-width: 0;
-}
-
-.arena-target-mode {
-  display: block;
-  font-size: 0.58rem;
-  font-weight: 900;
-  letter-spacing: 0.03em;
-  line-height: 1.1;
-  white-space: nowrap;
-}
-
-.arena-target-roe {
-  display: block;
-  font-size: 0.5rem;
-  font-weight: 700;
-  letter-spacing: 0;
-  line-height: 1.12;
-  white-space: nowrap;
-  opacity: 0.88;
-}
-
-.arena-autobe-toggle {
   appearance: none;
-  flex: 0 0 auto;
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
-  min-width: 58px;
-  padding: 0.24rem 0.36rem;
-  border: 1px solid #344046;
-  background: #0a0e10;
-  color: #7c8a91;
+  gap: 5px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 6px;
+  border: 1px solid #263136;
+  border-radius: 6px;
+  background: #0b1013;
+  color: #9aa6ab;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  cursor: pointer;
-  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
-}
-
-.arena-autobe-toggle span {
-  font-size: 0.52rem;
+  font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 110ms ease, background-color 110ms ease, color 110ms ease;
 }
 
-.arena-autobe-toggle strong {
-  font-size: 0.68rem;
-  font-weight: 900;
-  letter-spacing: 0.06em;
+.arena-target-btn:hover:not(:disabled) {
+  border-color: #3a4a52;
+  color: #e9e7de;
+}
+
+.arena-target-btn:focus-visible {
+  outline: none;
+  border-color: #c8ff3d;
+  box-shadow: 0 0 0 2px rgba(200, 255, 61, 0.16);
+}
+
+.arena-target-btn.is-active {
+  border-color: rgba(200, 255, 61, 0.72);
+  background: rgba(200, 255, 61, 0.12);
+  color: #c8ff3d;
+}
+
+.arena-autobe-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #465257;
+  transition: background-color 110ms ease, box-shadow 110ms ease;
 }
 
 .arena-autobe-toggle.is-on {
-  border-color: rgba(40, 255, 138, 0.65);
+  border-color: rgba(40, 255, 138, 0.72);
   background: rgba(10, 28, 18, 0.85);
   color: #28ff8a;
+}
+
+.arena-autobe-toggle.is-on:hover:not(:disabled) {
+  border-color: rgba(40, 255, 138, 0.92);
+  background: rgba(12, 34, 22, 0.95);
+  color: #4dff9f;
+}
+
+.arena-autobe-toggle.is-on .arena-autobe-dot {
+  background: #28ff8a;
+  box-shadow: 0 0 6px rgba(40, 255, 138, 0.7);
 }
 
 /* === Breakeven + Snipe Target Chart Levels === */

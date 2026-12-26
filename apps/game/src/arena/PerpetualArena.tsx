@@ -47,15 +47,21 @@ type SnipeTargetMode = 'QUICK' | 'HEADSHOT' | 'MAX';
 const SNIPE_TARGET_MODES: readonly {
   readonly mode: SnipeTargetMode;
   readonly name: string;
-  readonly roeLabel: string;
-  readonly label: string;
+  readonly hint: string;
   readonly tpRoePct: number | null;
   readonly slRoePct: number | null;
 }[] = [
-  { mode: 'QUICK', name: 'QUICK', roeLabel: '(+15%/-15%)', label: 'QUICK (+15%/-15%)', tpRoePct: 15, slRoePct: -15 },
-  { mode: 'HEADSHOT', name: 'HEADSHOT', roeLabel: '(+30%/-20%)', label: 'HEADSHOT (+30%/-20%)', tpRoePct: 30, slRoePct: -20 },
-  { mode: 'MAX', name: 'MAX', roeLabel: '(FREE)', label: 'MAX (FREE)', tpRoePct: null, slRoePct: null },
+  { mode: 'QUICK', name: 'QUICK', hint: 'QUICK: TP +15% / SL -15%', tpRoePct: 15, slRoePct: -15 },
+  { mode: 'HEADSHOT', name: 'HEADSHOT', hint: 'HEADSHOT: TP +30% / SL -20%', tpRoePct: 30, slRoePct: -20 },
+  { mode: 'MAX', name: 'MAX', hint: 'MAX: Free target', tpRoePct: null, slRoePct: null },
 ];
+
+const SKILL_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  OVERDRIVE: 'OVERDRIVE',
+  AEGIS: 'AEGIS',
+  FLIP: 'FLIP',
+  LOCK: 'LOCK',
+};
 
 function pickSettlementQuip(round: ArenaRoundSnapshot): string {
   const key = `${round.round_id}:${round.round_number}`;
@@ -1149,68 +1155,92 @@ export function PerpetualArena({
             </span>
           </header>
 
-          <div className="arena-config-bar" aria-label="Margin and Leverage Selector">
-            <div className="arena-seg-group">
-              <span className="arena-seg-label">MARGIN</span>
-              <div className="arena-seg-pills">
-                {([1, 5, 10] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`arena-seg-btn${marginChoice === m ? ' is-active' : ''}`}
-                    disabled={!canConfigure || busyAction !== null}
-                    onClick={() => handleSelectMargin(m)}
-                  >
-                    ${m}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="arena-seg-group">
-              <span className="arena-seg-label">LEVERAGE</span>
-              <div className="arena-seg-pills">
-                {([50, 100, 200] as const).map((lv) => (
-                  <button
-                    key={lv}
-                    type="button"
-                    className={`arena-seg-btn${leverageChoice === lv ? ' is-active' : ''}`}
-                    disabled={!canConfigure || busyAction !== null}
-                    onClick={() => handleSelectLeverage(lv)}
-                  >
-                    {lv}x
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="arena-seg-group arena-target-group">
-              <span className="arena-seg-label">TARGET</span>
-              <div className="arena-target-body">
-                <div className="arena-seg-pills arena-target-pills" role="group" aria-label="Snipe Target Mode">
-                  {SNIPE_TARGET_MODES.map((item) => (
-                    <button
-                      key={item.mode}
-                      type="button"
-                      className={`arena-seg-btn arena-target-btn${targetMode === item.mode ? ' is-active' : ''}`}
-                      data-testid={`target-mode-${item.mode.toLowerCase()}`}
-                      aria-pressed={targetMode === item.mode}
-                      onClick={() => setTargetMode(item.mode)}
-                    >
-                      <span className="arena-target-mode">{item.name}</span>{' '}
-                      <span className="arena-target-roe">{item.roeLabel}</span>
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className={`arena-autobe-toggle${autoBeEnabled ? ' is-on' : ''}`}
-                  data-testid="auto-be-toggle"
-                  aria-pressed={autoBeEnabled}
-                  onClick={() => setAutoBeEnabled((prev) => !prev)}
+          <div className="arena-config-bar" role="group" aria-label="Margin and Leverage Selector">
+            <div className="arena-param-field">
+              <label className="arena-param-label" htmlFor="arena-margin-select">
+                MARGIN
+              </label>
+              <div className="arena-select-wrap">
+                <select
+                  id="arena-margin-select"
+                  className="arena-param-select"
+                  data-testid="margin-select"
+                  value={marginChoice}
+                  disabled={!canConfigure || busyAction !== null}
+                  onChange={(event) =>
+                    handleSelectMargin(Number(event.target.value) as 1 | 5 | 10)
+                  }
                 >
-                  <span>AUTO-BE</span>
-                  <strong>{autoBeEnabled ? 'ON' : 'OFF'}</strong>
-                </button>
+                  {([1, 5, 10] as const).map((m) => (
+                    <option key={m} value={m}>
+                      ${m}
+                    </option>
+                  ))}
+                </select>
+                <span className="arena-select-caret" aria-hidden="true">
+                  ▾
+                </span>
               </div>
+            </div>
+            <div className="arena-param-field">
+              <label className="arena-param-label" htmlFor="arena-leverage-select">
+                LEVERAGE
+              </label>
+              <div className="arena-select-wrap">
+                <select
+                  id="arena-leverage-select"
+                  className="arena-param-select"
+                  data-testid="leverage-select"
+                  value={leverageChoice}
+                  disabled={!canConfigure || busyAction !== null}
+                  onChange={(event) =>
+                    handleSelectLeverage(Number(event.target.value) as 50 | 100 | 200)
+                  }
+                >
+                  {([50, 100, 200] as const).map((lv) => (
+                    <option key={lv} value={lv}>
+                      {lv}x
+                    </option>
+                  ))}
+                </select>
+                <span className="arena-select-caret" aria-hidden="true">
+                  ▾
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="arena-target-group" role="group" aria-label="Snipe Target Mode">
+            <span className="arena-target-label">TARGET</span>
+            <div className="arena-target-grid">
+              {SNIPE_TARGET_MODES.map((item) => (
+                <button
+                  key={item.mode}
+                  type="button"
+                  className={`arena-target-btn${targetMode === item.mode ? ' is-active' : ''}`}
+                  data-testid={`target-mode-${item.mode.toLowerCase()}`}
+                  title={item.hint}
+                  aria-pressed={targetMode === item.mode}
+                  onClick={() => setTargetMode(item.mode)}
+                >
+                  {item.name}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`arena-target-btn arena-autobe-toggle${autoBeEnabled ? ' is-on' : ''}`}
+                data-testid="auto-be-toggle"
+                title={
+                  autoBeEnabled
+                    ? 'AUTO-BE: ON · Lock +2% after clearing BE'
+                    : 'AUTO-BE: OFF · Lock +2% after clearing BE'
+                }
+                aria-pressed={autoBeEnabled}
+                onClick={() => setAutoBeEnabled((prev) => !prev)}
+              >
+                <i className="arena-autobe-dot" aria-hidden="true" />
+                <span>AUTO-BE</span>
+              </button>
             </div>
           </div>
 
@@ -1318,8 +1348,10 @@ export function PerpetualArena({
                     onClick={() => void sendAction(skill.code)}
                   >
                     <span className="protocol-btn-top">
-                      <strong>{skill.name}</strong>
-                      <kbd className="protocol-hotkey">{skill.hotkey}</kbd>
+                      <strong>
+                        {SKILL_DISPLAY_NAMES[skill.code] ?? skill.name.split('//')[0].trim()}
+                      </strong>
+                      <kbd className="protocol-hotkey">[{skill.hotkey}]</kbd>
                     </span>
                     <small>{statusLabel}</small>
                   </button>
