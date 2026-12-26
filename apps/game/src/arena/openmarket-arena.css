@@ -289,6 +289,13 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+.om-ind-control.is-in-toolbar {
+  position: relative;
+  top: auto;
+  right: auto;
+  z-index: 25;
+}
+
 .om-ind-btn {
   display: inline-flex;
   align-items: center;

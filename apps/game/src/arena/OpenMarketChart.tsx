@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
 import { arenaSfx } from './arena-sfx.ts';
@@ -292,12 +293,14 @@ export function OpenMarketChart({
   hitCallouts,
   fireControl,
   smcConfig: externalSmcConfig,
+  toolbarRightEl,
 }: {
   readonly round: ArenaRoundSnapshot;
   readonly laserShot: { readonly id: number; readonly side: 'LONG' | 'SHORT' | 'FLIP' } | null;
   readonly hitCallouts: readonly HitCalloutItem[];
   readonly fireControl?: FireControlTelemetry;
   readonly smcConfig?: SmcConfig;
+  readonly toolbarRightEl?: HTMLDivElement | null;
 }) {
   const [indicators, setIndicators] = useState<ChartIndicatorsState>(() => readStoredIndicators());
   const [customIndicators, setCustomIndicators] = useState<CustomIndicatorSpec[]>(() =>
@@ -897,15 +900,13 @@ export function OpenMarketChart({
       {/* Main Plot Area (SVG graphics + crisp HTML overlays) */}
       <div className="om-plot-area">
         <div className="om-chart-legend" aria-hidden="true">
-          <div className="om-legend-title">
-            <strong>{round.symbol}</strong>
-            <span>BITGET PERP // 1S</span>
-            {round.position_side !== 'FLAT' && (
+          {round.position_side !== 'FLAT' && (
+            <div className="om-legend-title">
               <em className={round.position_side === 'LONG' ? 'om-up' : 'om-down'}>
                 {round.position_side} {round.effective_leverage}x{isAvgCost ? ` · x${round.position_stacks}` : ''}
               </em>
-            )}
-          </div>
+            </div>
+          )}
           <div className="om-legend-ohlc">
             <span>O <b>{fmtPrice(lastCandle.open)}</b></span>
             <span>H <b>{fmtPrice(lastCandle.high)}</b></span>
@@ -971,7 +972,9 @@ export function OpenMarketChart({
           )}
         </div>
 
-        <div className="om-ind-control" ref={menuRef}>
+        {toolbarRightEl
+          ? createPortal(
+        <div className={`om-ind-control${toolbarRightEl ? ' is-in-toolbar' : ''}`} ref={menuRef}>
           <div className="om-ind-toolbar">
             <button
               type="button"
@@ -1226,6 +1229,266 @@ export function OpenMarketChart({
             </div>
           )}
         </div>
+            ,
+            toolbarRightEl,
+          )
+          : (
+        <div className={`om-ind-control${toolbarRightEl ? ' is-in-toolbar' : ''}`} ref={menuRef}>
+          <div className="om-ind-toolbar">
+            <button
+              type="button"
+              className={`om-ind-btn${menuOpen ? ' is-open' : ''}`}
+              data-testid="chart-indicators-btn"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              <span>INDICATORS</span>
+              <b>{activeIndicatorCount + activeCustomCount}/{INDICATOR_META.length + customIndicators.length}</b>
+            </button>
+          </div>
+          {menuOpen && (
+            <div className="om-ind-popover" role="menu" data-testid="chart-indicators-menu">
+              <div className="om-ind-popover-head">
+                <span>BUILT-IN INDICATORS</span>
+                <button
+                  type="button"
+                  className="om-ind-reset"
+                  onClick={() => {
+                    setIndicators(DEFAULT_INDICATORS);
+                    try {
+                      window.localStorage.setItem(INDICATORS_STORAGE_KEY, JSON.stringify(DEFAULT_INDICATORS));
+                    } catch {
+                      // Ignore storage errors.
+                    }
+                  }}
+                >
+                  RESET
+                </button>
+              </div>
+              {INDICATOR_META.map((item) => {
+                const enabled = indicators[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={enabled}
+                    data-testid={`ind-toggle-${item.key}`}
+                    className={`om-ind-row${enabled ? ' is-on' : ''}`}
+                    onClick={() => toggleIndicator(item.key)}
+                  >
+                    <span className="om-ind-row-text">
+                      <span className="om-ind-row-title">
+                        <strong>{item.label}</strong>
+                        <em className={item.tag === 'SIM' ? 'is-sim' : 'is-real'}>{item.tag}</em>
+                      </span>
+                      <small>{item.desc}</small>
+                    </span>
+                    <span className={`om-ind-switch${enabled ? ' is-on' : ''}`}>
+                      {enabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <div className="om-ind-custom-section" data-testid="custom-indicators-section">
+                <div className="om-ind-popover-head om-ind-custom-head">
+                  <span>CUSTOM INDICATORS</span>
+                  <button
+                    type="button"
+                    className="om-ind-reset"
+                    onClick={() => {
+                      const next = [...DEFAULT_CUSTOM_INDICATORS];
+                      setCustomIndicators(next);
+                      saveCustomIndicators(next);
+                    }}
+                  >
+                    RESET
+                  </button>
+                </div>
+
+                <div className="om-ind-custom-builder">
+                  <select
+                    aria-label="Indicator Type"
+                    className="om-ind-custom-select"
+                    data-testid="custom-ind-kind"
+                    value={newIndKind}
+                    onChange={(e) => setNewIndKind(e.target.value as CustomIndicatorKind)}
+                  >
+                    <option value="EMA">EMA</option>
+                    <option value="SMA">SMA</option>
+                    <option value="BBANDS">BBANDS</option>
+                    <option value="DONCHIAN">DONCHIAN</option>
+                    <option value="FORMULA">FORMULA</option>
+                  </select>
+                  {newIndKind === 'FORMULA' ? (
+                    <input
+                      aria-label="Formula Label"
+                      type="text"
+                      maxLength={24}
+                      placeholder="Label"
+                      className="om-ind-custom-period"
+                      data-testid="custom-ind-name"
+                      value={newIndName}
+                      onChange={(e) => setNewIndName(e.target.value)}
+                    />
+                  ) : (
+                    <input
+                      aria-label="Indicator Period"
+                      type="number"
+                      min={2}
+                      max={200}
+                      className="om-ind-custom-period"
+                      data-testid="custom-ind-period"
+                      value={newIndPeriod}
+                      onChange={(e) => setNewIndPeriod(e.target.value)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="om-ind-custom-add"
+                    data-testid="custom-ind-add"
+                    disabled={newIndKind === 'FORMULA' && !formulaCheck.ok}
+                    onClick={addCustomIndicator}
+                  >
+                    + ADD
+                  </button>
+                </div>
+
+                {newIndKind === 'FORMULA' && (
+                  <div className="om-ind-formula-box" data-testid="custom-formula-editor">
+                    <input
+                      aria-label="Formula Expression"
+                      type="text"
+                      maxLength={160}
+                      spellCheck={false}
+                      placeholder="ema(hlc3, 14) + 1.5 * stdev(close, 20)"
+                      className={`om-ind-formula-input${formulaCheck.ok ? '' : ' is-invalid'}`}
+                      data-testid="custom-ind-formula"
+                      value={newIndFormula}
+                      onChange={(e) => setNewIndFormula(e.target.value)}
+                    />
+                    <div className="om-ind-formula-status">
+                      {formulaCheck.ok ? (
+                        <span className="is-ok">✓ vars: close/hlc3/vwap/flow · fn: ema/sma/rsi/stdev/highest/lowest/shift</span>
+                      ) : (
+                        <span className="is-err">✕ {formulaCheck.error}</span>
+                      )}
+                    </div>
+                    <div className="om-ind-preset-row">
+                      {FORMULA_PRESETS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          className="om-ind-preset-chip"
+                          onClick={() => {
+                            setNewIndName(preset.name);
+                            setNewIndFormula(preset.formula);
+                          }}
+                        >
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="om-ind-custom-colors" role="radiogroup" aria-label="Indicator Color">
+                  {CUSTOM_INDICATOR_COLORS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`om-ind-color-dot${newIndColor === hex ? ' is-selected' : ''}`}
+                      style={{ backgroundColor: hex }}
+                      aria-label={`Color ${hex}`}
+                      aria-checked={newIndColor === hex}
+                      onClick={() => setNewIndColor(hex)}
+                    />
+                  ))}
+                </div>
+
+                <div className="om-ind-custom-list">
+                  {evaluatedCustomIndicators.map((ev) => {
+                    const { spec, label, latestMid } = ev;
+                    return (
+                      <div
+                        key={spec.id}
+                        className={`om-ind-custom-row${spec.enabled ? ' is-on' : ''}`}
+                        data-testid={`custom-ind-row-${spec.id}`}
+                      >
+                        <button
+                          type="button"
+                          className="om-ind-custom-toggle"
+                          onClick={() => toggleCustomIndicator(spec.id)}
+                        >
+                          <span className="om-ind-custom-swatch" style={{ backgroundColor: spec.color }} />
+                          <span className="om-ind-custom-label">
+                            <strong>{label}</strong>
+                            {spec.enabled && latestMid !== null && (
+                              <small>
+                                {ev.isPriceScale
+                                  ? `$${latestMid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                  : latestMid.toFixed(2)}
+                              </small>
+                            )}
+                          </span>
+                          <span className={`om-ind-switch${spec.enabled ? ' is-on' : ''}`}>
+                            {spec.enabled ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="om-ind-custom-del"
+                          aria-label={`Remove ${formatCustomIndicatorLabel(spec)}`}
+                          onClick={() => removeCustomIndicator(spec.id)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="om-ind-agent-section" data-testid="agent-indicators-section">
+                <div className="om-ind-popover-head om-ind-custom-head">
+                  <span>AGENT LIVE STREAM ({agentIndicatorSeries.length})</span>
+                  <button
+                    type="button"
+                    className={`om-ind-switch${showAgentIndicators ? ' is-on' : ''}`}
+                    data-testid="agent-ind-toggle"
+                    onClick={() => setShowAgentIndicators((prev) => !prev)}
+                  >
+                    {showAgentIndicators ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+                {agentIndicatorSeries.length === 0 ? (
+                  <div className="om-ind-agent-empty">
+                    No Agent indicators yet — push via SDK <code>register_indicator()</code> or WS <code>indicators</code>.
+                  </div>
+                ) : (
+                  <div className="om-ind-custom-list">
+                    {agentIndicatorSeries.map((s) => (
+                      <div key={`ag-row-${s.name}`} className="om-ind-agent-row">
+                        <span className="om-ind-custom-swatch" style={{ backgroundColor: s.color }} />
+                        <span className="om-ind-custom-label">
+                          <strong>{s.name}</strong>
+                          <small>
+                            {s.overlay
+                              ? `$${s.latest.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              : s.latest.toFixed(2)}
+                          </small>
+                        </span>
+                        <span className="om-ind-agent-badge">{s.overlay ? 'CHART' : 'HUD'}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+          )}
 
         {indicators.smc && smcResult && (
           <div className="om-smc-labels-layer" aria-hidden="true" data-testid="smc-labels-layer">

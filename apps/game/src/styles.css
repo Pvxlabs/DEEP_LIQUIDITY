@@ -1144,7 +1144,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   border: 1px solid #323b3f;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .arena-market-header {
@@ -1222,6 +1222,7 @@ button:focus-visible { outline: 2px solid #ffffff; outline-offset: 3px; }
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .arena-chart-wrap {
@@ -3014,13 +3015,30 @@ body,
 
 /* === Chart Toolbar & Arena Market Selector Modal === */
 .arena-chart-toolbar {
+  position: relative;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 6px 10px;
-  background: rgba(11, 15, 18, 0.96);
-  border-bottom: 1px solid #262f34;
+  border-bottom: 1px solid #242e33;
+  background: rgba(11, 15, 17, 0.95);
+  min-height: 36px;
+}
+
+.arena-toolbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.arena-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
   flex-shrink: 0;
 }
 
@@ -3029,59 +3047,38 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
-  background: rgba(20, 27, 31, 0.95);
-  border: 1px solid #354147;
+  padding: 4px 10px;
+  background: #141a1e;
+  border: 1px solid #344046;
   color: #f3f7f8;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
 }
 
 .arena-symbol-trigger:hover {
   border-color: #c8ff2e;
-  background: rgba(28, 37, 42, 0.98);
-}
-
-.arena-symbol-name {
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+  background: #192226;
 }
 
 .arena-symbol-caret {
-  font-size: 11px;
-  color: #9ba7ac;
+  color: #8c99a0;
+  font-size: 10px;
 }
 
 .arena-fee-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 6px;
+  padding: 1px 6px;
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
   border: 1px solid #364147;
-  color: #b5c1c7;
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.arena-fee-badge.is-grp-a {
-  border-color: rgba(200, 255, 46, 0.45);
   color: #c8ff2e;
   background: rgba(200, 255, 46, 0.08);
-}
-
-.arena-fee-badge.is-grp-b {
-  border-color: rgba(251, 191, 36, 0.45);
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.08);
-}
-
-.arena-fee-badge.is-grp-c {
-  border-color: rgba(56, 189, 248, 0.55);
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.10);
 }
 
 .arena-toolbar-metrics {
@@ -3110,10 +3107,6 @@ body,
   font-weight: 700;
 }
 
-.arena-toolbar-chip.is-muted strong {
-  color: #8b989f;
-}
-
 .arena-market-backdrop {
   position: fixed;
   inset: 0;
@@ -3123,26 +3116,39 @@ body,
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 20px;
 }
 
 .arena-market-modal {
-  width: min(760px, 96vw);
-  max-height: 82vh;
+  box-sizing: border-box;
+  width: 780px;
+  max-width: calc(100vw - 40px);
+  height: 620px;
+  max-height: calc(100dvh - 40px);
   display: flex;
   flex-direction: column;
-  background: #0d1215;
-  border: 1px solid #354147;
+  background: #0d1113;
+  border: 1px solid #323b3f;
+  color: #e9e7de;
+  overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  animation: snipedDropIn 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .arena-market-modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
+  padding: 14px 18px;
   border-bottom: 1px solid #242e33;
+  flex-shrink: 0;
+}
+
+.arena-market-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .arena-market-kicker {
@@ -3177,37 +3183,7 @@ body,
   color: #c8ff2e;
 }
 
-.arena-market-filters {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 10px 16px;
-  border-bottom: 1px solid #1f282d;
-  background: rgba(16, 22, 26, 0.8);
-}
-
-.arena-market-tab {
-  appearance: none;
-  border: 1px solid #2c363b;
-  background: transparent;
-  color: #8b989f;
-  padding: 5px 10px;
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-}
-
-.arena-market-tab.is-active {
-  border-color: #c8ff2e;
-  color: #0b0f12;
-  background: #c8ff2e;
-}
-
 .arena-market-lock-note {
-  margin-left: auto;
   font-size: 10px;
   font-weight: 800;
   color: #fbbf24;
@@ -3215,8 +3191,9 @@ body,
 }
 
 .arena-market-table-wrap {
-  overflow: auto;
-  padding: 6px 0 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .arena-market-table {
@@ -3226,8 +3203,12 @@ body,
 }
 
 .arena-market-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #0d1113;
   text-align: left;
-  padding: 8px 16px;
+  padding: 10px 18px;
   font-size: 10px;
   letter-spacing: 0.09em;
   color: #6e7c83;
@@ -3259,7 +3240,7 @@ body,
 }
 
 .arena-market-table td {
-  padding: 11px 16px;
+  padding: 13px 18px;
   color: #e6eff2;
 }
 
@@ -3267,6 +3248,14 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.arena-mkt-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #c8ff2e;
+  box-shadow: 0 0 8px rgba(200, 255, 46, 0.8);
 }
 
 .arena-mkt-px-cell,
@@ -3295,7 +3284,7 @@ body,
 }
 
 @media (max-width: 760px) {
-  .arena-toolbar-chip.is-muted { display: none; }
+  .arena-toolbar-metrics { display: none; }
   .arena-market-table th,
-  .arena-market-table td { padding: 9px 10px; font-size: 11px; }
+  .arena-market-table td { padding: 10px 12px; font-size: 11px; }
 }

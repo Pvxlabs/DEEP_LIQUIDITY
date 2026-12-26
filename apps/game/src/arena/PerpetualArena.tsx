@@ -564,9 +564,9 @@ export function PerpetualArena({
   };
 
   const [marketModalOpen, setMarketModalOpen] = useState(false);
-  const [marketFilter, setMarketFilter] = useState<'ALL' | 'A' | 'B' | 'C'>('ALL');
   const [markets, setMarkets] = useState<ArenaMarketSummary[]>([]);
   const [marketsLoading, setMarketsLoading] = useState(false);
+  const [toolbarRightEl, setToolbarRightEl] = useState<HTMLDivElement | null>(null);
 
   const FALLBACK_MARKETS: ArenaMarketSummary[] = [
     { symbol: 'ETH-USDT', category: 'CRYPTO', fee_group: 'A', taker_fee_rate: 0.00015, taker_fee_bps: 1.5, round_trip_fee_bps: 3.0, mark_price: null, change_60s_pct: null, vol_60s_bps: null, volume_60s_usdt: null, available: true },
@@ -598,14 +598,14 @@ export function PerpetualArena({
   useEffect(() => {
     if (!marketModalOpen) return;
     void loadMarkets();
-    const timer = window.setInterval(() => void loadMarkets(), 3000);
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMarketModalOpen(false);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMarketModalOpen(false);
+      }
     };
-    window.addEventListener('keydown', onEsc);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('keydown', onEsc);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [marketModalOpen, accessToken]);
 
@@ -633,9 +633,7 @@ export function PerpetualArena({
     return val.toFixed(4);
   };
 
-  const visibleMarkets = (markets.length > 0 ? markets : FALLBACK_MARKETS).filter(
-    (m) => marketFilter === 'ALL' || m.fee_group === marketFilter,
-  );
+  const displayMarkets = markets.length > 0 ? markets : FALLBACK_MARKETS;
   const activeFeeGrp = round?.fee_group ?? (['ETH-USDT', 'SOL-USDT', 'BTC-USDT'].includes(symbol) ? 'A' : ['NVDA-USDT', 'TSLA-USDT', 'MSTR-USDT', 'MU-USDT'].includes(symbol) ? 'C' : 'B');
   const activeFeeBp = ((round?.taker_fee_rate ?? (activeFeeGrp === 'A' ? 0.00015 : activeFeeGrp === 'C' ? 0.000065 : 0.0002)) * 10000).toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
   const pairSwitchLocked = isRunning && side !== 'FLAT';
@@ -731,33 +729,30 @@ export function PerpetualArena({
           {/* Real-time Perpetual Chart with Entry / TP / Liq lines */}
           <section className="arena-chart-panel">
             <div className="arena-chart-toolbar">
-              <button
-                type="button"
-                className="arena-symbol-trigger"
-                data-testid="arena-symbol-trigger"
-                onClick={() => setMarketModalOpen(true)}
-                title="Select Arena Symbol"
-              >
-                <span className="arena-symbol-name">{symbol}</span>
-                <span className={`arena-fee-badge is-grp-${activeFeeGrp.toLowerCase()}`}>
-                  GRP {activeFeeGrp} · {activeFeeBp}bp
-                </span>
-                <span className="arena-symbol-caret" aria-hidden="true">▾</span>
-              </button>
-              <div className="arena-toolbar-metrics">
-                <span className="arena-toolbar-chip">
-                  <em>MARK</em>
-                  <strong>{round?.mark_price ? `$${fmtMarkPx(round.mark_price)}` : '--'}</strong>
-                </span>
-                <span className="arena-toolbar-chip">
-                  <em>VOL 15S</em>
-                  <strong>{fireControl ? `${fireControl.vol15sBps.toFixed(1)}bp` : '--'}</strong>
-                </span>
-                <span className="arena-toolbar-chip is-muted">
-                  <em>BITGET PERP</em>
-                  <strong>1S</strong>
-                </span>
+              <div className="arena-toolbar-left">
+                <button
+                  type="button"
+                  className="arena-symbol-trigger"
+                  data-testid="arena-symbol-trigger"
+                  onClick={() => setMarketModalOpen(true)}
+                  title="Select Arena Symbol"
+                >
+                  <span className="arena-symbol-name">{symbol}</span>
+                  <span className="arena-fee-badge">{activeFeeBp}bp</span>
+                  <span className="arena-symbol-caret" aria-hidden="true">▾</span>
+                </button>
+                <div className="arena-toolbar-metrics">
+                  <span className="arena-toolbar-chip">
+                    <em>MARK</em>
+                    <strong>{round?.mark_price ? `$${fmtMarkPx(round.mark_price)}` : '--'}</strong>
+                  </span>
+                  <span className="arena-toolbar-chip">
+                    <em>VOL 15S</em>
+                    <strong>{fireControl ? `${fireControl.vol15sBps.toFixed(1)}bp` : '--'}</strong>
+                  </span>
+                </div>
               </div>
+              <div className="arena-toolbar-right" ref={setToolbarRightEl} />
             </div>
 
             {marketModalOpen && (
@@ -774,35 +769,19 @@ export function PerpetualArena({
                       <span className="arena-market-kicker">ARENA MARKETS // BITGET PERP</span>
                       <h3>SELECT TRADING ARENA</h3>
                     </div>
-                    <button
-                      type="button"
-                      className="arena-market-close"
-                      onClick={() => setMarketModalOpen(false)}
-                      aria-label="Close"
-                    >
-                      ✕
-                    </button>
-                  </div>
-
-                  <div className="arena-market-filters" role="tablist">
-                    {([
-                      ['ALL', 'ALL (8)'],
-                      ['A', 'GRP A · 1.5bp'],
-                      ['B', 'GRP B · 2bp'],
-                      ['C', 'GRP C RWA · 0.65bp'],
-                    ] as const).map(([key, label]) => (
+                    <div className="arena-market-head-actions">
+                      {pairSwitchLocked && (
+                        <span className="arena-market-lock-note">CLOSE POSITION TO SWITCH</span>
+                      )}
                       <button
-                        key={key}
                         type="button"
-                        className={`arena-market-tab${marketFilter === key ? ' is-active' : ''}`}
-                        onClick={() => setMarketFilter(key)}
+                        className="arena-market-close"
+                        onClick={() => setMarketModalOpen(false)}
+                        aria-label="Close"
                       >
-                        {label}
+                        ✕
                       </button>
-                    ))}
-                    {pairSwitchLocked && (
-                      <span className="arena-market-lock-note">CLOSE POSITION TO SWITCH</span>
-                    )}
+                    </div>
                   </div>
 
                   <div className="arena-market-table-wrap">
@@ -817,7 +796,7 @@ export function PerpetualArena({
                         </tr>
                       </thead>
                       <tbody>
-                        {visibleMarkets.map((m) => {
+                        {displayMarkets.map((m) => {
                           const isCurrent = m.symbol === symbol;
                           const chg = m.change_60s_pct;
                           return (
@@ -829,9 +808,7 @@ export function PerpetualArena({
                               <td>
                                 <div className="arena-mkt-sym-cell">
                                   <strong>{m.symbol}</strong>
-                                  <span className={`arena-fee-badge is-grp-${m.fee_group.toLowerCase()}`}>
-                                    {m.category === 'RWA' ? 'RWA · C' : `GRP ${m.fee_group}`}
-                                  </span>
+                                  {isCurrent && <span className="arena-mkt-live-dot" aria-label="Active" />}
                                 </div>
                               </td>
                               <td>
@@ -864,7 +841,7 @@ export function PerpetualArena({
                       </tbody>
                     </table>
                     {marketsLoading && markets.length === 0 && (
-                      <div className="arena-market-loading">LOADING LIVE MARKET TELEMETRY...</div>
+                      <div className="arena-market-loading">LOADING MARKET TELEMETRY...</div>
                     )}
                   </div>
                 </div>
@@ -873,7 +850,7 @@ export function PerpetualArena({
 
             <div className="arena-chart-stage">
               {round && round.history.length > 0 ? (
-                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} fireControl={fireControl} smcConfig={smcConfig} />
+                <OpenMarketChart round={round} laserShot={laserShot} hitCallouts={hitCallouts} fireControl={fireControl} smcConfig={smcConfig} toolbarRightEl={toolbarRightEl} />
               ) : (
                 <div className="arena-chart-empty">
                   {accessToken ? (
