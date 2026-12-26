@@ -67,18 +67,18 @@ def test_wait_entry_100x_and_200x_win_loss_settlement() -> None:
     )
     assert r1.position_side is ArenaPositionSide.LONG
     assert r1.timer_active is True
-    # $10 @ 100x ($1,000 notional) -> VIP3 0.0375% open taker fee = $0.375 -> balance $9.625
-    assert r1.liquidation_price == 990.375
-    assert r1.target_price == 1010.375
-    assert r1.fees_paid == 0.38
+    # $10 @ 100x ($1,000 notional) -> Group A 1.5bp (0.015%) open taker fee = $0.15 -> balance $9.85
+    assert r1.liquidation_price == 990.15
+    assert r1.target_price == 1010.15
+    assert r1.fees_paid == 0.15
 
-    provider.price = 1010.375
+    provider.price = 1010.20
     now[0] += 5.0
     r1 = engine.get_round(user_id=user_id, round_id=r1.round_id, market_provider=provider)
     assert r1.status is ArenaRoundStatus.WIN
     assert r1.end_reason is ArenaEndReason.TARGET_HIT
-    assert r1.equity < 20.0 and r1.equity > 19.5  # close VIP3 0.0375% taker fee deducted from $20 target
-    assert r1.fees_paid >= 0.75
+    assert r1.equity < 20.0 and r1.equity > 19.8  # close Group A 1.5bp taker fee deducted from $20 target
+    assert r1.fees_paid >= 0.30
     assert r1.stats.wins == 1
 
     # Round 2: $5 margin @ 200x -> -0.5% liquidates immediately
@@ -91,9 +91,9 @@ def test_wait_entry_100x_and_200x_win_loss_settlement() -> None:
     r2 = engine.execute_action(
         user_id=user_id, round_id=r2.round_id, action_type=ArenaActionType.LONG, market_provider=provider
     )
-    # $5 @ 200x ($1,000 notional) -> VIP3 0.0375% open taker fee = $0.375 -> balance $4.625
-    assert r2.liquidation_price == 995.375
-    assert r2.target_price == 1005.375
+    # $5 @ 200x ($1,000 notional) -> Group A 1.5bp (0.015%) open taker fee = $0.15 -> balance $4.85
+    assert r2.liquidation_price == 995.15
+    assert r2.target_price == 1005.15
     provider.price = 995.0
     now[0] += 3.0
     r2 = engine.get_round(user_id=user_id, round_id=r2.round_id, market_provider=provider)
@@ -312,26 +312,33 @@ def test_taker_fee_vip3_00375_pct_exact_accounting() -> None:
     r = engine.start_round(
         user_id=user_id, symbol="ETH-USDT", initial_margin=10.0, base_leverage=100, market_provider=provider
     )
-    assert r.taker_fee_rate == 0.000375
+    assert r.fee_group == 'A'
+    assert r.taker_fee_rate == 0.00015
     assert r.fees_paid == 0.0
     assert r.stats.cumulative_fees == 0.0
 
-    # Open LONG $10 @ 100x -> $1,000 notional -> VIP3 0.0375% open fee = $0.375
+    # Open LONG $10 @ 100x -> $1,000 notional -> Group A 1.5bp open fee = $0.15
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.LONG, market_provider=provider
     )
-    assert r.fees_paid == 0.38
-    assert r.balance == 9.62
-    assert r.net_pnl == -0.38
+    assert r.fees_paid == 0.15
+    assert r.balance == 9.85
+    assert r.net_pnl == -0.15
     # Unsettled round fees stay in fees_paid and must NOT pollute settled stats.cumulative_fees
     assert r.stats.cumulative_fees == 0.0
 
-    # Flat close at entry price ($1,000) -> close fee = $0.375 -> total round-trip fee = $0.75
+    # Flat close at entry price ($1,000) -> close fee = $0.15 -> total round-trip fee = $0.30
     r = engine.execute_action(
         user_id=user_id, round_id=r.round_id, action_type=ArenaActionType.CLOSE, market_provider=provider
     )
     assert r.stats.rounds_played == 1
     assert r.stats.losses == 1
-    assert r.stats.cumulative_pnl == -0.75
-    assert r.stats.cumulative_fees == 0.75
+    assert r.stats.cumulative_pnl == -0.30
+    assert r.stats.cumulative_fees == 0.30
+
+    # Verify Group B (SUI-USDT: 2.0bp) and Group C (NVDA-USDT: 0.65bp)
+    rb = engine.start_round(user_id=user_id, symbol='SUI-USDT', initial_margin=10.0, base_leverage=100, market_provider=provider)
+    assert rb.fee_group == 'B' and rb.taker_fee_rate == 0.00020
+    rc = engine.start_round(user_id=user_id, symbol='NVDA-USDT', initial_margin=10.0, base_leverage=100, market_provider=provider)
+    assert rc.fee_group == 'C' and rc.taker_fee_rate == 0.000065
     assert r.fees_paid == 0.0  # reset cleanly for next round

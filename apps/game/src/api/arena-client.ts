@@ -91,6 +91,7 @@ export interface ArenaRoundSnapshot {
   readonly equity: number;
   readonly net_pnl: number;
   readonly peak_pnl: number;
+  readonly fee_group?: string;
   readonly taker_fee_rate?: number;
   readonly fees_paid?: number;
   readonly trade_count: number;

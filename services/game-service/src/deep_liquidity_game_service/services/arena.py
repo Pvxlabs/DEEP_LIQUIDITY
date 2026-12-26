@@ -137,7 +137,8 @@ class ArenaRoundSnapshot(BaseModel):
     equity: float
     net_pnl: float
     peak_pnl: float
-    taker_fee_rate: float = 0.000375
+    fee_group: str = "A"
+    taker_fee_rate: float = 0.00015
     fees_paid: float = 0.0
     trade_count: int
     position_side: ArenaPositionSide
@@ -255,7 +256,30 @@ DEFAULT_LEVERAGE = 100
 MAX_HOLD_SECONDS = 60.0
 MAX_COMBO_STACKS = 5
 MAX_EXCHANGE_LEVERAGE = 200
-TAKER_FEE_RATE = 0.000375  # 0.0375% (3.75 bps) VIP3 partner perpetual taker fee per side
+GROUP_A_SYMBOLS = frozenset({"BTC-USDT", "ETH-USDT", "SOL-USDT"})
+GROUP_C_SYMBOLS = frozenset({
+    "NVDA-USDT", "TSLA-USDT", "MSTR-USDT", "MU-USDT",
+    "SKHY-USDT", "SKHYNIX-USDT", "ANT-USDT", "AAPL-USDT",
+    "MSFT-USDT", "AMZN-USDT", "GOOGL-USDT", "META-USDT",
+    "AMD-USDT", "COIN-USDT", "SPY-USDT", "QQQ-USDT", "GLD-USDT",
+})
+FEE_GROUP_TAKER_RATES: dict[str, float] = {
+    "A": 0.00015,   # 1.5 bps/side (3.0 bps RT) — Bitget top-tier Group A
+    "B": 0.00020,   # 2.0 bps/side (4.0 bps RT) — Bitget top-tier Group B
+    "C": 0.000065,  # 0.65 bps/side (1.30 bps RT) — Bitget top-tier Group C (RWA)
+}
+
+
+def resolve_fee_group(symbol: str) -> tuple[str, float]:
+    sym = symbol.upper().strip()
+    if sym in GROUP_A_SYMBOLS:
+        return "A", FEE_GROUP_TAKER_RATES["A"]
+    if sym in GROUP_C_SYMBOLS:
+        return "C", FEE_GROUP_TAKER_RATES["C"]
+    return "B", FEE_GROUP_TAKER_RATES["B"]
+
+
+TAKER_FEE_RATE = FEE_GROUP_TAKER_RATES["A"]  # 0.015% (1.5 bps) Group A top-tier default
 OVERDRIVE_200X_GAIN_MULT = 1.5
 OVERDRIVE_DURATION_SECONDS = 10.0
 OVERDRIVE_HOLD_EXTENSION_SECONDS = 12.0
@@ -1110,8 +1134,11 @@ class PerpetualArenaEngine:
                     record.trailing_lock_armed = True
                     cur_upnl = self._compute_unrealized_pnl(record, price, now_mono)
                     record.trailing_peak_pnl = max(0.0, cur_upnl)
-                    if cur_upnl >= record.initial_margin * 0.02:
-                        record.trailing_floor_pnl = max(record.initial_margin * 0.015, cur_upnl * LOCK_INSTANT_FLOOR_FRAC)
+                    _, fee_rate = resolve_fee_group(record.symbol)
+                    est_round_fee = record.entry_notional * fee_rate * 2.0
+                    min_lock_floor = max(record.initial_margin * 0.015, round(est_round_fee * 1.25, 4))
+                    if cur_upnl >= max(record.initial_margin * 0.02, min_lock_floor):
+                        record.trailing_floor_pnl = max(min_lock_floor, cur_upnl * LOCK_INSTANT_FLOOR_FRAC)
                         floor_txt = f"FLOOR +${record.trailing_floor_pnl:.2f} · "
                     else:
                         record.trailing_floor_pnl = None
@@ -1252,7 +1279,8 @@ class PerpetualArenaEngine:
         record.entry_notional = max(0.01, record.balance) * self._effective_leverage(record, now_mono)
 
     def _charge_taker_fee(self, record: _ArenaRoundRecord, notional: float) -> float:
-        fee = round(max(0.0, notional) * TAKER_FEE_RATE, 4)
+        _, fee_rate = resolve_fee_group(record.symbol)
+        fee = round(max(0.0, notional) * fee_rate, 4)
         record.fees_paid = round(record.fees_paid + fee, 4)
         return fee
 
@@ -1571,7 +1599,8 @@ class PerpetualArenaEngine:
             equity=round(equity, 2),
             net_pnl=round(net_pnl, 2),
             peak_pnl=round(record.peak_pnl, 2),
-            taker_fee_rate=TAKER_FEE_RATE,
+            fee_group=resolve_fee_group(record.symbol)[0],
+            taker_fee_rate=resolve_fee_group(record.symbol)[1],
             fees_paid=round(record.fees_paid, 2),
             trade_count=record.trade_count,
             position_side=record.position_side,

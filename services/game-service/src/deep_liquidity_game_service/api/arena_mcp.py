@@ -65,7 +65,7 @@ REMOTE_MCP_TOOLS: list[dict[str, Any]] = [
         "name": "arena_get_digest",
         "description": (
             "Audit recent settled rounds (win rate, net PnL, average ROE, MFE/MAE giveback, "
-            "liquidations, VIP3 0.0375% fee impact) alongside live microstructure & current triggers."
+            "liquidations, tiered Group A/B/C taker fee impact) alongside live microstructure & current triggers."
         ),
         "inputSchema": {
             "type": "object",
