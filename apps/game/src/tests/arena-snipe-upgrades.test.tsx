@@ -149,6 +149,11 @@ describe('SNIPED arena upgrades', () => {
       mark_price: 2500.2,
       liquidation_price: 2498,
       target_price: 2550,
+      history: [
+        { price: 2496, open: 2496, high: 2501, low: 2495, close: 2499.8, flow: 0.2, volume: 10, timestamp: '2026-12-25T10:00:00Z' },
+        { price: 2500, open: 2499.8, high: 2505, low: 2496, close: 2500, flow: 0.25, volume: 12, timestamp: '2026-12-25T10:00:01Z' },
+        { price: 2500.2, open: 2500, high: 2504.5, low: 2495.5, close: 2500.2, flow: 0.3, volume: 14, timestamp: '2026-12-25T10:00:02Z' },
+      ],
     });
     const client = {
       baseUrl: '',

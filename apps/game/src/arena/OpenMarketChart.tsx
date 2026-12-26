@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ArenaCandle, ArenaRoundSnapshot } from '../api/arena-client.ts';
 import type { FireControlTelemetry } from './fire-control.ts';
@@ -33,14 +33,14 @@ import {
 } from './custom-indicators.ts';
 
 const LEVEL_TAG_LEFT_X = 10;
-const LEVEL_TAG_EDGE_GAP = 4;
+const LEVEL_TAG_EDGE_GAP = 0;
 
-/** Conservative width estimate in SVG plot units so dashed level lines stop outside the tag box. */
+/** Fallback width estimate in SVG plot units when DOM measurement is unavailable (e.g. jsdom). */
 function estimateLevelTagWidth(text: string, variant: 'entry' | 'default' = 'default'): number {
   const fontSizePx = variant === 'entry' ? 11.84 : 9.92;
   const horizontalPaddingPx = variant === 'entry' ? 19.92 : 15.44;
   const letterSpacingPx = fontSizePx * (variant === 'entry' ? 0.05 : 0.06);
-  return Math.ceil(text.length * (fontSizePx * 0.68 + letterSpacingPx) + horizontalPaddingPx);
+  return Math.ceil(text.length * (fontSizePx * 0.6 + letterSpacingPx) + horizontalPaddingPx);
 }
 
 function fmtNotionalUsd(usd: number): string {
@@ -355,6 +355,16 @@ export function OpenMarketChart({
   const combatTimersRef = useRef<number[]>([]);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
+  const entryTagRef = useRef<HTMLSpanElement | null>(null);
+  const breakevenTagRef = useRef<HTMLSpanElement | null>(null);
+  const snipeTpTagRef = useRef<HTMLSpanElement | null>(null);
+  const snipeSlTagRef = useRef<HTMLSpanElement | null>(null);
+  const [measuredTagBounds, setMeasuredTagBounds] = useState<{
+    entry?: { left: number; width: number };
+    breakeven?: { left: number; width: number };
+    snipeTp?: { left: number; width: number };
+    snipeSl?: { left: number; width: number };
+  }>({});
   const priceAxisRef = useRef<HTMLDivElement | null>(null);
   const dragPanCleanupRef = useRef<(() => void) | null>(null);
   const dragYCleanupRef = useRef<(() => void) | null>(null);
@@ -676,11 +686,10 @@ export function OpenMarketChart({
   const breakevenInProfit =
     breakevenPrice !== null &&
     (round.position_side === 'LONG' ? lastPrice >= breakevenPrice : lastPrice <= breakevenPrice);
+  // Auto-fit Y-axis strictly from visible candles so firing a shot or showing
+  // QUICK / HEADSHOT TP & SL never compresses price action; off-screen levels
+  // remain hidden until price or manual Y-axis zoom brings them into view.
   const scaleValues = candles.flatMap((c) => [c.high, c.low]);
-  if (round.entry_price !== null) scaleValues.push(round.entry_price);
-  if (breakevenPrice !== null) scaleValues.push(breakevenPrice);
-  if (snipeTarget?.tpPrice != null) scaleValues.push(snipeTarget.tpPrice);
-  if (snipeTarget?.slPrice != null) scaleValues.push(snipeTarget.slPrice);
   if (scaleValues.length === 0) scaleValues.push(lastPrice);
   const sMin = Math.min(...scaleValues);
   const sMax = Math.max(...scaleValues);
@@ -969,7 +978,10 @@ export function OpenMarketChart({
                   ? 'reticle-strike-short reticle-locked-short'
                   : 'reticle-aiming';
 
-  const entryY = round.entry_price !== null ? yForPrice(round.entry_price) : null;
+  const entryY =
+    round.entry_price !== null && round.entry_price >= minP && round.entry_price <= maxP
+      ? yForPrice(round.entry_price)
+      : null;
   const isAvgCost = (round.position_stacks ?? 0) > 1;
   const isLongPos = round.position_side === 'LONG';
   const isShortPos = round.position_side === 'SHORT';
@@ -1011,20 +1023,88 @@ export function OpenMarketChart({
       ? `${snipeTarget.mode} SL ${snipeTarget.slRoePct !== null ? `${snipeTarget.slRoePct}% ` : ''}${fmtPrice(snipeTarget.slPrice)}`
       : null;
 
-  const entryTagWidth = entryTagText !== null ? estimateLevelTagWidth(entryTagText, 'entry') : 0;
-  const breakevenTagWidth = breakevenTagText !== null ? estimateLevelTagWidth(breakevenTagText) : 0;
-  const snipeTpTagWidth = snipeTpTagText !== null ? estimateLevelTagWidth(snipeTpTagText) : 0;
-  const snipeSlTagWidth = snipeSlTagText !== null ? estimateLevelTagWidth(snipeSlTagText) : 0;
+  useLayoutEffect(() => {
+    const measure = () => {
+      const plotEl = plotRef.current;
+      if (!plotEl) return;
+      const plotRect = plotEl.getBoundingClientRect();
+      if (plotRect.width <= 0) return;
+      const scaleX = plotW / plotRect.width;
+      const read = (el: HTMLSpanElement | null) => {
+        if (!el) return undefined;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0) return undefined;
+        return {
+          left: (r.left - plotRect.left) * scaleX,
+          width: r.width * scaleX,
+        };
+      };
+      const next = {
+        entry: read(entryTagRef.current),
+        breakeven: read(breakevenTagRef.current),
+        snipeTp: read(snipeTpTagRef.current),
+        snipeSl: read(snipeSlTagRef.current),
+      };
+      setMeasuredTagBounds((prev) => {
+        const same = (
+          a?: { left: number; width: number },
+          b?: { left: number; width: number },
+        ) =>
+          (!a && !b) ||
+          (!!a &&
+            !!b &&
+            Math.abs(a.left - b.left) < 0.05 &&
+            Math.abs(a.width - b.width) < 0.05);
+        if (
+          same(prev.entry, next.entry) &&
+          same(prev.breakeven, next.breakeven) &&
+          same(prev.snipeTp, next.snipeTp) &&
+          same(prev.snipeSl, next.snipeSl)
+        ) {
+          return prev;
+        }
+        return next;
+      });
+    };
+    measure();
+    const plotEl = plotRef.current;
+    if (!plotEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(plotEl);
+    return () => ro.disconnect();
+  }, [entryTagText, breakevenTagText, snipeTpTagText, snipeSlTagText, beTagOffsetRight, plotW]);
 
-  const entryLineX1 = Math.min(plotW, LEVEL_TAG_LEFT_X + entryTagWidth + LEVEL_TAG_EDGE_GAP);
+  const entryTagLeft = measuredTagBounds.entry?.left ?? LEVEL_TAG_LEFT_X;
+  const entryTagWidth =
+    measuredTagBounds.entry?.width ??
+    (entryTagText !== null ? estimateLevelTagWidth(entryTagText, 'entry') : 0);
+
+  const breakevenTagWidth =
+    measuredTagBounds.breakeven?.width ??
+    (breakevenTagText !== null ? estimateLevelTagWidth(breakevenTagText) : 0);
+  const breakevenTagLeft =
+    measuredTagBounds.breakeven?.left ??
+    (beTagOffsetRight ? plotW - LEVEL_TAG_LEFT_X - breakevenTagWidth : LEVEL_TAG_LEFT_X);
+
+  const snipeTpTagLeft = measuredTagBounds.snipeTp?.left ?? LEVEL_TAG_LEFT_X;
+  const snipeTpTagWidth =
+    measuredTagBounds.snipeTp?.width ??
+    (snipeTpTagText !== null ? estimateLevelTagWidth(snipeTpTagText) : 0);
+
+  const snipeSlTagLeft = measuredTagBounds.snipeSl?.left ?? LEVEL_TAG_LEFT_X;
+  const snipeSlTagWidth =
+    measuredTagBounds.snipeSl?.width ??
+    (snipeSlTagText !== null ? estimateLevelTagWidth(snipeSlTagText) : 0);
+
+  const entryLineX1 = Math.min(plotW, entryTagLeft + entryTagWidth + LEVEL_TAG_EDGE_GAP);
   const breakevenLineX1 = beTagOffsetRight
     ? 0
-    : Math.min(plotW, LEVEL_TAG_LEFT_X + breakevenTagWidth + LEVEL_TAG_EDGE_GAP);
+    : Math.min(plotW, breakevenTagLeft + breakevenTagWidth + LEVEL_TAG_EDGE_GAP);
   const breakevenLineX2 = beTagOffsetRight
-    ? Math.max(0, plotW - LEVEL_TAG_LEFT_X - breakevenTagWidth - LEVEL_TAG_EDGE_GAP)
+    ? Math.max(0, breakevenTagLeft - LEVEL_TAG_EDGE_GAP)
     : plotW;
-  const snipeTpLineX1 = Math.min(plotW, LEVEL_TAG_LEFT_X + snipeTpTagWidth + LEVEL_TAG_EDGE_GAP);
-  const snipeSlLineX1 = Math.min(plotW, LEVEL_TAG_LEFT_X + snipeSlTagWidth + LEVEL_TAG_EDGE_GAP);
+  const snipeTpLineX1 = Math.min(plotW, snipeTpTagLeft + snipeTpTagWidth + LEVEL_TAG_EDGE_GAP);
+  const snipeSlLineX1 = Math.min(plotW, snipeSlTagLeft + snipeSlTagWidth + LEVEL_TAG_EDGE_GAP);
 
   const timeTicks = [0.08, 0.29, 0.5, 0.71, 0.92].map((f) => {
     const gIdx = Math.max(
@@ -2627,11 +2707,12 @@ export function OpenMarketChart({
         <div className="arena-level-tags-layer" data-testid="arena-level-tags-layer">
           {entryTagText !== null && entryY !== null && (
             <span
+              ref={entryTagRef}
               key={`cost-${round.position_stacks ?? 1}`}
               className={`arena-level-tag tag-entry${isLongPos ? ' is-long' : isShortPos ? ' is-short' : ''}${isAvgCost ? ' tag-cost' : ''}`}
               data-testid="arena-entry-tag"
               data-label-align="left"
-              data-label-x={LEVEL_TAG_LEFT_X.toFixed(1)}
+              data-label-x={entryTagLeft.toFixed(1)}
               data-label-width={entryTagWidth.toFixed(1)}
               style={{ top: yPct(entryY) }}
             >
@@ -2640,13 +2721,11 @@ export function OpenMarketChart({
           )}
           {breakevenTagText !== null && breakevenY !== null && (
             <span
+              ref={breakevenTagRef}
               className={`arena-level-tag tag-be${breakevenInProfit ? ' is-profit' : ''}${beTagOffsetRight ? ' is-offset-right' : ''}`}
               data-testid="arena-breakeven-tag"
               data-label-align={beTagOffsetRight ? 'right' : 'left'}
-              data-label-x={(beTagOffsetRight
-                ? plotW - LEVEL_TAG_LEFT_X - breakevenTagWidth
-                : LEVEL_TAG_LEFT_X
-              ).toFixed(1)}
+              data-label-x={breakevenTagLeft.toFixed(1)}
               data-label-width={breakevenTagWidth.toFixed(1)}
               style={{ top: yPct(breakevenY) }}
             >
@@ -2655,10 +2734,11 @@ export function OpenMarketChart({
           )}
           {snipeTpTagText !== null && snipeTargetTpY !== null && (
             <span
+              ref={snipeTpTagRef}
               className="arena-level-tag tag-snipe-tp"
               data-testid="arena-snipe-tp-tag"
               data-label-align="left"
-              data-label-x={LEVEL_TAG_LEFT_X.toFixed(1)}
+              data-label-x={snipeTpTagLeft.toFixed(1)}
               data-label-width={snipeTpTagWidth.toFixed(1)}
               style={{ top: yPct(snipeTargetTpY) }}
             >
@@ -2667,10 +2747,11 @@ export function OpenMarketChart({
           )}
           {snipeSlTagText !== null && snipeTargetSlY !== null && (
             <span
+              ref={snipeSlTagRef}
               className="arena-level-tag tag-snipe-sl"
               data-testid="arena-snipe-sl-tag"
               data-label-align="left"
-              data-label-x={LEVEL_TAG_LEFT_X.toFixed(1)}
+              data-label-x={snipeSlTagLeft.toFixed(1)}
               data-label-width={snipeSlTagWidth.toFixed(1)}
               style={{ top: yPct(snipeTargetSlY) }}
             >

@@ -276,7 +276,6 @@ describe('OpenMarketChart interactions', () => {
       const width = Number(tag.getAttribute('data-label-width'));
       return { left: x, right: x + width };
     };
-    const tagGap = 4;
     for (const [tagId, lineId] of [
       ['arena-entry-tag', 'arena-entry-line'],
       ['arena-snipe-tp-tag', 'arena-snipe-tp-line'],
@@ -284,14 +283,14 @@ describe('OpenMarketChart interactions', () => {
     ] as const) {
       const bounds = tagBounds(tagId);
       const [x1, x2] = lineXRange(lineId);
-      expect(x1).toBeGreaterThanOrEqual(bounds.right + tagGap - 0.05);
+      expect(Math.abs(x1 - bounds.right)).toBeLessThanOrEqual(0.15);
       expect(x1).toBeLessThan(x2);
       expect(x2).toBe(900);
     }
     const beBounds = tagBounds('arena-breakeven-tag');
     const [beX1, beX2] = lineXRange('arena-breakeven-line');
     expect(beX1).toBe(0);
-    expect(beX2).toBeLessThanOrEqual(beBounds.left - tagGap + 0.05);
+    expect(Math.abs(beX2 - beBounds.left)).toBeLessThanOrEqual(0.15);
     expect(beX2).toBeGreaterThan(beX1);
 
     const css = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
@@ -307,5 +306,75 @@ describe('OpenMarketChart interactions', () => {
         expect(bg).toBe('rgba(11, 16, 19, 0.72)');
       }
     }
+  });
+
+  it('does not compress candle Y-axis when QUICK TP/SL fall outside visible candle range', () => {
+    const base = makeSnapshot(30);
+    const tightHistory = Array.from({ length: 30 }, (_, idx) => {
+      const price = 2500 + Math.sin(idx / 4) * 0.35;
+      return {
+        price,
+        open: price - 0.08,
+        high: price + 0.12,
+        low: price - 0.12,
+        close: price,
+        flow: idx % 2 === 0 ? 0.1 : -0.1,
+        volume: 10,
+        timestamp: new Date(Date.UTC(2026, 11, 25, 10, 0, idx)).toISOString(),
+      };
+    });
+
+    const flatSnap = {
+      ...base,
+      history: tightHistory,
+      position_side: 'FLAT' as const,
+      entry_price: null,
+      liquidation_price: null,
+      target_price: null,
+      mark_price: tightHistory[tightHistory.length - 1].close,
+    };
+
+    const { rerender } = render(
+      <OpenMarketChart round={flatSnap} laserShot={null} hitCallouts={[]} timeframe="1s" />,
+    );
+    const getWickSpan = () => {
+      const plot = screen.getByTestId('arena-plot-area');
+      const wicks = Array.from(plot.querySelectorAll('g[data-candle] line'));
+      const ys = wicks.flatMap((line) => [
+        Number(line.getAttribute('y1')),
+        Number(line.getAttribute('y2')),
+      ]);
+      return Math.max(...ys) - Math.min(...ys);
+    };
+    const flatSpan = getWickSpan();
+
+    const activeSnap = {
+      ...flatSnap,
+      position_side: 'LONG' as const,
+      entry_price: 2500,
+      liquidation_price: 2475,
+      target_price: 2525,
+    };
+    rerender(
+      <OpenMarketChart
+        round={activeSnap}
+        laserShot={null}
+        hitCallouts={[]}
+        timeframe="1s"
+        snipeTarget={{
+          mode: 'QUICK',
+          tpPrice: 2503.75,
+          slPrice: 2496.25,
+          tpRoePct: 15,
+          slRoePct: -15,
+        }}
+      />,
+    );
+
+    const activeSpan = getWickSpan();
+    expect(Math.abs(activeSpan - flatSpan)).toBeLessThan(0.01);
+    expect(screen.getByTestId('arena-entry-tag')).toBeTruthy();
+    expect(screen.queryByTestId('arena-snipe-tp-line')).toBeNull();
+    expect(screen.queryByTestId('arena-snipe-sl-line')).toBeNull();
   });
 });
